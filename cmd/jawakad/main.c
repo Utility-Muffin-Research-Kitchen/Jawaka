@@ -114,7 +114,14 @@
 #define JW_INGAME_MENU_PREWARM_AFTER_RESUME_MS 250LL
 #define JW_RETROARCH_AUDIO_REINIT_RETRY_MS 500LL
 #define JW_RETROARCH_AUDIO_REINIT_TIMEOUT_MS 10000LL
+#ifdef JW_OS_XYLEM
+/* The Mali g29p1 blob's eglDestroySurface sits out a 1 s timeout on Wayland, so
+   RetroArch exits 1.2 s after QUIT with its window showing and 1.5 s behind the
+   menu (measured on an MLP1, 2026-11-29; stock's takes about 0.55 s). */
+#define JW_RETROARCH_QUIT_GRACE_MS 3000LL
+#else
 #define JW_RETROARCH_QUIT_GRACE_MS 700LL
+#endif
 #define JW_RETROARCH_KILL_GRACE_MS 700LL
 /* platform-levels answers from the brightness/volume cache. jawakad writes
    both values itself and caches what it wrote, so the cache is only re-read
