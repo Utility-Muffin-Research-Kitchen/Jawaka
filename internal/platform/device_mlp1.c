@@ -873,8 +873,11 @@ static void jw__mlp1_get_performance_status(jw_platform_context *ctx,
     }
 
     out->supported = out->domains[JW_PLATFORM_PERF_DOMAIN_CPU].supported &&
-                     out->domains[JW_PLATFORM_PERF_DOMAIN_GPU].supported &&
-                     out->domains[JW_PLATFORM_PERF_DOMAIN_DMC].supported;
+                     out->domains[JW_PLATFORM_PERF_DOMAIN_GPU].supported
+#ifndef JW_OS_XYLEM
+                     && out->domains[JW_PLATFORM_PERF_DOMAIN_DMC].supported
+#endif
+                     ;
     snprintf(out->message, sizeof(out->message), "%s",
              out->supported ? "performance ready" : "performance partially unavailable");
 }
@@ -976,6 +979,15 @@ static void jw__mlp1_apply_performance(jw_platform_context *ctx,
     (void)ctx;
     char message[JW_PLATFORM_MAX_MESSAGE];
     for (int i = 0; i < JW_PLATFORM_PERF_DOMAIN_COUNT; i++) {
+#ifdef JW_OS_XYLEM
+        /* Mainline has no driver for the RK356x memory controller: the memory
+           clock stays as the boot loader left it, and a profile is the CPU
+           and the GPU. */
+        if (i == JW_PLATFORM_PERF_DOMAIN_DMC &&
+            access(JW_MLP1_DMC_DEVFREQ, F_OK) != 0) {
+            continue;
+        }
+#endif
         message[0] = '\0';
         if (jw__mlp1_apply_perf_domain((jw_platform_perf_domain)i,
                                        &request->domains[i],

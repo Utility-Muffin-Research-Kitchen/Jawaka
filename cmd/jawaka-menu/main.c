@@ -12,6 +12,9 @@
 #include "internal/launcher/game_switcher.h"
 #include "internal/platform/cat_services.h"
 #include "internal/platform/paths.h"
+#ifdef JW_OS_XYLEM
+#include "internal/platform/power_supply_sysfs.h"
+#endif
 #include "internal/platform/scanout_capture.h"
 #include "internal/retroarch/shader_catalog.h"
 #include "internal/retroarch/shader_picker.h"
@@ -2817,6 +2820,15 @@ static void jw__ingame_load_status_bar(const char *db_path, jw_ingame_state *sta
         state->status_bar.wifi_supplied = true;
         state->status_bar.wifi_strength = jw_wifi_strength_now();
     }
+#ifdef JW_OS_XYLEM
+    /* Except on xylem, where the supplies don't have the stock names
+       Catastrophe reads: found by type, once per reveal. */
+    {
+        static char battery[JW_POWER_SUPPLY_PATH_MAX];
+        jw_cat_services_set_power(jw_power_supply_battery_capacity(battery),
+                                  jw_power_supply_charger_online());
+    }
+#endif
 }
 
 static void jw__ingame_show_switcher(const char *socket_path, const char *db_path,
