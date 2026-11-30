@@ -31,6 +31,11 @@
 #include "internal/platform/input_roster.h"
 #include "internal/platform/ledd_spawn.h"
 #include "internal/platform/paths.h"
+#ifdef JW_OS_XYLEM
+#include "internal/platform/drm_panel.h"
+#include "internal/platform/rumble_ff.h"
+#include "internal/platform/xylem_board.h"
+#endif
 #include "internal/platform/perf_policy.h"
 #include "internal/platform/raofflineproxy.h"
 #include "internal/platform/game_display.h"
@@ -1428,6 +1433,26 @@ static long jw__rumble_off_duty(void) {
     return g_rumble_polarity == JW_RUMBLE_POLARITY_INVERSED ? JW_RUMBLE_PERIOD : 0;
 }
 
+/* Drive the motor: a duty in ns of the period, polarized already. */
+#ifdef JW_OS_XYLEM
+/* The motor as a force-feedback device, on a board whose kernel has a driver
+   for it (xylem_board.h); the PWM channel is that driver's then, and stays
+   untouched. Runs as if polarity were normal. */
+static int     g_rumble_motor_fd = -1;
+static int16_t g_rumble_motor_effect = -1;
+
+static bool jw__rumble_set_duty(long duty) {
+    if (g_rumble_motor_fd >= 0) {
+        return jw_rumble_ff_set(g_rumble_motor_fd, &g_rumble_motor_effect,
+                                (uint16_t)(duty * 0xFFFF / JW_RUMBLE_PERIOD));
+    }
+    return jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", duty);
+}
+#else
+#define jw__rumble_set_duty(duty) \
+    jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", (duty))
+#endif
+
 /* Create the two timed-wait condvars exactly once, on the best clock this
    platform offers, and record which clock that was so the deadlines match. */
 static bool jw__rumble_sync_init(void) {
@@ -1467,6 +1492,21 @@ static bool jw__rumble_sync_init(void) {
    ready once every safety-critical write has succeeded. Never disables or
    unexports as cleanup -- both latch this driver ON. */
 static void jw__rumble_init(void) {
+#ifdef JW_OS_XYLEM
+    const char *motor = jw_xylem_board_current()->rumble_name;
+    if (motor) {
+        g_rumble_motor_fd = jw_rumble_ff_open(motor);
+        if (g_rumble_motor_fd < 0) {
+            jw_log_warn("rumble: no \"%s\" device; haptics disabled", motor);
+            return;
+        }
+        if (!jw__rumble_sync_init()) return;
+        g_rumble_polarity = JW_RUMBLE_POLARITY_NORMAL;
+        g_rumble_ready = true;
+        jw_log_info("rumble: motor ready (%s, force feedback)", motor);
+        return;
+    }
+#endif
     struct stat st;
     if (stat(JW_RUMBLE_PWM, &st) != 0)
         jw__rumble_write(JW_RUMBLE_CHIP "/export", "0");
@@ -1536,7 +1576,7 @@ fail:
 
 /* Bulletproof off: drive the polarity-correct 0% (never disable/unexport). */
 static void jw__rumble_off(void) {
-    if (g_rumble_ready) jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", jw__rumble_off_duty());
+    if (g_rumble_ready) jw__rumble_set_duty(jw__rumble_off_duty());
 }
 
 /* Map a 0-100 strength onto [FLOOR,100]% of the period (below FLOOR the motor
@@ -1603,11 +1643,11 @@ static void *jw__rumble_worker(void *arg) {
         long on  = jw__rumble_polarize(duty);
         long off = jw__rumble_off_duty();
         for (int i = 0; i < bursts; i++) {
-            jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", on);
+            jw__rumble_set_duty(on);
             bool cancelled = jw__rumble_pattern_wait(tick_ms, my_gen);
             /* Always write off before reacting to a cancel, so the motor is
                never left energised on the way out. */
-            jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", off);
+            jw__rumble_set_duty(off);
             if (cancelled) break;
             if (i + 1 < bursts &&
                 jw__rumble_pattern_wait(JW_RUMBLE_GAP_MS, my_gen)) break;
