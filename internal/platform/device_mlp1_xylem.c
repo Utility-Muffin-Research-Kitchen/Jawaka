@@ -304,6 +304,15 @@ static int jw__xylem_route_sink(const char *sink) {
     return jw__xylem_shell(cmd);
 }
 
+/* Off the headset, onto the board's sink for this output; on a board with one
+   sink, onto that one. */
+static void jw__xylem_leave_bluetooth(jw_platform_audio_output output) {
+    const jw_xylem_board *board = jw_xylem_board_current();
+    jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET
+                                ? board->headphone_sink
+                                : board->speaker_sink);
+}
+
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         if (jw_xylem_bt_audio_route() != 0) {
@@ -314,7 +323,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
         return 0;
     }
     if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
-        jw_xylem_bt_audio_leave(NULL);
+        jw__xylem_leave_bluetooth(output);
     }
     if (output != JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
         output != JW_PLATFORM_AUDIO_OUTPUT_HEADSET) {
@@ -390,7 +399,7 @@ static unsigned jw__xylem_bt_tick(void) {
             (void)jw_mlp1_xylem_route_audio(target);
         } else if (current != JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
             /* PulseAudio may have made it the default by itself. */
-            jw_xylem_bt_audio_leave(NULL);
+            jw__xylem_leave_bluetooth(current);
             (void)jw_mlp1_xylem_route_audio(current);
         }
         jw_log_info("audio: bluetooth connected, playing on %s",
