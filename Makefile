@@ -1391,9 +1391,9 @@ RETROARCH_CONFIG_TEST_SRCS := \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	internal/core/log.c third_party/cjson/cJSON.c
 
-# Both platform shapes, because the hotkey ownership/migration matrix and the
-# rest of the MLP1 protected-key policy only compile under -DPLATFORM_MLP1,
-# while this Mac lane's default build is the one that covers the generic path.
+# Every platform shape, because the hotkey ownership/migration matrix and the
+# rest of the protected-key policy only compile for a Leaf device, while this
+# Mac lane's default build is the one that covers the generic path.
 # The credential round trip parses with a vendored copy of RetroArch's config
 # parser; the drift check compares it with a fetched RetroArch tree when one
 # exists (RETROARCH_SRC, default ../retroarch-builds/workdir/src/RetroArch).
@@ -1406,6 +1406,10 @@ retroarch-config-test: | $(BUILD)/bin
 		-o $(BUILD)/bin/retroarch-config-mlp1-test \
 		$(RETROARCH_CONFIG_TEST_SRCS)
 	$(BUILD)/bin/retroarch-config-mlp1-test
+	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS \
+		-o $(BUILD)/bin/retroarch-config-rgdsplus-test \
+		$(RETROARCH_CONFIG_TEST_SRCS)
+	$(BUILD)/bin/retroarch-config-rgdsplus-test
 
 # standalone-ra-account-v1 producer replay against the pinned contract. The
 # pin (commit + fixtures sha256) lives here and in

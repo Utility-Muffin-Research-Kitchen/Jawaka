@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "internal/platform/paths.h"
+#include "internal/platform/platform_id.h"
 #include "third_party/retroarch/config_file_parser.inc"
 
 #include <ctype.h>
@@ -173,7 +174,7 @@ static int verify_runtime(const char *path, const char *shader_dir) {
     return ok ? 0 : -1;
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 static int verify_recordings(const char *path, const char *recordings_dir) {
     char *text = read_text(path);
     if (!text) return -1;
@@ -361,7 +362,7 @@ int main(void) {
     if (!runtime_cfg || verify_runtime(runtime_cfg, user_shaders) != 0) {
         return fail(error[0] ? error : "protected keys not normalized");
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     if (verify_recordings(runtime_cfg, recordings_dir) != 0) {
         return fail("RetroArch recording directory disagrees with the primary path");
     }
@@ -414,7 +415,7 @@ int main(void) {
         free(runtime_cfg);
     }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Hotkey ownership and migration matrix. The modifier is user-owned: only
        the two exactly-known old durable states are normalized, and every other
        surviving value passes through. Exit stays daemon-owned and unbound in
@@ -890,7 +891,7 @@ int main(void) {
         }
         char *roster_runtime = read_text(runtime_cfg);
         int ok = roster_runtime &&
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                  /* three roster members -> three users, not a fixed 4 */
                  key_count(roster_runtime, "input_max_users", "= \"3\"") == 1 &&
 #endif
@@ -912,7 +913,7 @@ int main(void) {
                  /* exactly one max_users line (the generated one); the
                     persisted override never reaches the runtime config */
                  key_count(roster_runtime, "input_max_users", NULL)
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                      == 1
 #else
                      >= 0
@@ -982,7 +983,7 @@ int main(void) {
                         "the profile changes only recording and audio keys");
         free(leaf_rest);
         free(pak_rest);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
         /* Persisted recording and audio values are stripped from the merge on
            the MLP1 (and only there), so none of them comes back. */
         ok &= expect_ok(key_count(pak, "video_record_config", "/persisted/evil.cfg") == 0 &&
@@ -1025,7 +1026,7 @@ int main(void) {
         }
     }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* The audio half. Without a profile the Bluetooth route is ALSA through
        BlueALSA, as before; a frontend without that plugin stays on PulseAudio
        and never names "bluealsa" as its device. */
@@ -1451,7 +1452,7 @@ int main(void) {
         }
     }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Leaf#48 Branch B: RetroArch's Configuration File menu is the supported
        way to point RARCH_PATH_CONFIG somewhere Leaf never reads, which loses
        the session. The key is daemon-owned, so it must appear exactly once as
