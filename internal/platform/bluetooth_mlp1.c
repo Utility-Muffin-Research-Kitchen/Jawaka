@@ -1359,7 +1359,14 @@ static void jw__bt_connect_child(const char *mac, bool pair_if_needed, int out_f
         (void)snprintf(cmd + n, sizeof(cmd) - (size_t)n,
             " printf 'trust %s\\n'; sleep 1;"
             " printf 'connect %s\\n'; sleep 4;"
-            " printf 'quit\\n' ) | bluetoothctl >/dev/null 2>&1",
+            " printf 'quit\\n' ) | bluetoothctl"
+#ifdef JW_OS_XYLEM
+            /* xylem's bluetoothctl (5.79) registers an agent of its own as it
+               starts, so the `agent` line above is refused and the pairing asks
+               for a passkey (MITM) the device can't give; this names it. */
+            " --agent=NoInputNoOutput"
+#endif
+            " >/dev/null 2>&1",
             canon, canon);
     }
 
