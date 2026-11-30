@@ -35,6 +35,8 @@
 /* OS=xylem: the parts stock's vendor services did. Each seam below is marked
    JW_OS_XYLEM; everything else is the same board on both kernels. */
 #include "internal/platform/device_mlp1_xylem.h"
+#include "internal/platform/wifi.h"
+#include "internal/platform/xylem_radio.h"
 #endif
 #include <linux/i2c-dev.h>
 #include <sys/socket.h>
@@ -658,6 +660,7 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
        storage tick never runs (see jw__mlp1_apply_charge_brightness). */
     data->charge_poll_next_ms = INT64_MAX;
     jw_mlp1_xylem_init();
+    ctx->capabilities.wifi = jw_xylem_radio_present();
 #endif
     return 0;
 }
@@ -3516,11 +3519,15 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
         return;
     }
 #ifdef JW_OS_XYLEM
-    /* Supplies by type (rk817-battery, rk817-charger). No Wi-Fi, ADB, boot
-       splash, refresh-rate, colour-temperature or HDMI state: all unknown. */
+    /* Supplies by type (rk817-battery, rk817-charger). No ADB, boot splash,
+       refresh-rate, colour-temperature or HDMI state: all unknown. */
     jw_mlp1_xylem_get_power_status(out);
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
+    if (jw_xylem_radio_present()) {
+        out->wifi_strength = jw_wifi_strength_now();
+        out->wifi_connected = out->wifi_strength > 0 ? 1 : 0;
+    }
     return;
 #endif
 
@@ -3988,6 +3995,20 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    /* The radios are switched on a thread; OK means started. */
+    if (action == JW_PLATFORM_ACTION_WIFI_ON || action == JW_PLATFORM_ACTION_WIFI_OFF) {
+        bool on = (action == JW_PLATFORM_ACTION_WIFI_ON);
+        if (jw_wifi_set_radio(on) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   on ? "wifi enable failed" : "wifi disable failed");
+            return;
+        }
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
+                               on ? "wifi enabled" : "wifi disabled");
+        return;
+    }
+#endif
     if (action == JW_PLATFORM_ACTION_BLUETOOTH_ON ||
         action == JW_PLATFORM_ACTION_BLUETOOTH_OFF) {
         bool on = (action == JW_PLATFORM_ACTION_BLUETOOTH_ON);
@@ -4923,9 +4944,10 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
 #ifdef JW_OS_XYLEM
-        /* What xylem has a backend for. Wi-Fi and Bluetooth have none yet;
-           ADB, the boot splash, the refresh-rate override, colour temperature
-           and HDMI output were stock-only (see jw_mlp1_xylem_action_unsupported). */
+        /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
+           image's radio script: init says. ADB, the boot splash, the
+           refresh-rate override, colour temperature and HDMI output were
+           stock-only (see jw_mlp1_xylem_action_unsupported). */
         .capabilities = {
             .battery = true,
             .charging = true,

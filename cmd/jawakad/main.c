@@ -13552,11 +13552,15 @@ static void jw__tick_startup_maintenance(jw_daemon_state *state) {
     }
 
     if (state->startup_maintenance_phase == 0) {
+#ifdef JW_OS_XYLEM
+        jw_wifi_startup();
+#else
         long long wifi_start_ms = jw__monotonic_ms();
         int restored = jw_wifi_restore();
         int hardened = jw_wifi_harden();
         jw_log_info("wifi startup maintenance restore=%d harden=%d total_ms=%lld",
                     restored, hardened, jw__monotonic_ms() - wifi_start_ms);
+#endif
         /* Restore the user's Bluetooth on/off preference (see above): stock boot
            leaves the radio powered regardless, so without this a device the user
            turned BT off on comes back up with it on. */

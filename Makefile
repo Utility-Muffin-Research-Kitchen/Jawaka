@@ -169,13 +169,14 @@ ifeq ($(OS),xylem)
 XYLEM_BOARD_SRC := internal/platform/xylem_board.c
 PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
 # xylem keeps device_mlp1.c (backlight, performance, the PMIC, storage) and
-# takes the parts stock's vendor services did from device_mlp1_xylem.c. Wi-Fi
-# and Bluetooth have no xylem backend yet.
+# takes the parts stock's vendor services did from device_mlp1_xylem.c.
 PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c
 # The input proxy presents the Leaf Gamepad, built from the board's pad.
 INPUT_PROXY_SRC += internal/platform/leaf_gamepad.c
+# Bluetooth has no xylem backend yet. Wi-Fi stays on wpa_cli; the OS has the
+# radio.
 BLUETOOTH_SRC := internal/platform/bluetooth_unsupported.c
-WIFI_SRC := internal/platform/wifi_unsupported.c internal/platform/wifi_attempt.c
+WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 endif
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
 # jawakad waits for Weston to accept clients before it restarts this OSD.
@@ -1393,6 +1394,10 @@ xylem-radio-tests: | $(BUILD)/bin
 		-o $(BUILD)/bin/xylem-radio-test internal/platform/xylem_radio_test.c \
 		internal/platform/xylem_radio.c internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-radio-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/wifi-xylem-test \
+		internal/platform/wifi_xylem_test.c internal/platform/wifi_ssid.c \
+		internal/platform/xylem_radio.c internal/core/log.c -lpthread
+	$(BUILD)/bin/wifi-xylem-test
 
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \

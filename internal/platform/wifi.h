@@ -143,4 +143,12 @@ int jw_wifi_restore(void);
  * error. Idempotent. */
 int jw_wifi_harden(void);
 
+#ifdef JW_OS_XYLEM
+/* xylem: jawakad's startup maintenance (restore, then harden) on a thread,
+ * once the OS has Wi-Fi up, which it does in the background after boot. The
+ * two above then need wpa_supplicant running: restore imports a stock card's
+ * networks once per OS, and set_radio switches on a thread too. */
+void jw_wifi_startup(void);
+#endif
+
 #endif /* JW_PLATFORM_WIFI_H */

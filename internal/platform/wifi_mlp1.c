@@ -21,10 +21,23 @@
 #include <sys/stat.h>
 #include <spawn.h>
 #include <sqlite3.h>
+#ifdef JW_OS_XYLEM
+/* OS=xylem: the OS owns the radio, wpa_supplicant and DHCP. Each seam below is
+   marked JW_OS_XYLEM; everything else is the same wpa_supplicant on both. */
+#include "internal/core/log.h"
+#include "internal/platform/wifi_xylem.h"
+#include "internal/platform/xylem_radio.h"
+#include <pthread.h>
+#include <sys/file.h>
+#include <time.h>
+#endif
 
 extern char **environ;
 
 bool jw_wifi_available(void) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_radio_available(JW_XYLEM_RADIO_WIFI);
+#endif
     return true;
 }
 
@@ -175,6 +188,9 @@ static void jw__wifi_field(const char *dump, const char *key,
 
 /* RSSI (dBm) from `wpa_cli signal_poll`; 0 if unavailable/disconnected. */
 static int jw__wifi_rssi(void) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_wifi_rssi();
+#endif
     char dump[512];
     if (jw__wifi_wpa_cli("signal_poll", dump, sizeof(dump)) < 0) {
         return 0;
@@ -195,6 +211,17 @@ static int jw__wifi_strength(int rssi) {
     return 1;
 }
 
+#ifdef JW_OS_XYLEM
+/* The current network's number is its RSSI here, on the scan results' scale,
+   so it agrees with them as stock's /proc number agrees with jawakad's. */
+static int jw__wifi_link_quality(void) {
+    return jw__wifi_rssi();
+}
+
+static int jw__wifi_link_strength(int rssi) {
+    return jw__wifi_strength(rssi);
+}
+#else
 /* Link quality of the current association from /proc/net/wireless (85 at
    -47 dBm on this driver), or 0 when wlan0 is missing or not associated. The
    status-bar icon polls this every few seconds; a wpa_cli signal_poll was a
@@ -228,6 +255,7 @@ static int jw__wifi_link_strength(int link) {
     if (link < 70) return 2;
     return 3;
 }
+#endif
 
 int jw_wifi_strength_now(void) {
     /* The same source as the Network page's connected entry, so the status-bar
@@ -238,10 +266,14 @@ int jw_wifi_strength_now(void) {
 
 static int jw__wifi_saved_id(const char *ssid);
 static bool jw__wifi_saved_profile_has_security(int id);
+#ifdef JW_OS_XYLEM
+static void jw__wifi_joined(const char *ssid);
+#else
 static int jw__wifi_sync_stock_profile(const char *ssid, const char *password,
                                        bool secured, bool connected);
 static int jw__wifi_remove_stock_profile(const char *ssid);
 static int jw__wifi_write_stock(const char *param, const char *value);
+#endif
 
 int jw_wifi_status(jw_wifi_status_t *out) {
     if (!out) {
@@ -249,6 +281,14 @@ int jw_wifi_status(jw_wifi_status_t *out) {
     }
     memset(out, 0, sizeof(*out));
 
+#ifdef JW_OS_XYLEM
+    bool starting = false;
+    if (jw_xylem_radio_pending(JW_XYLEM_RADIO_WIFI, &starting) && starting) {
+        snprintf(out->state, sizeof(out->state), "STARTING");
+        out->valid = true;
+        return 0;
+    }
+#endif
     char dump[2048];
     if (jw__wifi_wpa_cli("status", dump, sizeof(dump)) < 0 || dump[0] == '\0') {
         return -1;
@@ -265,6 +305,11 @@ int jw_wifi_status(jw_wifi_status_t *out) {
     out->rssi = out->connected ? jw__wifi_rssi() : 0;
     out->strength = out->connected ? jw__wifi_link_strength(jw__wifi_link_quality()) : 0;
     out->valid = true;
+#ifdef JW_OS_XYLEM
+    if (out->connected) {
+        jw__wifi_joined(out->ssid);
+    }
+#endif
     return 0;
 }
 
@@ -499,6 +544,7 @@ static bool jw__wifi_saved_profile_has_security(int id) {
     return false;
 }
 
+#ifndef JW_OS_XYLEM   /* DHCP is the OS's: it follows wpa_supplicant's events */
 /* Kick a DHCP client for the interface, fire-and-forget (double-fork so we leave
  * no zombie). Mirrors the stock `udhcpc -t 5 -n -i wlan0` invocation. */
 static void jw__wifi_dhcp(void) {
@@ -520,6 +566,7 @@ static void jw__wifi_dhcp(void) {
     int status = 0;
     waitpid(pid, &status, 0);   /* reap the intermediate child only */
 }
+#endif
 
 /* Durable store on the SD card (survives reboots, unlike the tmpfs wpa conf).
  * Lives in the canonical durable-state dir (jw_state_dir = <primary SD>/.umrk,
@@ -583,6 +630,11 @@ static int jw__wifi_live_conf_path(char *out, size_t out_size) {
     return found;
 }
 
+#ifdef JW_OS_XYLEM
+/* The live file is the durable one. */
+static void jw__wifi_export(void) {
+}
+#else
 /* Copy the live wpa conf (all saved networks) to the durable SD store after a
  * change, so they can be restored on next boot. Best-effort, plain C copy. */
 static void jw__wifi_export(void) {
@@ -611,6 +663,7 @@ static void jw__wifi_export(void) {
     fclose(in);
     fclose(out);
 }
+#endif
 
 /* Derive the wpa PMK hex for (ssid, passphrase) via `wpa_passphrase`, so we can
  * store the network-specific hash instead of the reusable passphrase. Writes the
@@ -668,6 +721,7 @@ static int jw__wifi_derive_psk(const char *ssid, const char *passphrase,
     return -1;
 }
 
+#ifndef JW_OS_XYLEM
 static bool jw__wifi_psk_is_pmk(const char *psk) {
     if (!psk || strlen(psk) != 64) {
         return false;
@@ -681,6 +735,42 @@ static bool jw__wifi_psk_is_pmk(const char *psk) {
     }
     return true;
 }
+#endif
+
+#ifdef JW_OS_XYLEM
+/* The network being joined, until it is. Only the settings page joins, on one
+   thread. */
+static char s_wifi_joining[64];
+
+/* Save, then switch to the network. select_network disables every other one,
+   and the file outlives this boot here: saved afterwards, it would come back
+   with one network enabled. So all of them are enabled and saved first. */
+static jw_wifi_connect_result jw__wifi_join(const char *idbuf, const char *ssid) {
+    char buf[64];
+    const char *enable_all[] = { "enable_network", "all" };
+    const char *save[] = { "save_config" };
+    const char *select[] = { "select_network", idbuf };
+    (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
+    (void)jw__wifi_run(save, 1, buf, sizeof(buf));   /* best-effort persistence */
+    if (jw__wifi_run_ok(select, 2) < 0) {
+        return JW_WIFI_CONNECT_FAILED;
+    }
+    snprintf(s_wifi_joining, sizeof(s_wifi_joining), "%s", ssid);
+    return JW_WIFI_CONNECT_OK;
+}
+
+/* Connected to it: the other networks may be used again when it goes away.
+   Not earlier: wpa_supplicant would take one of them instead. */
+static void jw__wifi_joined(const char *ssid) {
+    if (!s_wifi_joining[0] || strcmp(s_wifi_joining, ssid) != 0) {
+        return;
+    }
+    char buf[64];
+    const char *enable_all[] = { "enable_network", "all" };
+    (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
+    s_wifi_joining[0] = '\0';
+}
+#endif
 
 jw_wifi_connect_result jw_wifi_connect(const char *ssid, bool secured) {
     if (!ssid || !ssid[0]) {
@@ -721,6 +811,9 @@ jw_wifi_connect_result jw_wifi_connect(const char *ssid, bool secured) {
         snprintf(idbuf, sizeof(idbuf), "%d", id);
     }
 
+#ifdef JW_OS_XYLEM
+    return jw__wifi_join(idbuf, ssid);
+#else
     const char *enable[] = { "enable_network", idbuf };
     const char *select[] = { "select_network", idbuf };
     if (jw__wifi_run(enable, 2, buf, sizeof(buf)) < 0 ||
@@ -735,6 +828,7 @@ jw_wifi_connect_result jw_wifi_connect(const char *ssid, bool secured) {
 
     jw__wifi_dhcp();
     return JW_WIFI_CONNECT_OK;
+#endif
 }
 
 /* Does the SSID advertise SAE (WPA3) in the latest scan? 1=yes, 0=secured but no
@@ -846,6 +940,9 @@ jw_wifi_connect_result jw_wifi_connect_psk(const char *ssid, const char *psk) {
         }
     }
 
+#ifdef JW_OS_XYLEM
+    return jw__wifi_join(idbuf, ssid);
+#else
     const char *enable[] = { "enable_network", idbuf };
     const char *select[] = { "select_network", idbuf };
     if (jw__wifi_run(enable, 2, buf, sizeof(buf)) < 0 ||
@@ -860,6 +957,7 @@ jw_wifi_connect_result jw_wifi_connect_psk(const char *ssid, const char *psk) {
 
     jw__wifi_dhcp();
     return JW_WIFI_CONNECT_OK;
+#endif
 }
 
 int jw_wifi_forget(const char *ssid) {
@@ -877,10 +975,18 @@ int jw_wifi_forget(const char *ssid) {
     if (jw__wifi_run(rm, 2, buf, sizeof(buf)) < 0) {
         return -1;
     }
+#ifdef JW_OS_XYLEM
+    /* A join left the others disabled; don't save them that way. */
+    const char *enable_all[] = { "enable_network", "all" };
+    (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
+    s_wifi_joining[0] = '\0';
+#endif
     const char *save[] = { "save_config" };
     (void)jw__wifi_run(save, 1, buf, sizeof(buf));
     jw__wifi_export();
+#ifndef JW_OS_XYLEM
     (void)jw__wifi_remove_stock_profile(ssid);
+#endif
     return 0;
 }
 
@@ -980,6 +1086,22 @@ void jw_wifi_monitor_close(int fd) {
     unlink(local_path);
 }
 
+#ifdef JW_OS_XYLEM
+/* On the radio's own thread, once the OS has wpa_supplicant running. */
+static void jw__wifi_radio_done(bool on) {
+    if (on) {
+        (void)jw_wifi_restore();
+    }
+}
+
+bool jw_wifi_radio_is_on(void) {
+    return jw_xylem_radio_is_on(JW_XYLEM_RADIO_WIFI);
+}
+
+int jw_wifi_set_radio(bool on) {
+    return jw_xylem_radio_set(JW_XYLEM_RADIO_WIFI, on, jw__wifi_radio_done);
+}
+#else
 
 /* True if the wlan0 interface carries the IFF_UP bit. Used only as a fallback
    when loong's enable flag can't be read. */
@@ -1301,6 +1423,7 @@ int jw_wifi_set_radio(bool on) {
     }
     return rc < 0 ? -1 : 0;
 }
+#endif
 
 void jw_wifi_recover(void) {
     char buf[64];
@@ -1308,10 +1431,160 @@ void jw_wifi_recover(void) {
     const char *reconnect[]  = { "reconnect" };
     (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
     (void)jw__wifi_run(reconnect, 1, buf, sizeof(buf));
+#ifdef JW_OS_XYLEM
+    s_wifi_joining[0] = '\0';
+#else
     /* Reassociating alone leaves us with no IP (the failed connect's select_network
        tore down the lease) — kick DHCP like the connect path does. */
     jw__wifi_dhcp();
+#endif
 }
+
+#ifdef JW_OS_XYLEM
+/* Add one imported profile. A key stays as it was stored, hashed or quoted. */
+static int jw__wifi_import_profile(const jw_xylem_wifi_profile *net) {
+    char buf[128];
+    char idbuf[16];
+    bool open = !net->psk[0];
+    if (open && strcmp(net->key_mgmt, "NONE") != 0) {
+        return -1;   /* not a network a key or its absence can join */
+    }
+    const char *add[] = { "add_network" };
+    if (jw__wifi_run(add, 1, buf, sizeof(buf)) < 0) {
+        return -1;
+    }
+    int id = atoi(buf);
+    if (id < 0 || buf[0] < '0' || buf[0] > '9') {
+        return -1;
+    }
+    snprintf(idbuf, sizeof(idbuf), "%d", id);
+
+    char pmf[4];
+    snprintf(pmf, sizeof(pmf), "%d", net->pmf);
+    const char *mgmt[] = { "set_network", idbuf, "key_mgmt", net->key_mgmt };
+    const char *set_pmf[] = { "set_network", idbuf, "ieee80211w", pmf };
+    const char *hidden[] = { "set_network", idbuf, "scan_ssid", "1" };
+    const char *key[] = { "set_network", idbuf, "psk", net->psk };
+    const char *enable[] = { "enable_network", idbuf };
+    int rc = jw__wifi_set_ssid(idbuf, net->ssid);
+    if (rc == 0 && net->key_mgmt[0]) {
+        rc = jw__wifi_run_ok(mgmt, 4);
+    } else if (rc == 0) {
+        rc = jw__wifi_set_secured_key_mgmt(idbuf, -1);
+    }
+    if (rc == 0 && net->pmf >= 0) {
+        rc = jw__wifi_run_ok(set_pmf, 4);
+    }
+    if (rc == 0 && net->hidden) {
+        rc = jw__wifi_run_ok(hidden, 4);
+    }
+    if (rc == 0 && !open) {
+        rc = jw__wifi_run_ok(key, 4);
+    }
+    if (rc == 0) {
+        rc = jw__wifi_run_ok(enable, 2);
+    }
+    if (rc != 0) {
+        const char *undo[] = { "remove_network", idbuf };
+        (void)jw__wifi_run(undo, 2, buf, sizeof(buf));
+    }
+    return rc;
+}
+
+/* The networks of a card that came from stock (.umrk/wifi.conf), for a
+   wpa_supplicant.conf that has none. The number added, -1 on failure. */
+static int jw__wifi_import(void) {
+    /* list_networks answers a header line whatever is saved. */
+    char dump[4096];
+    if (jw__wifi_wpa_cli("list_networks", dump, sizeof(dump)) <= 0) {
+        return -1;
+    }
+    jw__wifi_trim_line(dump);
+    char path[PATH_MAX];
+    if (strchr(dump, '\n') || jw__wifi_durable_path(path, sizeof(path)) != 0) {
+        return 0;
+    }
+    jw_xylem_wifi_profile *nets = calloc(JW_WIFI_MAX_NETWORKS, sizeof(*nets));
+    if (!nets) {
+        return -1;
+    }
+    int added = 0;
+    int count = jw_xylem_wifi_read_conf(path, nets, JW_WIFI_MAX_NETWORKS);
+    for (int i = 0; i < count; i++) {
+        if (jw__wifi_import_profile(&nets[i]) == 0) {
+            added++;
+        }
+    }
+    free(nets);
+    if (added > 0) {
+        char buf[64];
+        const char *save[] = { "save_config" };
+        const char *reconnect[] = { "reconnect" };
+        if (jw__wifi_run_ok(save, 1) < 0) {
+            return -1;
+        }
+        (void)jw__wifi_run(reconnect, 1, buf, sizeof(buf));
+        jw_log_info("wifi: %d network(s) imported from the card", added);
+    }
+    return added;
+}
+
+/* The import, once per OS: what is forgotten here stays forgotten. The note
+   that it is over lies beside the OS's wpa_supplicant.conf, so the two are
+   lost together; empty, it is the lock of an import under way (the launcher's
+   page, the radio's thread and jawakad's startup can all get here). */
+int jw_wifi_restore(void) {
+    char live[PATH_MAX];
+    char mark[PATH_MAX + 16];
+    if (!jw_xylem_wifi_up() || jw__wifi_live_conf_path(live, sizeof(live)) != 0) {
+        return -1;
+    }
+    snprintf(mark, sizeof(mark), "%s.imported", live);
+    int fd = open(mark, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    struct stat st;
+    if (fd < 0) {
+        jw_log_warn("wifi: cannot open %s: %s", mark, strerror(errno));
+        return -1;
+    }
+    int rc = -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0 && fstat(fd, &st) == 0) {
+        rc = st.st_size > 0 ? 0 : jw__wifi_import();
+        if (rc >= 0 && st.st_size == 0 && write(fd, "done\n", 5) != 5) {
+            jw_log_warn("wifi: cannot write %s: %s", mark, strerror(errno));
+        }
+    }
+    close(fd);
+    return rc;
+}
+
+static void *jw__wifi_startup_main(void *arg) {
+    (void)arg;
+    /* Init brings the radio up in the background; with it off, nothing to do.
+       SIGCHLD can cut a sleep short, so the clock decides. */
+    struct timespec now, until;
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    until.tv_sec += 60;
+    do {
+        struct timespec nap = { 1, 0 };
+        (void)nanosleep(&nap, NULL);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while (!jw_xylem_wifi_up() && now.tv_sec < until.tv_sec);
+    if (jw_xylem_wifi_up()) {
+        int restored = jw_wifi_restore();
+        int hardened = jw_wifi_harden();
+        jw_log_info("wifi startup maintenance restore=%d harden=%d", restored, hardened);
+    }
+    return NULL;
+}
+
+void jw_wifi_startup(void) {
+    pthread_t thread;
+    if (jw_xylem_radio_present() &&
+        pthread_create(&thread, NULL, jw__wifi_startup_main, NULL) == 0) {
+        pthread_detach(thread);
+    }
+}
+#else
 
 /* Add (but don't select) a profile: add_network + ssid + psk/open + enable. */
 static int jw__wifi_add_profile(const char *ssid, const char *psk) {
@@ -1627,6 +1900,7 @@ int jw_wifi_restore(void) {
     }
     return failed > 0 ? -1 : added;
 }
+#endif
 
 int jw_wifi_harden(void) {
     char path[PATH_MAX];
