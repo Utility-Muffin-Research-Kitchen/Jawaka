@@ -1385,6 +1385,15 @@ xylem-input-tests: | $(BUILD)/bin
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/input-proxy-chord-test-xylem
 
+# xylem's radios and Bluetooth audio against fake commands (the OS's radio
+# script, wpa_cli, bluetoothctl, pactl) in a scratch directory. Linux only.
+.PHONY: xylem-radio-tests
+xylem-radio-tests: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -DJW_POWER_SUPPLY_SYSFS_DIR='"power_supply"' \
+		-o $(BUILD)/bin/xylem-radio-test internal/platform/xylem_radio_test.c \
+		internal/platform/xylem_radio.c internal/core/log.c -lpthread
+	$(BUILD)/bin/xylem-radio-test
+
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \
 	internal/platform/platform_id_mock.c internal/retroarch/catalog.c \
