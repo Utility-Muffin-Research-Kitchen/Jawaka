@@ -9382,7 +9382,14 @@ static bool jw__screenshots_dir(const char *sdcard_root, char *out, size_t out_s
    malloc'd buffer (caller frees) and sets ow + oh, or NULL on failure. */
 static uint8_t *jw__kmsgrab_rgb(int *ow, int *oh) {
     int crtc = 85;   /* the usual MLP1 CRTC; rediscovered below if it differs */
+#ifdef JW_OS_XYLEM
+    /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
+    int panel = jw_xylem_panel_crtc();
+    if (panel > 0) crtc = panel;
+    FILE *disc = panel > 0 ? NULL : popen("/usr/bin/kmsgrab 2>&1 >/dev/null", "r");
+#else
     FILE *disc = popen("/usr/bin/kmsgrab 2>&1 >/dev/null", "r");
+#endif
     if (disc) {
         char line[256];
         while (fgets(line, sizeof(line), disc)) {

@@ -1697,8 +1697,8 @@ rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 $(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 
-$(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
-	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+$(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(LDLIBS_UI)
 
 $(BUILD)/generated:
 	@mkdir -p $(BUILD)/generated

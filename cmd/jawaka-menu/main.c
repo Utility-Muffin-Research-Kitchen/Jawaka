@@ -13,6 +13,7 @@
 #include "internal/platform/cat_services.h"
 #include "internal/platform/paths.h"
 #ifdef JW_OS_XYLEM
+#include "internal/platform/drm_panel.h"
 #include "internal/platform/power_supply_sysfs.h"
 #endif
 #include "internal/platform/scanout_capture.h"
@@ -1163,6 +1164,12 @@ static int g_kms_crtc = -2; /* -2 = not probed, -1 = unavailable, else crtc id *
    crtc id if parsing fails. */
 static int jw__kms_probe_crtc(void) {
     int crtc = -1;
+#ifdef JW_OS_XYLEM
+    /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
+    crtc = jw_xylem_panel_crtc();
+    if (crtc > 0) return crtc;
+    crtc = -1;
+#endif
     FILE *fp = popen("kmsgrab 2>&1", "r");
     if (fp) {
         char line[256];
