@@ -54,8 +54,13 @@
    minimum clamp the dimmest the user can select is raw 60 - reliably lit with
    headroom above the marginal 56-58 zone, yet still dimmer than the original
    raw-65 floor for night use. Percents below 5% (raw 56-59) are clamped away. */
+#ifdef JW_OS_XYLEM
+#define JW_MLP1_BACKLIGHT_RAW_MIN (jw_xylem_board_current()->backlight_raw_min)
+#define JW_MLP1_BACKLIGHT_RAW_MAX (jw_xylem_board_current()->backlight_raw_max)
+#else
 #define JW_MLP1_BACKLIGHT_RAW_MIN 56
 #define JW_MLP1_BACKLIGHT_RAW_MAX 135
+#endif
 
 /* Stock's userspace daemon (/loong/loong_power) watches the charger and refuses
    any backlight below raw 70: on a plug OR unplug transition it slams anything
@@ -73,6 +78,11 @@
 #define JW_MLP1_CHARGE_SETTLE_MS 600
 #define JW_MLP1_CHARGE_POLL_MS 400
 
+#ifdef JW_OS_XYLEM
+#define JW_MLP1_BACKLIGHT_BRIGHTNESS jw_mlp1_xylem_backlight("brightness")
+#define JW_MLP1_BACKLIGHT_ACTUAL jw_mlp1_xylem_backlight("actual_brightness")
+#define JW_MLP1_BACKLIGHT_MAX jw_mlp1_xylem_backlight("max_brightness")
+#else
 #define JW_MLP1_BACKLIGHT_DIR "/sys/class/backlight/backlight"
 #define JW_MLP1_BACKLIGHT_BRIGHTNESS JW_MLP1_BACKLIGHT_DIR "/brightness"
 /* FB_BLANK control: 0 = unblank (on), 4 = powerdown (off). Independent of the
@@ -81,6 +91,7 @@
 #define JW_MLP1_BACKLIGHT_BL_POWER JW_MLP1_BACKLIGHT_DIR "/bl_power"
 #define JW_MLP1_BACKLIGHT_ACTUAL JW_MLP1_BACKLIGHT_DIR "/actual_brightness"
 #define JW_MLP1_BACKLIGHT_MAX JW_MLP1_BACKLIGHT_DIR "/max_brightness"
+#endif
 
 #define JW_MLP1_CPUFREQ_POLICY "/sys/devices/system/cpu/cpufreq/policy0"
 #define JW_MLP1_SCHEDUTIL_RATE_LIMIT_US 50000
@@ -1150,8 +1161,10 @@ static int jw__mlp1_set_volume_percent(int percent) {
         char xylem_cmd[128];
         snprintf(xylem_cmd, sizeof(xylem_cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
         if (jw__exec_shell(xylem_cmd) != 0) {
+            jw_mlp1_xylem_volume_refused(percent);
             return -1;
         }
+        jw_mlp1_xylem_volume_refused(-1);
         jw__mlp1_volume_cache_set(percent);
         return 0;
     }
@@ -3346,6 +3359,9 @@ static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx) {
     /* Reap the test-clip player if it finished on its own (keeps it from
        lingering as a zombie and keeps the play/stop state accurate). */
     (void)jw__mlp1_test_sound_active();
+#ifdef JW_OS_XYLEM
+    events |= jw_mlp1_xylem_audio_retry();
+#endif
 
 #ifdef JW_OS_XYLEM
     /* The jack edge only: no speaker gate, USB-C or Bluetooth audio yet. */
@@ -3933,7 +3949,11 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
     if (action == JW_PLATFORM_ACTION_SCREEN_OFF ||
         action == JW_PLATFORM_ACTION_SCREEN_ON) {
         int blank = (action == JW_PLATFORM_ACTION_SCREEN_OFF) ? 4 : 0;
+#ifdef JW_OS_XYLEM
+        if (jw_mlp1_xylem_blank(blank != 0) != 0) {
+#else
         if (jw__write_int_file(JW_MLP1_BACKLIGHT_BL_POWER, blank) != 0) {
+#endif
             jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
                                    "backlight blank write failed");
             return;
@@ -4205,7 +4225,14 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
                 break;
             }
             buf[n] = '\0';
+#ifdef JW_OS_XYLEM
+            /* Any block device on the second slot's controller, whatever the
+               kernel numbered it. */
+            if (strstr(buf, jw_xylem_board_current()->secondary_mmc) &&
+                strstr(buf, "mmcblk")) {
+#else
             if (strstr(buf, "mmcblk1") || strstr(buf, "mmcblk3")) {
+#endif
                 data->pending_storage_event = true;
                 data->debounce_until_ms = jw__monotonic_ms() + JW_MLP1_STORAGE_DEBOUNCE_MS;
             }
@@ -4914,7 +4941,7 @@ const jw_platform_backend *jw_platform_get_backend(void) {
             .refresh_rate = false,
             .color_temperature = false,
             .hdmi_output = false,
-            .led = true,
+            .led = JW_LEAF_LED_RING,
             .performance = true,
         },
 #else

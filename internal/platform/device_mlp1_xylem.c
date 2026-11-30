@@ -1,8 +1,9 @@
-/* The MLP1 platform backend's xylem side; see device_mlp1_xylem.h. */
+/* The Leaf device backend's xylem side; see device_mlp1_xylem.h. */
 #include "internal/platform/device_mlp1_xylem.h"
 
 #include "internal/core/log.h"
 #include "internal/platform/aw20036_i2c.h"
+#include "internal/platform/platform_id.h"
 #include "internal/platform/power_supply_sysfs.h"
 
 #include <errno.h>
@@ -17,29 +18,12 @@
 #include <time.h>
 #include <unistd.h>
 
-#define JW_XYLEM_BACKLIGHT_DIR        "/sys/class/backlight/backlight"
-#define JW_XYLEM_BACKLIGHT_BRIGHTNESS JW_XYLEM_BACKLIGHT_DIR "/brightness"
-/* FB_BLANK: 0 unblank, 4 powerdown. */
-#define JW_XYLEM_BACKLIGHT_BL_POWER   JW_XYLEM_BACKLIGHT_DIR "/bl_power"
-
-/* rk817_ext is card 0 on mainline. The one speaker is fed from the codec's
-   headphone outputs, so "Playback Mux" stays HP whatever plays: SPK drives a
-   path with nothing on it and gives only hiss. The speaker amp is the
-   "Internal Speakers Switch", off while headphones are in. */
-#define JW_XYLEM_MUX_HP \
-    "amixer -c 0 cset name='Playback Mux' HP >/dev/null 2>&1"
-#define JW_XYLEM_SPEAKERS_ON \
-    "amixer -c 0 cset name='Internal Speakers Switch' on >/dev/null 2>&1"
-#define JW_XYLEM_SPEAKERS_OFF \
-    "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1"
-#define JW_XYLEM_HP_JACK_CMD \
-    "amixer -c 0 cget name='Headphones Jack' 2>/dev/null"
-/* The jack's switch device (SW_HEADPHONE_INSERT). It reports a plug or an
-   unplug within half a second. */
-#define JW_XYLEM_JACK_INPUT_NAME "rk817_ext Headphones"
 /* Without the device, look for it again this often rather than on every pass
    of the daemon loop, which asks for the fd each time. */
 #define JW_XYLEM_JACK_RESCAN_MS 5000LL
+/* A route PulseAudio refused (it may start after jawakad) is tried again this
+   often. */
+#define JW_XYLEM_ROUTE_RETRY_MS 2000LL
 
 static long long jw__xylem_monotonic_ms(void) {
     struct timespec ts;
@@ -73,6 +57,30 @@ static int jw__xylem_write_int(const char *path, int value) {
         rc = -1;
     }
     return rc;
+}
+
+/* ── Backlight ──────────────────────────────────────────────────────────── */
+
+static int jw__xylem_backlight_write(const char *dir, const char *attr, int value) {
+    char path[128];
+    snprintf(path, sizeof(path), "%s/%s", dir, attr);
+    return jw__xylem_write_int(path, value);
+}
+
+const char *jw_mlp1_xylem_backlight(const char *attr) {
+    static _Thread_local char path[128];
+    snprintf(path, sizeof(path), "%s/%s", jw_xylem_board_current()->backlight, attr);
+    return path;
+}
+
+int jw_mlp1_xylem_blank(bool blank) {
+    /* FB_BLANK: 0 unblank, 4 powerdown. A panel Leaf doesn't use goes dark with
+       the screen and stays so: there is no picture behind its backlight. */
+    const jw_xylem_board *board = jw_xylem_board_current();
+    if (blank && board->unused_backlight) {
+        (void)jw__xylem_backlight_write(board->unused_backlight, "bl_power", 4);
+    }
+    return jw__xylem_backlight_write(board->backlight, "bl_power", blank ? 4 : 0);
 }
 
 /* ── Power supplies ─────────────────────────────────────────────────────── */
@@ -179,7 +187,7 @@ int jw_mlp1_xylem_jack_fd(void) {
         }
         char name[128] = {0};
         if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
-            strstr(name, JW_XYLEM_JACK_INPUT_NAME)) {
+            strstr(name, jw_xylem_board_current()->jack_name)) {
             s_xylem_jack_fd = fd;
             jw__xylem_jack_resync();
             if (s_xylem_jack_fd >= 0) {
@@ -231,7 +239,7 @@ static int jw__xylem_jack_state(void) {
 /* The ALSA "Headphones Jack" control, for when the input device is missing.
    Its value line reads ": values=on" or "=off". */
 static bool jw__xylem_jack_amixer(void) {
-    FILE *fp = popen(JW_XYLEM_HP_JACK_CMD, "r");
+    FILE *fp = popen(jw_xylem_board_current()->jack_cmd, "r");
     if (!fp) {
         return false;
     }
@@ -272,15 +280,54 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     return mask;
 }
 
+/* Two sinks: make the output's one the default and bring the streams playing
+   along. PulseAudio moves those that follow the default; one that is told to
+   move remembers the sink and would start there next time, so only what is
+   left elsewhere is told. The level comes along too, since Leaf keeps one for
+   both outputs: the new sink would otherwise play at whatever it last had, full
+   by default. */
+static int jw__xylem_route_sink(const char *sink) {
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "s=%s; exec 2>/dev/null; "
+             "if [ \"$(pactl get-default-sink)\" != \"$s\" ]; then "
+             "v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
+             "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); "
+             "[ -z \"$v\" ] || pactl set-sink-volume \"$s\" \"$v%%\"; "
+             "pactl set-default-sink \"$s\" || exit 1; fi; "
+             "at=$(pactl list short sinks | awk -v s=\"$s\" '$2 == s { print $1 }'); "
+             "pactl list short sink-inputs | while read -r id on _rest; do "
+             "[ \"$on\" = \"$at\" ] || pactl move-sink-input \"$id\" \"$s\"; done; exit 0",
+             sink);
+    return jw__xylem_shell(cmd);
+}
+
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     if (output != JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
         output != JW_PLATFORM_AUDIO_OUTPUT_HEADSET) {
         return -1;
     }
+    const jw_xylem_board *board = jw_xylem_board_current();
+    bool headphones = output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET;
+    if (board->speaker_sink) {
+        const char *sink = headphones ? board->headphone_sink : board->speaker_sink;
+        static bool sink_warned = false;
+        if (jw__xylem_route_sink(sink) != 0) {
+            if (!sink_warned) {
+                sink_warned = true;
+                jw_log_warn("audio: could not make %s the default sink", sink);
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        sink_warned = false;
+        s_xylem_route = output;
+        return 0;
+    }
     /* Re-asserted on every route: nothing else on xylem owns the codec, but an
        alsactl restore or a mixer client could have moved it. */
     static bool mux_warned = false;
-    if (jw__xylem_shell(JW_XYLEM_MUX_HP) != 0) {
+    if (jw__xylem_shell(board->route_cmd) != 0) {
         if (!mux_warned) {
             mux_warned = true;
             jw_log_warn("audio: could not set rk817 Playback Mux to HP");
@@ -288,8 +335,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     } else {
         mux_warned = false;
     }
-    bool headphones = output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET;
-    if (jw__xylem_shell(headphones ? JW_XYLEM_SPEAKERS_OFF : JW_XYLEM_SPEAKERS_ON) != 0) {
+    if (jw__xylem_shell(headphones ? board->speaker_off_cmd : board->speaker_on_cmd) != 0) {
         jw_log_warn("audio: could not turn the internal speaker %s",
                     headphones ? "off" : "on");
         return -1;
@@ -301,7 +347,8 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
 void jw_mlp1_xylem_init(void) {
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (jw_mlp1_xylem_route_audio(target) == 0) {
-        jw_log_info("audio: rk817 mux HP, routed to %s",
+        jw_log_info("audio: %s, routed to %s",
+                    jw_xylem_board_current()->speaker_sink ? "two sinks" : "rk817 mux HP",
                     jw_platform_audio_output_label(target));
     }
 }
@@ -323,6 +370,39 @@ unsigned jw_mlp1_xylem_audio_tick(void) {
     jw_log_info("audio: headphone jack %s, routed to %s",
                 present ? "inserted" : "removed",
                 jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+}
+
+/* A level set while PulseAudio was down, or -1. */
+static int s_xylem_refused_volume = -1;
+
+void jw_mlp1_xylem_volume_refused(int percent) {
+    s_xylem_refused_volume = percent;
+}
+
+unsigned jw_mlp1_xylem_audio_retry(void) {
+    static long long retry_at_ms = 0;
+    if (!jw_xylem_board_current()->speaker_sink ||
+        s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+        return 0;
+    }
+    long long now = jw__xylem_monotonic_ms();
+    if (now < retry_at_ms) {
+        return 0;
+    }
+    retry_at_ms = now + JW_XYLEM_ROUTE_RETRY_MS;
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    if (jw_mlp1_xylem_route_audio(target) != 0) {
+        return 0;
+    }
+    if (s_xylem_refused_volume >= 0) {
+        char cmd[96];
+        snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
+                 s_xylem_refused_volume);
+        (void)jw__xylem_shell(cmd);
+        s_xylem_refused_volume = -1;
+    }
+    jw_log_info("audio: routed to %s", jw_platform_audio_output_label(target));
     return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
@@ -364,7 +444,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
        enable line), so it would stay lit: put it to sleep. jawaka-ledd sees
        the resume and sets the chip up again. No chip, or a kernel driver
        holding it, leaves nothing to do. */
-    int ring = jw_aw20036_open();
+    int ring = JW_LEAF_LED_RING ? jw_aw20036_open() : -1;
     if (ring >= 0) {
         if (!jw_aw20036_sleep(ring)) {
             jw_log_warn("platform: LED ring sleep before suspend failed: %s",
@@ -375,7 +455,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
     /* Mainline keeps the panel lit through `mem` unless it is blanked first.
        jawakad has normally blanked it already (SCREEN_OFF); doing it here
        too keeps a bare SLEEP request from suspending with the panel on. */
-    if (jw__xylem_write_int(JW_XYLEM_BACKLIGHT_BL_POWER, 4) != 0) {
+    if (jw_mlp1_xylem_blank(true) != 0) {
         jw_log_warn("platform: backlight blank before suspend failed: %s",
                     strerror(errno));
     }
@@ -392,12 +472,13 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
     if (rc != 0) {
         jw_log_warn("platform: suspend to RAM failed: %s", strerror(saved_errno));
     }
-    if (jw__xylem_write_int(JW_XYLEM_BACKLIGHT_BL_POWER, 0) != 0) {
+    if (jw_mlp1_xylem_blank(false) != 0) {
         jw_log_warn("platform: backlight unblank after suspend failed: %s",
                     strerror(errno));
     }
     if (restore_brightness_raw > 0 &&
-        jw__xylem_write_int(JW_XYLEM_BACKLIGHT_BRIGHTNESS, restore_brightness_raw) != 0) {
+        jw__xylem_backlight_write(jw_xylem_board_current()->backlight, "brightness",
+                                  restore_brightness_raw) != 0) {
         jw_log_warn("platform: brightness restore after suspend failed: %s",
                     strerror(errno));
     }
@@ -406,15 +487,12 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
 
 /* ---- Cards ---------------------------------------------------------------- */
 
-/* The second slot is sdmmc2, the SD controller at fe000000 (sdmmc1 is the
-   Wi-Fi). On mainline the boot card is mmcblk1 and its first partition the
-   boot partition, so stock's /dev/mmcblk1p1 and /dev/mmcblk3p1 guesses would
-   pick the wrong card: the card is found by its controller instead. */
+/* On mainline the boot card is mmcblk1 and its first partition the boot
+   partition, so stock's /dev/mmcblk1p1 and /dev/mmcblk3p1 guesses would pick
+   the wrong card: the second slot's is found by its controller instead. */
 #define JW_XYLEM_SECONDARY_MOUNT "/roms"
-#define JW_XYLEM_SECONDARY_MMC   "fe000000.mmc"
 #define JW_XYLEM_SECONDARY_GLOB \
-    "/sys/bus/platform/devices/" JW_XYLEM_SECONDARY_MMC \
-    "/mmc_host/mmc*/mmc*:*/block/mmcblk*/mmcblk*p1"
+    "/sys/bus/platform/devices/%s/mmc_host/mmc*/mmc*:*/block/mmcblk*/mmcblk*p1"
 
 /* ── Launcher ready ─────────────────────────────────────────────────────── */
 
@@ -439,8 +517,11 @@ const char *jw_mlp1_xylem_secondary_mount(void) {
 
 bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size) {
     bool found = false;
+    char pattern[160];
+    snprintf(pattern, sizeof(pattern), JW_XYLEM_SECONDARY_GLOB,
+             jw_xylem_board_current()->secondary_mmc);
     glob_t g;
-    if (glob(JW_XYLEM_SECONDARY_GLOB, 0, NULL, &g) == 0) {
+    if (glob(pattern, 0, NULL, &g) == 0) {
         for (size_t i = 0; i < g.gl_pathc && !found; i++) {
             const char *name = strrchr(g.gl_pathv[i], '/');
             char dev[64];

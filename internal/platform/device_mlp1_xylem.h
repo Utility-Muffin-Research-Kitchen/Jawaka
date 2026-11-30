@@ -1,4 +1,4 @@
-/* The MLP1 platform backend's xylem side (OS=xylem, -DJW_OS_XYLEM).
+/* The Leaf device backend's xylem side (OS=xylem, -DJW_OS_XYLEM).
  *
  * xylem is a mainline-kernel Buildroot distro. None of stock LoongOS's vendor
  * services exist there: no loong_power, loong_light or loong_transition, no
@@ -6,19 +6,19 @@
  * /sys/kernel/powerCtrl/spk_ctl and none of the rk817 vendor codec numids.
  * device_mlp1.c keeps what is the same board on both kernels (backlight,
  * performance, the PMIC hold time, storage) and calls in here, under
- * JW_OS_XYLEM, for the parts the vendor services did on stock.
+ * JW_OS_XYLEM, for the parts the vendor services did on stock. What differs
+ * from board to board is in xylem_board.h.
  *
- * What mainline offers instead, as measured on the Green Genes image:
+ * What mainline offers instead, as measured on the Green Genes images:
  *   - rk817-battery and rk817-charger (type USB), found by type;
- *   - card 0 "rk817_ext": "Master Playback Volume", "Playback Mux" (HP/SPK),
- *     "Internal Speakers Switch", "Headphones Jack"; the one speaker hangs off
- *     the codec's headphone outputs, so the mux stays HP for both outputs and
- *     the speaker switch follows the jack ("rk817_ext Headphones" evdev);
+ *   - the headphone jack as an input device, and speakers and headphones
+ *     either on one card, switched in its mixer (the MLP1), or on a card and a
+ *     PulseAudio sink each (the RG DS Plus);
  *   - PulseAudio through the default client config, so pactl works as on stock;
  *   - deep suspend with wake by the power key, which leaves the panel lit
  *     unless the backlight is blanked first.
  *
- * Only built for PLATFORM=mlp1 OS=xylem. */
+ * Only built for OS=xylem. */
 #ifndef JW_PLATFORM_DEVICE_MLP1_XYLEM_H
 #define JW_PLATFORM_DEVICE_MLP1_XYLEM_H
 
@@ -26,6 +26,7 @@
 #include <stddef.h>
 
 #include "internal/platform/device.h"
+#include "internal/platform/xylem_board.h"
 
 /* Backend init and shutdown: the codec routing, and the jack device. */
 void jw_mlp1_xylem_init(void);
@@ -36,6 +37,13 @@ void jw_mlp1_xylem_shutdown(void);
 void jw_mlp1_xylem_get_power_status(jw_platform_status *out);
 /* 1 when a charger input is online, 0 when none is, -1 when there is none. */
 int  jw_mlp1_xylem_charger_online(void);
+
+/* A file of the panel's backlight ("brightness", "actual_brightness", ...).
+   Good until this thread's next call. */
+const char *jw_mlp1_xylem_backlight(const char *attr);
+/* Blank the screen, or light it again: a second panel goes dark with it and is
+   never lit. 0 on success. */
+int  jw_mlp1_xylem_blank(bool blank);
 
 /* Actions stock's vendor services carried and xylem has nothing behind yet;
    the backend answers them UNSUPPORTED. */
@@ -51,6 +59,12 @@ int  jw_mlp1_xylem_route_audio(jw_platform_audio_output output);
 int  jw_mlp1_xylem_jack_fd(void);
 /* Follow a jack edge; returns JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_tick(void);
+/* Try again what PulseAudio refused because it wasn't up yet, on a board whose
+   outputs are sinks of its own: the route, and the level last asked for.
+   Returns JW_PLATFORM_AUDIO_EVENT_* bits. */
+unsigned jw_mlp1_xylem_audio_retry(void);
+/* A level PulseAudio refused, for then; -1 once one is taken. */
+void jw_mlp1_xylem_volume_refused(int percent);
 /* Re-read the jack and put the route back where it belongs. */
 void jw_mlp1_xylem_audio_reconcile(const char *reason);
 /* True when the default PulseAudio sink has its device open (RUNNING or
