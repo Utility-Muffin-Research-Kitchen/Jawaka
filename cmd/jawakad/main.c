@@ -8843,6 +8843,9 @@ static const char *jw__leaf_ledd_effect_name(const jw_led_config *led) {
 /* Start the effect engine when the config needs it: every mode in Leaf mode,
    only the custom effects otherwise. */
 static void jw__spawn_ledd_for(jw_daemon_state *state, const jw_led_config *led) {
+#ifdef JW_OS_XYLEM
+    if (!state->platform.capabilities.led) return;   /* no ring, no helper */
+#endif
     const char *effect = jw__leaf_ledd_effect_name(led);
     if (!effect && led->enabled && jw_led_mode_is_effect(led->mode)) {
         effect = jw_led_mode_name(led->mode);
