@@ -93,10 +93,10 @@ bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t devic
    a failure is logged and changes nothing else. */
 void jw_mlp1_xylem_launcher_ready(void);
 
-/* Suspend to RAM: blank the backlight, write `mem`, unblank and put
-   `restore_brightness_raw` back (when > 0). Blocks until resume. 0 when the
-   kernel suspended and resumed. The caller suspends and resumes the
-   PulseAudio sink around it. */
+/* Suspend to RAM: blank the backlight, have the OS put the radios away, write
+   `mem`, unblank and put `restore_brightness_raw` back (when > 0); the radios
+   come back on a thread. Blocks until resume. 0 when the kernel suspended and
+   resumed. The caller suspends and resumes the PulseAudio sink around it. */
 int  jw_mlp1_xylem_suspend(int restore_brightness_raw);
 
 #endif /* JW_PLATFORM_DEVICE_MLP1_XYLEM_H */

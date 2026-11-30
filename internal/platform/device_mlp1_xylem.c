@@ -6,6 +6,7 @@
 #include "internal/platform/platform_id.h"
 #include "internal/platform/power_supply_sysfs.h"
 #include "internal/platform/xylem_bt_audio.h"
+#include "internal/platform/xylem_radio.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -511,6 +512,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
         jw_log_warn("platform: backlight blank before suspend failed: %s",
                     strerror(errno));
     }
+    jw_xylem_radio_suspend();
     int rc = -1;
     int saved_errno = 0;
     int fd = open("/sys/power/state", O_WRONLY | O_CLOEXEC);
@@ -534,6 +536,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
         jw_log_warn("platform: brightness restore after suspend failed: %s",
                     strerror(errno));
     }
+    jw_xylem_radio_resume();
     return rc;
 }
 
