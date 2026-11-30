@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "internal/core/log.h"
 #include "internal/platform/paths.h"
+#include "internal/platform/platform_id.h"
 
 /* PNG only: the daemon's copy also builds the JPEG decoder, which is what uses
    these two helpers, so a PNG-only build leaves them unreferenced. Vendored
@@ -639,8 +640,8 @@ int jw_osd_backend_init(void) {
     }
 
     memset(&s_osd, 0, sizeof(s_osd));
-    s_osd.width = jw__env_int("CAT_WINDOW_WIDTH", 960);
-    s_osd.height = jw__env_int("CAT_WINDOW_HEIGHT", 720);
+    s_osd.width = jw__env_int("CAT_WINDOW_WIDTH", JW_LEAF_SCREEN_WIDTH);
+    s_osd.height = jw__env_int("CAT_WINDOW_HEIGHT", JW_LEAF_SCREEN_HEIGHT);
     jw_osd_view_reset(&s_osd.view);
     /* Fonts open once, before the OSD reports ready. Without one the level
        toasts still work and every banner show fails visibly to the daemon. */

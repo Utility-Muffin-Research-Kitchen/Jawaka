@@ -14,7 +14,7 @@
 #include <sys/socket.h>
 
 const char *jw_platform_compiled_id(void) {
-    return "mlp1";
+    return JW_LEAF_DEVICE_ID;
 }
 
 /* Read a whole file into out, trimming trailing whitespace/newlines/nulls. */

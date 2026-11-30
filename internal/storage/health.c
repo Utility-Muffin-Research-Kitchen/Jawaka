@@ -3,6 +3,7 @@
 #include <fcntl.h>
 
 #include "internal/core/log.h"
+#include "internal/platform/platform_id.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -33,7 +34,7 @@ void jw_storage_probe_env_default(jw_storage_probe_env *env) {
     env->by_label_dir = "/dev/disk/by-label";
     env->sys_dev_block = "/sys/dev/block";
     env->dev_dir = "/dev";
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Both MLP1 card roots are fixed mount points with empty rootfs stubs
        underneath, so an unmounted root must never pass as a writable card. */
     env->require_mounted_roots = true;

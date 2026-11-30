@@ -9,6 +9,7 @@
 #include "internal/platform/bluetooth.h"
 #include "internal/platform/device.h"
 #include "internal/platform/input_shortcuts.h"
+#include "internal/platform/platform_id.h"
 #include "internal/platform/wifi.h"
 
 #include <stdbool.h>
@@ -69,7 +70,7 @@ typedef enum {
     JW_SETTINGS_SYSTEM,      /* System: language, clock, power, storage */
     JW_SETTINGS_CONTROLS,    /* Hotkeys & Rumble: rumble, and the way in to
                                 the Menu-chord bindings on MLP1 */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Guarded rather than merely unreachable elsewhere, so every switch over
        this enum stops compiling on the platform that grows a new screen. */
     JW_SETTINGS_INPUT_SHORTCUTS, /* Menu-chord bindings + capture options */
@@ -227,7 +228,7 @@ typedef enum {
 #define JW_CONTROLS_UI_RUMBLE   0   /* every interface buzz, cursor ticks included */
 #define JW_CONTROLS_GAME        1   /* hand the motor to emulators in-game */
 #define JW_CONTROLS_STRENGTH    2   /* 0-100 %, left/right adjust, shared by both */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 #define JW_CONTROLS_SHORTCUTS   3   /* -> JW_SETTINGS_INPUT_SHORTCUTS */
 #define JW_CONTROLS_ROW_COUNT   4
 #else
@@ -238,7 +239,7 @@ typedef enum {
 #define JW_CONTROLS_ROW_COUNT   7
 #endif
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Hotkeys page (MLP1 only). Each binding row sits under the feature it belongs
    to, so "Screenshots off" and "Screenshot Hotkey disabled" read as the two
    separate things they are: the toggle gates the feature, the binding gates the
@@ -323,7 +324,7 @@ typedef struct {
     bool               scrape_download_replace;      /* Y toggles missing-only vs replace-all */
     cat_list_state     system_list;
     cat_list_state     controls_list;    /* Hotkeys & Rumble page */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     cat_list_state     shortcuts_list;   /* Hotkeys page */
     cat_list_state     shortcut_pick_list; /* button picker for one action */
     /* Which action the picker is editing. Set on entry; the picker reads no

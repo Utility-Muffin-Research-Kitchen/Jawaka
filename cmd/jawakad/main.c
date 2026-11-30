@@ -854,7 +854,7 @@ static bool jw__request_power_transition(jw_daemon_state *state,
         return false;
     }
     if (state->power_transition_requested) return true;
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Commit to this supervisor generation before cleanup or an IPC success.
        Old supervisors cannot fall back to the former timed SysRq path. */
     jw_platform_result result;
@@ -978,7 +978,7 @@ static bool jw__portmaster_drm_rotate_available(const jw_daemon_state *state) {
 
     const char *platform = state->platform.platform_id[0]
         ? state->platform.platform_id
-        : "mlp1";
+        : JW_LEAF_DEVICE_ID;
 
     char hook[PATH_MAX];
     char shim[PATH_MAX];
@@ -2060,7 +2060,7 @@ static void jw__publish_runtime_path_env(const jw_daemon_state *state) {
     jw__setenvf_default("SAVES_PATH", "%s/Saves", state->sdcard_root);
     jw__setenvf_default("STATES_PATH", "%s/States", state->sdcard_root);
     jw__setenvf_default("CHEATS_PATH", "%s/Cheats", state->sdcard_root);
-    if (strcmp(platform, "mlp1") == 0) {
+    if (strcmp(platform, JW_LEAF_DEVICE_ID) == 0) {
 #ifdef JW_OS_XYLEM
         /* xylem: the second slot's card, where Green Genes' image mounts it
            (device_mlp1_xylem.h). */
@@ -6794,7 +6794,7 @@ static int jw__platform_path(char *out, size_t out_size, const jw_daemon_state *
     if (!state || !state->sdcard_root || !state->sdcard_root[0]) {
         return -1;
     }
-    return snprintf(out, out_size, "%s/.system/leaf/platforms/mlp1",
+    return snprintf(out, out_size, "%s/.system/leaf/platforms/" JW_LEAF_DEVICE_ID,
                     state->sdcard_root) < (int)out_size ? 0 : -1;
 }
 
@@ -10239,7 +10239,7 @@ static int jw__spawn_in_game_menu(jw_daemon_state *state, bool show_now) {
    the substitution is logged where it can be read. This runs in the parent:
    the child of a threaded daemon must not touch stdio between fork and exec. */
 static void jw__heal_stdio_before_game(void) {
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     const char *fallback_dir = JW_STORAGE_MLP1_LOG_DIR;
 #else
     const char *fallback_dir = NULL;
@@ -11540,7 +11540,7 @@ static void jw__power_hard_cut_sync_platform(jw_daemon_state *state, bool forced
             state->power_hard_cut_effective_s = JW_POWER_HARD_CUT_STOCK_S;
             break;
     }
-#ifndef PLATFORM_MLP1
+#ifndef JW_LEAF_DEVICE
     /* Host smoke only: the mock platform applies nothing, which the policy
        reads as the stock 6 s cut and declines at once. */
     if (state->test_power_hard_cut_s > 0) {
@@ -12178,7 +12178,7 @@ static void jw__power_long_press(jw_daemon_state *state, long long press_ms,
     /* Off, a refused handoff, other platforms, and anything but a RetroArch
        game get no save phase. */
     if (!first || !handed_off || !state->power_hold_save_enabled ||
-        (strcmp(state->platform.platform_id, "mlp1") != 0 &&
+        (strcmp(state->platform.platform_id, JW_LEAF_DEVICE_ID) != 0 &&
          !state->test_power_hold_save_any_platform) ||
         !jw__has_retroarch_session(state) || g_shutdown_requested) {
         return;
@@ -12715,7 +12715,7 @@ static const char *jw__boot_resume_source_fingerprint(const jw_daemon_state *sta
     if (!source) {
         return "";
     }
-#ifndef PLATFORM_MLP1
+#ifndef JW_LEAF_DEVICE
     if (!source->filesystem_fingerprint[0] && source->primary &&
         state->test_source_fingerprint[0]) {
         return state->test_source_fingerprint;
@@ -14243,7 +14243,7 @@ static void jw__storage_health_refresh(jw_daemon_state *state) {
     }
     free(kernel_log);
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     if (!state->storage_log_redirected &&
         jw_log_redirect_if_read_only(JW_STORAGE_MLP1_LOG_DIR, "jawakad") == 1) {
         state->storage_log_redirected = true;
@@ -14328,7 +14328,7 @@ static int jw__handle_storage_warning_ack(jw_daemon_state *state, jw_ipc_client 
     return jw__reply_ok(client, "storage-warning-ack", NULL);
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Run the switcher's repair tool with a bounded wait. Output (first bytes of
    stdout+stderr) is returned for the refusal message. */
 static int jw__storage_run_repair_tool(char *const argv[], char *out, size_t out_size) {
@@ -14453,7 +14453,7 @@ static int jw__handle_storage_repair_request(jw_daemon_state *state, jw_ipc_clie
             return jw__reply_error(client, "power-required");
         }
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     char fs_type[JW_STORAGE_FS_TYPE_MAX];
     char uuid[JW_STORAGE_UUID_MAX];
     char device[JW_STORAGE_DEVICE_MAX];
@@ -18259,7 +18259,7 @@ static void jw__cleanup(jw_daemon_state *state) {
     jw_ipc_server_close(state->server);
     jw_db_close(state->db);
     /* MLP1 queued its rootfs handoff before shutdown began. */
-#ifndef PLATFORM_MLP1
+#ifndef JW_LEAF_DEVICE
     if (state->power_transition_requested) {
         jw_platform_result result;
         jw_platform_perform_action(&state->platform,
@@ -18281,7 +18281,7 @@ static void jw__cleanup(jw_daemon_state *state) {
     free(state->state_dir);
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* /proc/<pid>/stat field 22: start time in clock ticks. With the pid it
    identifies one process, so a recycled pid never reads as the game. */
 static unsigned long long jw__proc_start_ticks(pid_t pid) {
@@ -18328,7 +18328,7 @@ static int jw__publish_power_incomplete(int stuck_services, const char *stuck_re
    second boot without one. */
 static void jw__read_boot_id(char *out, size_t out_size) {
     out[0] = '\0';
-#ifndef PLATFORM_MLP1
+#ifndef JW_LEAF_DEVICE
     const char *test = getenv("JAWAKA_TEST_BOOT_ID");
     if (test && test[0]) {
         snprintf(out, out_size, "%s", test);
@@ -18525,7 +18525,7 @@ int main(int argc, char *argv[]) {
     jw_power_hold_save_init(&state.power_hold_save);
     jw_ra_sync_save_init(&state.power_hold_save_request);
     jw_ra_sync_save_init(&state.boot_resume.load);
-#ifndef PLATFORM_MLP1
+#ifndef JW_LEAF_DEVICE
     /* Test hooks for scripts/power-hold-save-ipc-smoke.sh; host builds only. */
     {
         const char *cut = getenv("JAWAKA_TEST_POWER_HARD_CUT_S");
@@ -19178,7 +19178,7 @@ int main(int argc, char *argv[]) {
 
     jw_log_info("jawakad exiting");
     jw__cleanup(&state);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     if (state.power_transition_requested) {
         if (shutdown_verified && state.child_pid <= 0) {
             if (jw_power_request_complete() != 0) {

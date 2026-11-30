@@ -1,6 +1,29 @@
 #ifndef JW_PLATFORM_PLATFORM_ID_H
 #define JW_PLATFORM_PLATFORM_ID_H
 
+/* The boards Leaf runs on as the device's own launcher, as against the host
+   builds. They share the card layout, the paths and the settings; only the id
+   below, which every one of those paths carries, differs. */
+#if defined(PLATFORM_MLP1) || defined(PLATFORM_RGDSPLUS)
+#define JW_LEAF_DEVICE 1
+#endif
+
+/* The board's facts that must be known when compiling; what can be looked up
+   is in xylem_board.h. Host builds stand in for the MLP1. */
+#if defined(PLATFORM_RGDSPLUS)
+#define JW_LEAF_DEVICE_ID     "rgdsplus"
+#define JW_LEAF_DEVICE_NAME   "Anbernic RG DS Plus"
+#define JW_LEAF_LED_RING      0
+#define JW_LEAF_SCREEN_WIDTH  1024
+#define JW_LEAF_SCREEN_HEIGHT 768
+#else
+#define JW_LEAF_DEVICE_ID     "mlp1"
+#define JW_LEAF_DEVICE_NAME   "Miniloong Pocket 1"
+#define JW_LEAF_LED_RING      1
+#define JW_LEAF_SCREEN_WIDTH  960
+#define JW_LEAF_SCREEN_HEIGHT 720
+#endif
+
 const char *jw_platform_compiled_id(void);
 
 /* Device/system facts for the About screen. */

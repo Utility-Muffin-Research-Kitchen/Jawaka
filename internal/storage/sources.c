@@ -1,4 +1,5 @@
 #include "internal/storage/sources.h"
+#include "internal/platform/platform_id.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -223,7 +224,7 @@ bool jw_storage_card_key_from_boot_sector(const unsigned char *sector,
     return jw__format(out, out_size, "fat:%08x", serial);
 }
 
-#if defined(PLATFORM_MLP1) && defined(__linux__)
+#if defined(JW_LEAF_DEVICE) && defined(__linux__)
 static bool jw__is_fat_filesystem(const char *filesystem) {
     return filesystem && (strcmp(filesystem, "vfat") == 0 ||
                           strcmp(filesystem, "msdos") == 0 ||
@@ -319,7 +320,7 @@ static void jw__mountinfo_unescape(char *path) {
 }
 #endif
 
-#if !(defined(PLATFORM_MLP1) && defined(__linux__))
+#if !(defined(JW_LEAF_DEVICE) && defined(__linux__))
 /* Hosts have no boot sector to read, so tests name the card in a slot with
    JAWAKA_TEST_CARD_KEY_<source id>, or say "unreadable". */
 static void jw__test_card_key(jw_storage_source *source) {
@@ -347,7 +348,7 @@ static int jw__source_availability(jw_storage_source *source) {
     if (stat(source->images_path, &st) == 0 && S_ISDIR(st.st_mode)) {
         source->images_device_id = (unsigned long long)st.st_dev;
     }
-#if defined(PLATFORM_MLP1) && defined(__linux__)
+#if defined(JW_LEAF_DEVICE) && defined(__linux__)
     FILE *mounts = fopen("/proc/self/mountinfo", "r");
     if (!mounts) {
         return 0;

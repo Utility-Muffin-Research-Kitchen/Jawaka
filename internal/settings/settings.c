@@ -181,7 +181,7 @@ typedef enum {
     JW_SETTING_SYSTEM_ICON_PACK_INDEX,
     JW_SETTING_USER_THEME,
     JW_SETTING_GRID_DENSITY_INDEX,
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     JW_SETTING_SHORTCUT_SWITCHER,
     JW_SETTING_SHORTCUT_SCREENSHOT,
     JW_SETTING_SHORTCUT_RECORDING,
@@ -243,7 +243,7 @@ static const char *const kSettingKeys[JW_SETTING_COUNT] = {
     [JW_SETTING_SYSTEM_ICON_PACK_INDEX] = "system_icon_pack_index",
     [JW_SETTING_USER_THEME] = "user_theme",
     [JW_SETTING_GRID_DENSITY_INDEX] = "grid_density_index",
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Owned by internal/platform/input_shortcuts.c, which jawakad reads too.
        Spelled here so the table stays readable, but the query below takes the
        authoritative string from the model, so a drift between the two cannot
@@ -333,7 +333,7 @@ static int jw__load_setting_values(const char *db_path,
         queries[i].out_size = JW_SETTINGS_VALUE_MAX;
         queries[i].found = 0;
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* The shortcut keys belong to the shared model. Reading them from it here
        means Settings and jawakad cannot end up querying different rows. */
     queries[JW_SETTING_SHORTCUT_SWITCHER].key =
@@ -460,7 +460,7 @@ static const int   kAutoSleepSeconds[] = {     0,       15,       30,       45, 
    "power_hard_cut_seconds" (the value, not the index); the daemon applies it
    to the RK817 on the MLP1 and the row reads "Unavailable" everywhere else.
    The four values are the four the PMIC offers (internal/power/power_hard_cut.h). */
-#ifdef PLATFORM_MLP1   /* only the cycler draws these; elsewhere the row is "Unavailable" */
+#ifdef JW_LEAF_DEVICE   /* only the cycler draws these; elsewhere the row is "Unavailable" */
 static const char *const kForceOffHoldLabels[JW_POWER_HARD_CUT_OPTION_COUNT] = {
     JW_UI("6 sec"), JW_UI("8 sec"), JW_UI("10 sec"), JW_UI("12 sec")
 };
@@ -552,7 +552,9 @@ static const jw_home_category kHomeCategories[] = {
     { "Appearance",          JW_SETTINGS_APPEARANCE  },
     { "Home Screen",         JW_SETTINGS_HOME_SCREEN },
     { "Display & Sound",     JW_SETTINGS_DISPLAY     },
+#if JW_LEAF_LED_RING
     { "Lighting",            JW_SETTINGS_LIGHTING    },
+#endif
     { "Wi-Fi",               JW_SETTINGS_WIFI        },
     { "Bluetooth",           JW_SETTINGS_BLUETOOTH   },
     { "Games",               JW_SETTINGS_GAMES       },
@@ -1371,7 +1373,7 @@ static void jw__home_tabs_persist(jw_settings_ui *ui) {
     }
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Like jw__persist, but says whether the write landed. The shortcut rows need
    that: a failed write must leave the in-memory binding on its previous value
    rather than showing a choice the card does not hold. */
@@ -1643,7 +1645,7 @@ void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
 
     cat_list_state_init(&ui->system_list,    jw__system_row_count(ui));
     cat_list_state_init(&ui->controls_list,     JW_CONTROLS_ROW_COUNT);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     cat_list_state_init(&ui->shortcuts_list,    JW_SHORTCUT_ROW_COUNT);
     cat_list_state_init(&ui->shortcut_pick_list, JW_INPUT_SHORTCUT_BUTTON_COUNT);
     jw_input_shortcuts_defaults(&ui->shortcuts);
@@ -1682,7 +1684,7 @@ void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
     ui->power_hold_save_enabled = false;   /* opt-in */
     ui->boot_resume_enabled = false;       /* opt-in */
     ui->show_folders = false;              /* opt-in */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     ui->power_hold_save_supported = true;
 #else
     ui->power_hold_save_supported = false;
@@ -1856,7 +1858,7 @@ void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
                 jw__setting_has(values, found, JW_SETTING_HOME_TAB_ORDER)
                     ? values[JW_SETTING_HOME_TAB_ORDER] : NULL,
                 ui->home_tab_order, ui->home_tab_hidden, &ui->home_tab_visible);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
             {
                 /* Resolve through the shared model so a hand-edited or
                    half-written database lands on the same bindings the daemon
@@ -5248,7 +5250,7 @@ static void jw__render_controls(const jw_settings_ui *ui, int x, int y, int w, i
     jw__render_list_row(&ui->controls_list, x, ly, w, JW_CONTROLS_STRENGTH,
                         "Strength", any_rumble ? strength : "-", true);
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     jw__render_nav_row(&ui->controls_list, x, ly, w, JW_CONTROLS_SHORTCUTS,
                        "Hotkeys");
 }
@@ -5447,7 +5449,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
 }
 #endif
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Only three of the seven rows carry a binding; the rest are ordinary
    toggles. Returns false for those. */
 static bool jw__shortcut_row_action(int row, jw_input_shortcut_action *out) {
@@ -5659,7 +5661,7 @@ static void jw__render_system(const jw_settings_ui *ui, int x, int y, int w, int
             break;
         }
         case JW_SYSTEM_ROW_FORCE_OFF_HOLD: {
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
             int idx = (ui->force_off_hold_index >= 0 &&
                        ui->force_off_hold_index < JW_FORCE_OFF_HOLD_COUNT)
                       ? ui->force_off_hold_index : jw__force_off_hold_index(NULL);
@@ -6311,7 +6313,7 @@ void jw_settings_ui_render(const jw_settings_ui *ui,
         case JW_SETTINGS_SCRAPE_DOWNLOAD: jw__render_scrape_download(ui, x, y, w, h);     break;
         case JW_SETTINGS_SYSTEM:   jw__render_system(ui, x, y, w, h);                 break;
         case JW_SETTINGS_CONTROLS:   jw__render_controls(ui, x, y, w, h);                 break;
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
         case JW_SETTINGS_INPUT_SHORTCUTS: jw__render_input_shortcuts(ui, x, y, w, h);   break;
         case JW_SETTINGS_SHORTCUT_PICKER: jw__render_shortcut_picker(ui, x, y, w, h);   break;
 #endif
@@ -9039,7 +9041,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     /* Confirmation buzz when switching it on. */
                     if (ui->rumble_game)
                         jw_ipc_rumble_preview(ui->socket_path, ui->rumble_strength);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                 } else if (ui->controls_list.cursor == JW_CONTROLS_SHORTCUTS) {
                     (void)dir;
                     ui->screen = JW_SETTINGS_INPUT_SHORTCUTS;
@@ -9077,7 +9079,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
         }
         break;
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* ── Hotkeys (MLP1) ────────────────────────────────────── */
     case JW_SETTINGS_INPUT_SHORTCUTS:
         switch (button) {
@@ -9261,7 +9263,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     /* Persist the seconds value (the daemon reads it directly). */
                     jw__persist_int(ui, "auto_sleep_seconds", kAutoSleepSeconds[next]);
                 } else if (kind == JW_SYSTEM_ROW_FORCE_OFF_HOLD) {
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                     int next = (ui->force_off_hold_index + dir + JW_FORCE_OFF_HOLD_COUNT)
                                % JW_FORCE_OFF_HOLD_COUNT;
                     int seconds = jw_power_hard_cut_options_s[next];

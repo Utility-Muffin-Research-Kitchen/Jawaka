@@ -1365,7 +1365,7 @@ static int jw__mlp1_state_marker_path(jw_platform_context *ctx,
     /* Last resort when no env is set: the launcher control-state root lives at the
        SD root as .umrk/<platform> (NOT under the release-managed .system tree). */
     const char *sd = (ctx && ctx->sdcard_root[0]) ? ctx->sdcard_root : "/mnt/sdcard";
-    int needed = snprintf(out, out_size, "%s/.umrk/mlp1/%s", sd, file_name);
+    int needed = snprintf(out, out_size, "%s/.umrk/" JW_LEAF_DEVICE_ID "/%s", sd, file_name);
     return needed >= 0 && needed < (int)out_size ? 0 : -1;
 }
 
@@ -3638,7 +3638,8 @@ static void jw__mlp1_play_test_sound(jw_platform_result *out) {
         snprintf(wav, sizeof(wav), "%s/res/sounds/leaf-test.wav", base);
     } else {
         snprintf(wav, sizeof(wav),
-                 "/mnt/sdcard/.system/leaf/platforms/mlp1/launcher/res/sounds/leaf-test.wav");
+                 "/mnt/sdcard/.system/leaf/platforms/" JW_LEAF_DEVICE_ID
+                 "/launcher/res/sounds/leaf-test.wav");
     }
     if (access(wav, R_OK) != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "test sound file missing");
@@ -3746,7 +3747,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                     int value, jw_platform_result *out) {
 #ifdef JW_OS_XYLEM
     if (jw_mlp1_xylem_action_unsupported(action)) {
-        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : "mlp1", out);
+        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
     }
 #endif
@@ -4093,7 +4094,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
     }
 
     if (action != JW_PLATFORM_ACTION_SET_BRIGHTNESS) {
-        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : "mlp1", out);
+        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
     }
 
@@ -4892,8 +4893,8 @@ static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
 
 const jw_platform_backend *jw_platform_get_backend(void) {
     static const jw_platform_backend backend = {
-        .platform_id = "mlp1",
-        .platform_name = "Miniloong Pocket 1",
+        .platform_id = JW_LEAF_DEVICE_ID,
+        .platform_name = JW_LEAF_DEVICE_NAME,
 #ifdef JW_OS_XYLEM
         /* What xylem has a backend for. Wi-Fi and Bluetooth have none yet;
            ADB, the boot splash, the refresh-rate override, colour temperature
