@@ -49,15 +49,17 @@ int  jw_mlp1_xylem_blank(bool blank);
    the backend answers them UNSUPPORTED. */
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action);
 
-/* Audio: speaker and wired headphones on the rk817, nothing else yet. */
+/* Audio: speaker and wired headphones on the rk817, and a Bluetooth headset as
+   a PulseAudio sink (xylem_bt_audio.h). */
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void);
 unsigned jw_mlp1_xylem_audio_outputs(void);
-/* Route to the speaker or the headphones. 0 on success, -1 otherwise
-   (including any other output). */
+/* Route to the speaker, the headphones or the Bluetooth headset. 0 on success,
+   -1 otherwise (including any other output). */
 int  jw_mlp1_xylem_route_audio(jw_platform_audio_output output);
 /* The headphone jack's input device, for the daemon's poll set; -1 if none. */
 int  jw_mlp1_xylem_jack_fd(void);
-/* Follow a jack edge; returns JW_PLATFORM_AUDIO_EVENT_* bits. */
+/* Follow a jack edge, or a Bluetooth headset coming or going; returns
+   JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_tick(void);
 /* Try again what PulseAudio refused because it wasn't up yet, on a board whose
    outputs are sinks of its own: the route, and the level last asked for.

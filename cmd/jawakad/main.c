@@ -2991,6 +2991,13 @@ static void jw__publish_audio_env(jw_daemon_state *state) {
         output = JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
     }
     const char *name = jw_platform_audio_output_name(output);
+#ifdef JW_OS_XYLEM
+    /* To a program, BLUETOOTH means stock's BlueALSA. A headset here is
+       PulseAudio's default sink, reached the way the speaker is. */
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+        name = jw_platform_audio_output_name(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+    }
+#endif
     const char *device = "default";
     setenv("UMRK_AUDIO_OUTPUT", name, 1);
     setenv("JAWAKA_AUDIO_OUTPUT", name, 1);

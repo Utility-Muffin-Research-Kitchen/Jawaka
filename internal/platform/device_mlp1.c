@@ -36,6 +36,7 @@
    JW_OS_XYLEM; everything else is the same board on both kernels. */
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/wifi.h"
+#include "internal/platform/xylem_bt_audio.h"
 #include "internal/platform/xylem_radio.h"
 #endif
 #include <linux/i2c-dev.h>
@@ -1120,6 +1121,9 @@ static int jw__mlp1_get_volume_percent(void) {
 
 static int jw__mlp1_read_volume_percent(void) {
     jw_platform_audio_output output = jw__mlp1_get_audio_output();
+#ifdef JW_OS_XYLEM
+    output = JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;   /* every output is the default sink */
+#endif
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         int bt_percent = jw__mlp1_get_bluealsa_volume_percent();
         if (bt_percent >= 0) {
@@ -2335,8 +2339,8 @@ static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) 
         out[i] = -1;
     }
 #ifdef JW_OS_XYLEM
-    /* No SOUND_PARAM in loong.db: no stored per-output levels. Both outputs
-       are the one sink, so the live level is the level. */
+    /* No SOUND_PARAM in loong.db: no stored per-output levels. PulseAudio
+       keeps each sink's. */
     return;
 #endif
 
@@ -3150,6 +3154,7 @@ static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reaso
     (void)ctx;
 #ifdef JW_OS_XYLEM
     /* No speaker gate, playback-node watch, HDMI sink or DAC floor. */
+    s_mlp1_volume_cache = -1;
     jw_mlp1_xylem_audio_reconcile(reason);
     return;
 #endif
@@ -3368,8 +3373,11 @@ static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx) {
 #endif
 
 #ifdef JW_OS_XYLEM
-    /* The jack edge only: no speaker gate, USB-C or Bluetooth audio yet. */
+    /* The jack and Bluetooth edges: no speaker gate or USB-C audio yet. */
     events |= jw_mlp1_xylem_audio_tick();
+    if (events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED) {
+        s_mlp1_volume_cache = -1;
+    }
     return events;
 #endif
     jw__mlp1_speaker_gate_sync(false);
@@ -3674,7 +3682,11 @@ static void jw__mlp1_play_test_sound(jw_platform_result *out) {
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    bool bt = false;   /* a headset is a PulseAudio sink there */
+#else
     bool bt = (jw__mlp1_get_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+#endif
     pid_t pid = fork();
     if (pid < 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "test sound spawn failed");
@@ -4330,12 +4342,16 @@ static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
         fds[count++] = data->uevent_fd;
     }
 #ifdef JW_OS_XYLEM
-    /* The uevent socket and the jack: no BlueALSA monitor, no playback-node
-       watch. */
+    /* The uevent socket, the jack and PulseAudio's sinks: no BlueALSA monitor,
+       no playback-node watch. */
     {
         int xylem_jack = jw_mlp1_xylem_jack_fd();
         if (xylem_jack >= 0 && count < max) {
             fds[count++] = xylem_jack;
+        }
+        int xylem_sinks = jw_xylem_bt_audio_fd();
+        if (xylem_sinks >= 0 && count < max) {
+            fds[count++] = xylem_sinks;
         }
         return count;
     }

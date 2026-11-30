@@ -170,7 +170,8 @@ XYLEM_BOARD_SRC := internal/platform/xylem_board.c
 PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
 # xylem keeps device_mlp1.c (backlight, performance, the PMIC, storage) and
 # takes the parts stock's vendor services did from device_mlp1_xylem.c.
-PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c
+PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c \
+	internal/platform/xylem_bt_audio.c
 # The input proxy presents the Leaf Gamepad, built from the board's pad.
 INPUT_PROXY_SRC += internal/platform/leaf_gamepad.c
 # Wi-Fi and Bluetooth stay on wpa_cli and bluetoothctl; the OS has the radios.
@@ -1400,6 +1401,10 @@ xylem-radio-tests: | $(BUILD)/bin
 		internal/platform/bluetooth_xylem_test.c internal/platform/xylem_radio.c \
 		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c -lpthread
 	$(BUILD)/bin/bluetooth-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-bt-audio-test \
+		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
+		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lpthread
+	$(BUILD)/bin/xylem-bt-audio-test
 
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \

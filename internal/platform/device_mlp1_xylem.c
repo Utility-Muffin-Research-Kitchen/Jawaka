@@ -5,6 +5,7 @@
 #include "internal/platform/aw20036_i2c.h"
 #include "internal/platform/platform_id.h"
 #include "internal/platform/power_supply_sysfs.h"
+#include "internal/platform/xylem_bt_audio.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -258,8 +259,10 @@ static bool jw__xylem_headphones_in(void) {
 }
 
 static jw_platform_audio_output jw__xylem_desired_output(void) {
-    return jw__xylem_headphones_in() ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-                                     : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
+    /* Stock's order: a plugged cable over a headset that is merely awake. */
+    return jw__xylem_headphones_in()      ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
+           : jw_xylem_bt_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
+                                         : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
 }
 
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void) {
@@ -271,6 +274,9 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     unsigned mask = JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
     if (jw__xylem_headphones_in()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
+    }
+    if (jw_xylem_bt_audio_present()) {
+        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
     }
     return mask;
 }
@@ -298,6 +304,17 @@ static int jw__xylem_route_sink(const char *sink) {
 }
 
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+        if (jw_xylem_bt_audio_route() != 0) {
+            jw_log_warn("audio: could not route to the Bluetooth headset");
+            return -1;
+        }
+        s_xylem_route = output;
+        return 0;
+    }
+    if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+        jw_xylem_bt_audio_leave(NULL);
+    }
     if (output != JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
         output != JW_PLATFORM_AUDIO_OUTPUT_HEADSET) {
         return -1;
@@ -349,23 +366,61 @@ void jw_mlp1_xylem_init(void) {
 }
 
 void jw_mlp1_xylem_shutdown(void) {
+    jw_xylem_bt_audio_stop();
     jw__xylem_jack_close();
+}
+
+/* A Bluetooth headset came or went by itself: stock's policy. Coming, it takes
+   over from the speaker only; going, the board plays again. */
+static unsigned jw__xylem_bt_tick(void) {
+    static int last_bt = -1;
+    jw_xylem_bt_audio_tick();
+    int bt = jw_xylem_bt_audio_present() ? 1 : 0;
+    int prev = last_bt;
+    last_bt = bt;
+    if (bt == prev || (!bt && prev < 0)) {
+        return 0;
+    }
+    jw_platform_audio_output current = jw_mlp1_xylem_audio_output();
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    if (bt) {
+        if (current == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
+            target == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+            (void)jw_mlp1_xylem_route_audio(target);
+        } else if (current != JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+            /* PulseAudio may have made it the default by itself. */
+            jw_xylem_bt_audio_leave(NULL);
+            (void)jw_mlp1_xylem_route_audio(current);
+        }
+        jw_log_info("audio: bluetooth connected, playing on %s",
+                    jw_platform_audio_output_label(jw_mlp1_xylem_audio_output()));
+        return JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_CONNECTED |
+               JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+    }
+    if (current != JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
+        return 0;
+    }
+    (void)jw_mlp1_xylem_route_audio(target);
+    jw_log_info("audio: bluetooth disconnected, routed to %s",
+                jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_DISCONNECTED |
+           JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
 unsigned jw_mlp1_xylem_audio_tick(void) {
     static int last_present = -1;
+    unsigned events = jw__xylem_bt_tick();
     int present = jw__xylem_jack_state();
     if (present < 0 || present == last_present) {
-        return 0;
+        return events;
     }
     last_present = present;
-    jw_platform_audio_output target = present ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-                                              : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
+    jw_platform_audio_output target = jw__xylem_desired_output();
     (void)jw_mlp1_xylem_route_audio(target);
     jw_log_info("audio: headphone jack %s, routed to %s",
                 present ? "inserted" : "removed",
                 jw_platform_audio_output_label(target));
-    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+    return events | JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
 /* A level set while PulseAudio was down, or -1. */
@@ -405,6 +460,8 @@ void jw_mlp1_xylem_audio_reconcile(const char *reason) {
     const char *why = (reason && reason[0]) ? reason : "unknown";
     /* Switch events can be lost across a suspend; take the kernel's word. */
     jw__xylem_jack_resync();
+    jw_xylem_bt_audio_resync();
+    jw_xylem_bt_audio_tick();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (jw_mlp1_xylem_route_audio(target) != 0) {
         jw_log_warn("audio: reconcile %s -> %s failed",
