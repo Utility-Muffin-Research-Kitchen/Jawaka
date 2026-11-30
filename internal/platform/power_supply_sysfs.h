@@ -5,7 +5,9 @@
  * them after the driver (rk817-battery, rk817-charger on the MLP1) and may add
  * more (a USB-C port controller registers its own), so xylem looks them up by
  * the POWER_SUPPLY_TYPE each one reports in its `type` attribute: "Battery"
- * for the gauge, "USB" or "Mains" for a charger input.
+ * for the gauge, "USB" or "Mains" for a charger input. A supply whose `scope`
+ * is "Device" belongs to something attached (a Bluetooth controller registers
+ * its own battery) and never counts.
  *
  * Header-only and plain libc, so jawaka-ledd (one translation unit) can use it
  * as well as jawakad. Every function here is a few sysfs reads; nothing caches
@@ -75,8 +77,12 @@ static inline bool jw_power_supply_read_long(const char *dir, const char *attr,
 
 static inline bool jw_power_supply_type_is(const char *dir, const char *type) {
     char line[32];
-    return jw_power_supply_read_line(dir, "type", line, sizeof(line)) == 0 &&
-           strcmp(line, type) == 0;
+    if (jw_power_supply_read_line(dir, "type", line, sizeof(line)) != 0 ||
+        strcmp(line, type) != 0) {
+        return false;
+    }
+    return jw_power_supply_read_line(dir, "scope", line, sizeof(line)) != 0 ||
+           strcmp(line, "Device") != 0;
 }
 
 static inline bool jw_power_supply_is_charger(const char *dir) {
