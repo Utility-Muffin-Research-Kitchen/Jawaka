@@ -1175,6 +1175,30 @@ void jw_settings_ui_refresh_bluetooth(jw_settings_ui *ui) {
         ui->bt_msg_ms = 0;
     }
 
+#ifdef JW_OS_XYLEM
+    if (ui->bt_op == JW_BT_OP_RADIO) {
+        bool on = false;
+        jw_bt_operation_status st = jw_bt_radio_poll(&on);
+        if (st == JW_BT_OP_RUNNING) {
+            if (ui->bt_msg_ms) {
+                ui->bt_msg_ms = SDL_GetTicks();   /* "Turning ..." stays up */
+            }
+            cat_request_frame_in(250);
+            return;
+        }
+        ui->bt_op = JW_BT_OP_NONE;
+        ui->bt_op_manual = false;
+        if (st == JW_BT_OP_OK) {
+            jw__bt_msg(ui, on ? "Bluetooth on" : "Bluetooth off");
+        } else if (st == JW_BT_OP_FAILED) {
+            jw__bt_msg(ui, on ? "Bluetooth on failed" : "Bluetooth off failed");
+        }
+        jw__refresh_bluetooth_lists(ui);
+        ui->bt_next_poll_ms = SDL_GetTicks() + JW_BT_POLL_INTERVAL_MS;
+        cat_request_frame();
+        return;
+    }
+#endif
     if (ui->bt_op != JW_BT_OP_NONE) {
         char message[128] = { 0 };
         jw_bt_operation_status st =
@@ -7354,6 +7378,12 @@ static bool jw__enter_screen(jw_settings_ui *ui, jw_settings_screen screen,
         ui->bt_msg[0] = '\0';
         ui->bt_op = JW_BT_OP_NONE;
         ui->bt_op_manual = false;
+#ifdef JW_OS_XYLEM
+        /* Left and come back to while the radio was being switched. */
+        if (jw_bt_radio_poll(NULL) == JW_BT_OP_RUNNING) {
+            ui->bt_op = JW_BT_OP_RADIO;
+        }
+#endif
         ui->bt_next_poll_ms = now + JW_BT_ENTRY_DEFER_MS;
         ui->bt_next_scan_ms = now + JW_BT_ENTRY_DEFER_MS;
         cat_request_frame_in(JW_BT_ENTRY_DEFER_MS);
@@ -7988,6 +8018,19 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                                                : "Turning Bluetooth off...");
                     if (status_buf && status_size > 0)
                         snprintf(status_buf, status_size, "%s", ui->bt_msg);
+#ifdef JW_OS_XYLEM
+                    /* Only started here; jw_settings_ui_refresh_bluetooth()
+                       says how it ends. The OS remembers the choice. */
+                    if (jw_bt_set_radio(turning_on) == 0) {
+                        ui->bt_op = JW_BT_OP_RADIO;
+                        ui->bt_op_manual = true;
+                        cat_request_frame_in(250);
+                    } else {
+                        jw__bt_msg(ui, turning_on ? "Bluetooth on failed"
+                                                  : "Bluetooth off failed");
+                    }
+                    break;
+#else
                     if (jw_bt_set_radio(turning_on) != 0) {
                         jw__bt_msg(ui, turning_on ? "Bluetooth on failed"
                                                   : "Bluetooth off failed");
@@ -8003,6 +8046,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     jw__refresh_bluetooth_lists(ui);
                     ui->bt_next_poll_ms = SDL_GetTicks() + JW_BT_POLL_INTERVAL_MS;
                     break;
+#endif
                 }
 
                 if (row == JW_BLUETOOTH_ROW_NAME) {

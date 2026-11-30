@@ -109,9 +109,6 @@ int jw_mlp1_xylem_charger_online(void) {
 
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
     switch (action) {
-        /* No Bluetooth backend on xylem yet. */
-        case JW_PLATFORM_ACTION_BLUETOOTH_ON:
-        case JW_PLATFORM_ACTION_BLUETOOTH_OFF:
         /* Stock's USB gadget (adbd + usb-gadget) and its boot splash. */
         case JW_PLATFORM_ACTION_ENABLE_ADB:
         case JW_PLATFORM_ACTION_DISABLE_ADB:

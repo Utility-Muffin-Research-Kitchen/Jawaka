@@ -173,9 +173,7 @@ PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
 PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c
 # The input proxy presents the Leaf Gamepad, built from the board's pad.
 INPUT_PROXY_SRC += internal/platform/leaf_gamepad.c
-# Bluetooth has no xylem backend yet. Wi-Fi stays on wpa_cli; the OS has the
-# radio.
-BLUETOOTH_SRC := internal/platform/bluetooth_unsupported.c
+# Wi-Fi and Bluetooth stay on wpa_cli and bluetoothctl; the OS has the radios.
 WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 endif
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
@@ -1398,6 +1396,10 @@ xylem-radio-tests: | $(BUILD)/bin
 		internal/platform/wifi_xylem_test.c internal/platform/wifi_ssid.c \
 		internal/platform/xylem_radio.c internal/core/log.c -lpthread
 	$(BUILD)/bin/wifi-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/bluetooth-xylem-test \
+		internal/platform/bluetooth_xylem_test.c internal/platform/xylem_radio.c \
+		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c -lpthread
+	$(BUILD)/bin/bluetooth-xylem-test
 
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \

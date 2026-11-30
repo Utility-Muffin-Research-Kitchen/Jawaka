@@ -13522,6 +13522,7 @@ static void jw__tick_retroarch_warning(jw_daemon_state *state) {
    Leaf's own settings DB, not the stock BLUETOOTH_PARAM flag — stock re-enables
    BT and rewrites that flag on boot, so it can't hold a "keep it off". Absent key
    (user never toggled) → leave the boot default alone. */
+#ifndef JW_OS_XYLEM
 static void jw__apply_persisted_bluetooth(jw_daemon_state *state) {
     char value[32];
     if (!state || !state->db_path[0] ||
@@ -13537,6 +13538,7 @@ static void jw__apply_persisted_bluetooth(jw_daemon_state *state) {
         jw_log_warn("persisted bluetooth apply failed (enabled=%d)", on ? 1 : 0);
     }
 }
+#endif
 
 static void jw__tick_startup_maintenance(jw_daemon_state *state) {
     if (!state || !state->startup_maintenance_pending) {
@@ -13553,6 +13555,7 @@ static void jw__tick_startup_maintenance(jw_daemon_state *state) {
 
     if (state->startup_maintenance_phase == 0) {
 #ifdef JW_OS_XYLEM
+        /* The OS brings the radios up as the user left them, Bluetooth too. */
         jw_wifi_startup();
 #else
         long long wifi_start_ms = jw__monotonic_ms();
@@ -13560,11 +13563,11 @@ static void jw__tick_startup_maintenance(jw_daemon_state *state) {
         int hardened = jw_wifi_harden();
         jw_log_info("wifi startup maintenance restore=%d harden=%d total_ms=%lld",
                     restored, hardened, jw__monotonic_ms() - wifi_start_ms);
-#endif
         /* Restore the user's Bluetooth on/off preference (see above): stock boot
            leaves the radio powered regardless, so without this a device the user
            turned BT off on comes back up with it on. */
         jw__apply_persisted_bluetooth(state);
+#endif
         /* 5-Game Mode keeps Wi-Fi off. The wifi-disabled marker survives a
            reboot, but jw_wifi_restore() above may have re-enabled the radio, so
            force it back off when booting into focus mode. */

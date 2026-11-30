@@ -661,6 +661,7 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     data->charge_poll_next_ms = INT64_MAX;
     jw_mlp1_xylem_init();
     ctx->capabilities.wifi = jw_xylem_radio_present();
+    ctx->capabilities.bluetooth = jw_xylem_radio_present();
 #endif
     return 0;
 }
@@ -3525,8 +3526,12 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
     if (jw_xylem_radio_present()) {
+        bool bt_connected = false;
         out->wifi_strength = jw_wifi_strength_now();
         out->wifi_connected = out->wifi_strength > 0 ? 1 : 0;
+        if (jw_bt_kernel_state(NULL, &bt_connected) == 0) {
+            out->bluetooth_connected = bt_connected ? 1 : 0;
+        }
     }
     return;
 #endif
