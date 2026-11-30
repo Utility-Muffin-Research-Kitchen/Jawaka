@@ -11,7 +11,11 @@ MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:l
 MLP1_BUILD_PROFILE ?= release
 WORKSPACE_ROOT ?= $(abspath ..)
 
-ifeq ($(PLATFORM),mlp1)
+# The boards Leaf runs on. The RG DS Plus is xylem's only and has the same
+# Cortex-A55 cores, so it builds with the MLP1's toolchain and flags.
+LEAF_DEVICE := $(filter mlp1 rgdsplus,$(PLATFORM))
+
+ifneq ($(LEAF_DEVICE),)
 MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/mlp1-toolchain/umrk/mlp1-build-flags.mk $(WORKSPACE_ROOT)/mlp1-toolchain/flags/mlp1-build-flags.mk ../mlp1-toolchain/flags/mlp1-build-flags.mk))
 ifneq ($(MLP1_FLAGS_MK),)
 include $(MLP1_FLAGS_MK)
@@ -28,25 +32,34 @@ endif
 ifeq ($(PLATFORM),mlp1)
 CFLAGS_PLATFORM += -DPLATFORM_MLP1
 endif
+ifeq ($(PLATFORM),rgdsplus)
+CFLAGS_PLATFORM += -DPLATFORM_RGDSPLUS
+endif
 
-# Target OS for the MLP1 build. "stock" is LoongOS with its vendor services;
-# "xylem" is the mainline-kernel Buildroot distro, where none of them exist
-# (see internal/platform/device_mlp1_xylem.h). The stock build is unchanged by
-# this flag. `make mlp1 OS=xylem` runs on the host with the default PLATFORM
-# and hands OS to the toolchain container, which builds with PLATFORM=mlp1.
+# Target OS for a board's build. "stock" is the MLP1's LoongOS with its vendor
+# services; "xylem" is the mainline-kernel Buildroot distro, where none of them
+# exist (see internal/platform/device_mlp1_xylem.h). The stock build is
+# unchanged by this flag. `make mlp1 OS=xylem` runs on the host with the default
+# PLATFORM and hands OS to the toolchain container, which builds with
+# PLATFORM=mlp1; `make rgdsplus OS=xylem` likewise.
 OS ?= stock
 ifeq ($(filter stock xylem,$(OS)),)
 $(error OS must be stock or xylem, not "$(OS)")
 endif
 ifeq ($(OS),xylem)
-ifneq ($(PLATFORM),mlp1)
-ifneq ($(filter-out mlp1 clean,$(or $(MAKECMDGOALS),all)),)
-$(error OS=xylem is only valid with PLATFORM=mlp1; build it with `make mlp1 OS=xylem`)
+ifeq ($(LEAF_DEVICE),)
+ifneq ($(filter-out mlp1 rgdsplus clean,$(or $(MAKECMDGOALS),all)),)
+$(error OS=xylem is only valid for a board; build it with `make mlp1 OS=xylem` or `make rgdsplus OS=xylem`)
 endif
 endif
 endif
-ifeq ($(PLATFORM)-$(OS),mlp1-xylem)
+ifeq ($(PLATFORM)-$(OS),rgdsplus-stock)
+$(error the RG DS Plus has no stock build; build it with `make rgdsplus OS=xylem`)
+endif
+ifneq ($(LEAF_DEVICE),)
+ifeq ($(OS),xylem)
 CFLAGS_PLATFORM += -DJW_OS_XYLEM
+endif
 endif
 
 DEFAULT_CATASTROPHE_DIR := $(if $(wildcard ../Catastrophe/include/catastrophe.h),$(abspath ../Catastrophe),third_party/catastrophe)
@@ -65,8 +78,8 @@ WAYLAND_SCANNER ?= wayland-scanner
 CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
 CURL_LDFLAGS := $(shell pkg-config --libs libcurl 2>/dev/null)
 # The Mac lane links the system libcurl when pkg-config has no entry; the
-# mlp1 branch below still demands a pkg-config hit from the toolchain.
-ifneq ($(PLATFORM),mlp1)
+# device branch below still demands a pkg-config hit from the toolchain.
+ifeq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
 CURL_LDFLAGS := -lcurl
 endif
@@ -134,9 +147,9 @@ LDLIBS_UI := $(LDLIBS_COMMON) $(SDL_LDFLAGS) $(CURL_LDFLAGS) -lm -lpthread
 ifeq ($(shell uname -s),Darwin)
 LDLIBS_UI += -lobjc
 endif
-ifeq ($(PLATFORM),mlp1)
+ifneq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
-$(error PLATFORM=mlp1 requires libcurl in the toolchain; rebuild mlp1-toolchain)
+$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild mlp1-toolchain)
 endif
 CFLAGS_DAEMON += -DJW_UPDATE_USE_LIBCURL=1 $(CURL_CFLAGS)
 LDLIBS_DAEMON += $(CURL_LDFLAGS)
@@ -537,16 +550,17 @@ ALL_BINS := \
 	$(BUILD)/bin/jawaka-platformctl \
 	$(BUILD)/bin/jawaka-inhibitctl
 
+# The MLP1's LED ring; the RG DS Plus has none.
 ifeq ($(PLATFORM),mlp1)
 ALL_BINS += $(BUILD)/bin/jawaka-ledd
 endif
-ifeq ($(PLATFORM),mlp1)
+ifneq ($(LEAF_DEVICE),)
 ALL_OUTPUTS := $(ALL_BINS) $(BUILD)/build-manifest.json
 else
 ALL_OUTPUTS := $(ALL_BINS)
 endif
 
-.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test FORCE
+.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test FORCE
 
 all: $(ALL_OUTPUTS)
 
@@ -1772,7 +1786,10 @@ $(BUILD)/bin/jawaka-update-smoke: $(sort $(UPDATE_SMOKE_SRCS)) | $(BUILD)/bin
 $(BUILD)/bin/jawaka-inhibitctl: $(INHIBIT_CTL_SRCS) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(INHIBIT_CTL_SRCS)
 
-ifeq ($(PLATFORM),mlp1)
+ifneq ($(LEAF_DEVICE),)
+MANIFEST_SOC := $(if $(filter rgdsplus,$(PLATFORM)),rk3568,$(UMRK_MLP1_TARGET_SOC))
+comma := ,
+MANIFEST_BINS := $(subst " ","$(comma) ",$(strip $(foreach b,$(notdir $(ALL_BINS)),"$(b)")))
 ifeq ($(OS),xylem)
 MLP1_MANIFEST_OS_LINE := printf '  "os": "%s",\n' "$(OS)";
 # ledd's xylem side: the ring's chip over I2C and the battery found by type.
@@ -1786,15 +1803,15 @@ $(BUILD)/build-manifest.json: $(ALL_BINS) FORCE
 	@mkdir -p "$(BUILD)"
 	@{ \
 		printf '{\n'; \
-		printf '  "platform": "mlp1",\n'; \
+		printf '  "platform": "$(PLATFORM)",\n'; \
 		$(MLP1_MANIFEST_OS_LINE) \
-		printf '  "target_soc": "%s",\n' "$(UMRK_MLP1_TARGET_SOC)"; \
+		printf '  "target_soc": "%s",\n' "$(MANIFEST_SOC)"; \
 		printf '  "target_cpu": "%s",\n' "$(UMRK_MLP1_TARGET_CPU)"; \
 		printf '  "build_profile": "%s",\n' "$(MLP1_BUILD_PROFILE)"; \
 		printf '  "cflags": "%s",\n' "$(CDEBUG)"; \
 		printf '  "ldflags": "%s",\n' "$(LDFLAGS_PLATFORM)"; \
 		printf '  "features": {"screenscraper": %s, "i18n_coverage": %s},\n' "$(if $(filter 1,$(SCREENSCRAPER_AVAILABLE)),true,false)" "$(if $(filter 1,$(I18N_COVERAGE)),true,false)"; \
-		printf '  "binaries": ["jawakad", "jawaka-launcher", "jawaka-menu", "jawaka-osd", "jawaka-retroarchctl", "jawaka-retroarch-runner", "jawaka-update-runner", "jawaka-platformctl", "jawaka-inhibitctl", "jawaka-ledd"],\n'; \
+		printf '  "binaries": [$(MANIFEST_BINS)],\n'; \
 		printf '  "exceptions": []\n'; \
 		printf '}\n'; \
 	} > "$@"
@@ -1883,9 +1900,11 @@ tg5040 tg5050 my355:
 
 # OS picks the target OS (stock or xylem). ports/mlp1/Makefile gives xylem its
 # own output folder, build/mlp1-xylem, or a BUILD set on this command line;
-# stock always builds into build/mlp1, as before.
+# stock always builds into build/mlp1, as before. The RG DS Plus, xylem only,
+# builds into build/rgdsplus-xylem.
 MLP1_DOCKER_BUILD_ENV := $(if $(and $(filter xylem,$(OS)),$(filter command line,$(origin BUILD))),-e BUILD="$(BUILD)")
-mlp1:
+mlp1 rgdsplus:
+	$(if $(filter rgdsplus-stock,$@-$(OS)),$(error the RG DS Plus has no stock build; build it with `make rgdsplus OS=xylem`))
 	docker run --rm \
 		-e MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \
 		-e OS="$(OS)" \
@@ -1901,7 +1920,7 @@ mlp1:
 		-v "$(abspath $(CATASTROPHE_DIR))":/workspace/Catastrophe \
 		-w /workspace/Jawaka \
 		"$(MLP1_TOOLCHAIN_IMAGE)" \
-		make -f ports/mlp1/Makefile all
+		make -f ports/$@/Makefile all
 
 mlp1-pakrat-smoke:
 	docker run --rm \
@@ -2007,6 +2026,7 @@ help:
 	@echo "  make tg5050        Placeholder cross-compile target"
 	@echo "  make my355         Placeholder cross-compile target"
 	@echo "  make mlp1          Cross-compile for Miniloong Pocket 1"
+	@echo "  make rgdsplus OS=xylem  Cross-compile for the RG DS Plus on xylem"
 	@echo "  make mlp1-pakrat-smoke  Cross-compile local Pak Rat smoke helper for MLP1"
 	@echo "  make mlp1-adb-inhibit-smoke  Run the RTC-woken MLP1 suspend/reap smoke"
 	@echo "  make mlp1-adb-smoke  Build, push to /tmp, and run an ADB UI smoke"
