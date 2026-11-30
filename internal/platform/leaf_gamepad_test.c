@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 
 #include "internal/platform/leaf_gamepad.h"
+#include "internal/platform/platform_id.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +26,16 @@ static void expect(const char *what, bool ok) {
     }
 }
 
-static const jw_leaf_pad_board *mlp1(void) { return &jw_leaf_pad_boards[0]; }
+static const jw_leaf_pad_board *mlp1(void) { return &jw_xylem_board_by_id("mlp1")->pad; }
+static const jw_leaf_pad_board *rgdsplus(void) {
+    return &jw_xylem_board_by_id("rgdsplus")->pad;
+}
+
+static bool source_is(const jw_leaf_pad_board *board, const char *name,
+                      jw_leaf_source_role role) {
+    int i = jw_leaf_pad_source_index(board, name);
+    return i >= 0 && board->sources[i].role == role;
+}
 
 /* Translate one event; returns whether it produced one, *out set if so. */
 static bool tr(jw_leaf_pad_state *st, uint16_t type, uint16_t code, int32_t value,
@@ -93,21 +103,59 @@ int main(void) {
     struct input_event out;
 
     /* ── board table ── */
+    expect("no board by an unknown id", jw_xylem_board_by_id("tg5040") == NULL &&
+           jw_xylem_board_by_id("") == NULL && jw_xylem_board_by_id(NULL) == NULL);
+    expect("this build's board is in the table",
+           strcmp(jw_xylem_board_current()->id, JW_LEAF_DEVICE_ID) == 0);
+    for (size_t i = 0; i < jw_xylem_board_count; i++) {
+        const jw_xylem_board *b = &jw_xylem_boards[i];
+        bool sinks = b->speaker_sink != NULL;
+        expect("every board: id, pad, power key, backlight, jack and second card",
+               b->id && b->pad.pad_name && b->pad.power_key_name && b->backlight &&
+               b->backlight_raw_min > 0 && b->backlight_raw_max > b->backlight_raw_min &&
+               b->jack_name && b->secondary_mmc && b->pad.left_stick.loaded);
+        expect("every board: sinks or mixer commands, never half of one",
+               sinks == (b->headphone_sink != NULL) &&
+               (sinks || (b->speaker_on_cmd && b->speaker_off_cmd)));
+        expect("every board: the Leaf Gamepad is none of its devices",
+               !jw_leaf_pad_is_pad(&b->pad, JW_LEAF_PAD_NAME, NULL) &&
+               jw_leaf_pad_source_index(&b->pad, JW_LEAF_PAD_NAME) < 0);
+    }
     expect("mlp1 is found by its pad's name",
-           jw_leaf_pad_board_for_name("retrogame_joypad", NULL) == mlp1());
-    expect("the Leaf Gamepad is never a board's pad",
-           jw_leaf_pad_board_for_name(JW_LEAF_PAD_NAME, NULL) == NULL);
-    expect("stock's pad is not a xylem board",
-           jw_leaf_pad_board_for_name("Loong Gamepad", NULL) == NULL);
-    expect("an override names the first board's pad",
-           jw_leaf_pad_board_for_name("rocknix-joypad", "rocknix-joypad") == mlp1() &&
-           jw_leaf_pad_board_for_name("retrogame_joypad", "rocknix-joypad") == NULL);
+           jw_leaf_pad_is_pad(mlp1(), "retrogame_joypad", NULL));
+    expect("stock's pad is not a xylem board's",
+           !jw_leaf_pad_is_pad(mlp1(), "Loong Gamepad", NULL));
+    expect("an override names the board's pad",
+           jw_leaf_pad_is_pad(mlp1(), "rocknix-joypad", "rocknix-joypad") &&
+           !jw_leaf_pad_is_pad(mlp1(), "retrogame_joypad", "rocknix-joypad"));
     expect("an empty override is no override",
-           jw_leaf_pad_board_for_name("retrogame_joypad", "") == mlp1());
-    expect("mlp1 devices", strcmp(mlp1()->volume_keys_name, "gpio-keys-vol") == 0 &&
+           jw_leaf_pad_is_pad(mlp1(), "retrogame_joypad", ""));
+    expect("mlp1 devices", source_is(mlp1(), "gpio-keys-vol", JW_LEAF_SOURCE_VOLUME) &&
            strcmp(mlp1()->power_key_name, "rk805 pwrkey") == 0 &&
+           !jw_leaf_pad_has_stick_source(mlp1()) &&
            mlp1()->dpad == JW_LEAF_DPAD_BUTTONS && !mlp1()->thumbr &&
            !mlp1()->right_stick.loaded);
+
+    /* The RG DS Plus: buttons, stick, volume and Return on four devices, told
+       apart by name alone. */
+    expect("rgdsplus pad", jw_leaf_pad_is_pad(rgdsplus(), "gpio-keys-control", NULL) &&
+           !jw_leaf_pad_is_pad(rgdsplus(), "gpio-keys-volume", NULL) &&
+           !jw_leaf_pad_is_pad(rgdsplus(), "gpio-keys-hall", NULL) &&
+           !jw_leaf_pad_is_pad(rgdsplus(), "retrogame_joypad", NULL));
+    expect("rgdsplus sources",
+           source_is(rgdsplus(), "adc-joystick", JW_LEAF_SOURCE_STICK) &&
+           source_is(rgdsplus(), "gpio-keys-volume", JW_LEAF_SOURCE_VOLUME) &&
+           source_is(rgdsplus(), "adc-keys-home", JW_LEAF_SOURCE_KEYS) &&
+           source_is(rgdsplus(), "adc-keys-play", JW_LEAF_SOURCE_IGNORED) &&
+           jw_leaf_pad_has_stick_source(rgdsplus()));
+    expect("rgdsplus: the lid, the touchscreen and the motor are nobody's",
+           jw_leaf_pad_source_index(rgdsplus(), "gpio-keys-hall") < 0 &&
+           jw_leaf_pad_source_index(rgdsplus(), "Goodix Capacitive TouchScreen") < 0 &&
+           jw_leaf_pad_source_index(rgdsplus(), "pwm-vibrator") < 0);
+    expect("rgdsplus power key and layout",
+           strcmp(rgdsplus()->power_key_name, "rk805 pwrkey") == 0 &&
+           rgdsplus()->dpad == JW_LEAF_DPAD_BUTTONS && !rgdsplus()->thumbr &&
+           !rgdsplus()->right_stick.loaded);
 
     /* ── descriptor ── */
     jw_leaf_pad_descriptor d;
@@ -142,6 +190,13 @@ int main(void) {
            !jw_leaf_pad_has_key(mlp1(), BTN_DPAD_UP) &&
            !jw_leaf_pad_has_key(mlp1(), KEY_VOLUMEUP) &&
            !jw_leaf_pad_has_abs(mlp1(), ABS_RX) && !jw_leaf_pad_has_abs(mlp1(), ABS_RY));
+
+    /* The same pad on the RG DS Plus, down to the last bit. */
+    {
+        jw_leaf_pad_descriptor ds;
+        jw_leaf_pad_describe(rgdsplus(), &ds);
+        expect("rgdsplus: the MLP1's descriptor", memcmp(&ds, &d, sizeof(d)) == 0);
+    }
 
     /* A board with R3 and a right stick: both appear, after everything
        else, so no standard index moves. */
@@ -274,6 +329,69 @@ int main(void) {
                silent(&st, EV_KEY, BTN_DPAD_UP, 1));
     }
 
+    /* ── the RG DS Plus ── */
+    jw_leaf_pad_state_init(&st, rgdsplus());
+    {
+        /* gpio-keys-control's codes (utilities.md): MENU, the Anbernic-logo
+           button, is BTN_MODE; R3 is declared with nothing behind it. */
+        static const uint16_t pass[] = {
+            BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR,
+            BTN_TL2, BTN_TR2, BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL,
+        };
+        bool ok = true;
+        for (size_t i = 0; i < sizeof(pass) / sizeof(pass[0]); i++) {
+            ok = ok && tr(&st, EV_KEY, pass[i], 1, &out) && out.code == pass[i];
+        }
+        expect("rgdsplus buttons pass with their codes", ok);
+    }
+    expect("rgdsplus R3 and Return never reach the pad",
+           silent(&st, EV_KEY, BTN_THUMBR, 1) && silent(&st, EV_KEY, BTN_BACK, 1) &&
+           silent(&st, EV_KEY, KEY_PLAYPAUSE, 1));
+    expect("rgdsplus d-pad is the hat", hat_is(&st, BTN_DPAD_UP, 1, ABS_HAT0Y, -1) &&
+           hat_is(&st, BTN_DPAD_RIGHT, 1, ABS_HAT0X, 1) &&
+           hat_is(&st, BTN_DPAD_UP, 0, ABS_HAT0Y, 0) &&
+           hat_is(&st, BTN_DPAD_RIGHT, 0, ABS_HAT0X, 0));
+    {
+        struct input_event in;
+        memset(&in, 0, sizeof(in));
+        in.type = EV_ABS;
+        in.code = ABS_X;
+        in.value = 426;
+        in.input_event_sec = 12;
+        expect("its stick device gives the stick raw",
+               jw_leaf_pad_translate_stick(rgdsplus(), &in, &out) && out.type == EV_ABS &&
+               out.code == ABS_X && out.value == 426 && out.input_event_sec == 12);
+        in.code = ABS_RX;
+        expect("and no right stick", !jw_leaf_pad_translate_stick(rgdsplus(), &in, &out));
+        in.code = ABS_HAT0X;
+        expect("or hat", !jw_leaf_pad_translate_stick(rgdsplus(), &in, &out));
+        in.type = EV_KEY;
+        in.code = BTN_SOUTH;
+        expect("or buttons", !jw_leaf_pad_translate_stick(rgdsplus(), &in, &out));
+        in.type = EV_SYN;
+        in.code = SYN_REPORT;
+        expect("but its frames", jw_leaf_pad_translate_stick(rgdsplus(), &in, &out));
+    }
+    {
+        /* Its centre is nowhere near the middle of its range, and a full push
+           each way reaches the pad's full range. */
+        const jw_stick_calibration *c = &rgdsplus()->left_stick;
+        expect("rgdsplus stick: full throw",
+               jw_calibration_axis(c, true, 840) == 32767 &&
+               jw_calibration_axis(c, true, 44) == -32767 &&
+               jw_calibration_axis(c, false, 894) == 32767 &&
+               jw_calibration_axis(c, false, 162) == -32767);
+        bool rest = true;
+        for (int v = -44; v <= 44; v++)
+            rest = rest && jw_calibration_axis(c, true, 426 + v) == 0 &&
+                   jw_calibration_axis(c, false, 511 + v) == 0;
+        expect("rgdsplus stick: at rest, fuzz and wander read 0", rest);
+        expect("rgdsplus stick: the ramp starts at the deadzone",
+               jw_calibration_axis(c, true, 426 + 49) > 0 &&
+               jw_calibration_axis(c, true, 426 + 49) < 200 &&
+               jw_calibration_axis(c, false, 511 - 49) < 0);
+    }
+
     /* ── calibration ── */
     const jw_stick_calibration *board = &mlp1()->left_stick;
     jw_stick_calibration cal = *board;
@@ -342,6 +460,20 @@ int main(void) {
     write_profile(leaf_path, -1700, 1750, -1720, 3700, 0);
     expect("beyond twice the board's extents is ignored",
            !jw_calibration_load_board(&cal, board));
+
+    /* The RG DS Plus's scale is not centred on 0: a profile of a unit with a
+       little more reach than the table's, and its own rest, is on it. */
+    write_file(leaf_path, "{ \"version\": 1, \"left\": { \"x_min\": 44, \"x_max\": 840,"
+               " \"y_min\": 162, \"y_max\": 894, \"x_zero\": 440, \"y_zero\": 500,"
+               " \"center_noise\": 12 } }");
+    expect("an rgdsplus profile loads",
+           jw_calibration_load_board(&cal, &rgdsplus()->left_stick) &&
+           cal.x_min == 44 && cal.x_zero == 440 && cal.deadzone == 48 &&
+           jw_calibration_axis(&cal, true, 440) == 0 &&
+           jw_calibration_axis(&cal, true, 840) == 32767);
+    write_profile(leaf_path, -1700, 1750, -1720, 1790, 0);
+    expect("but not the MLP1's",
+           !jw_calibration_load_board(&cal, &rgdsplus()->left_stick));
 
     unlink(stock_path);
     unlink(leaf_path);

@@ -134,13 +134,21 @@ void jw_calibration_default(jw_stick_calibration *out) {
 #endif
 
 #ifdef JW_OS_XYLEM
-/* On the board's scale: within twice its extents on every side. That leaves
-   room for a unit with more reach than the default, and none for a profile in
-   another driver's units. */
+/* On the board's scale: within twice its travel from its centre on every side.
+   That leaves room for a unit with more reach than the default, and none for a
+   profile in another driver's units. */
+static bool jw__cal_on_board_axis(int32_t min, int32_t max, int32_t board_min,
+                                  int32_t board_zero, int32_t board_max) {
+    return min >= board_zero - 2L * (board_zero - board_min) &&
+           max <= board_zero + 2L * (board_max - board_zero);
+}
+
 static bool jw__cal_on_board_scale(const jw_stick_calibration *profile,
                                    const jw_stick_calibration *board) {
-    return profile->x_min >= 2L * board->x_min && profile->x_max <= 2L * board->x_max &&
-           profile->y_min >= 2L * board->y_min && profile->y_max <= 2L * board->y_max;
+    return jw__cal_on_board_axis(profile->x_min, profile->x_max,
+                                 board->x_min, board->x_zero, board->x_max) &&
+           jw__cal_on_board_axis(profile->y_min, profile->y_max,
+                                 board->y_min, board->y_zero, board->y_max);
 }
 
 bool jw_calibration_load_board(jw_stick_calibration *out,

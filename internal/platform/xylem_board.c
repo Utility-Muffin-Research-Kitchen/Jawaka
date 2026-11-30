@@ -1,0 +1,121 @@
+#include "internal/platform/xylem_board.h"
+
+#include "internal/platform/platform_id.h"
+
+#include <string.h>
+
+/* Measured on the units; see umrk-workspace/plans/xylem/utilities.md for each
+   board's devices. */
+const jw_xylem_board jw_xylem_boards[] = {
+    {
+        .id = "mlp1",
+        .pad = {
+            /* Miniloong Pocket 1: ROCKNIX's rocknix-joypad, named by the device
+               tree's joypad-name. The tree also lists BTN_THUMBR (GPIO4 A7), but
+               the MLP1 has no R3, and its ABS_RX/ABS_RY read SARADC channels 0
+               and 1 with no stick behind them. Axes are -1800..1800 with fuzz and
+               flat 54, centred at 0, and every unit reaches the full range. */
+            .pad_name = "retrogame_joypad",
+            .power_key_name = "rk805 pwrkey",
+            .sources = {
+                { "gpio-keys-vol", JW_LEAF_SOURCE_VOLUME },
+            },
+            .dpad = JW_LEAF_DPAD_BUTTONS,
+            .thumbr = false,
+            .left_stick = {
+                .loaded = true,
+                .x_min = -1800, .x_max = 1800,
+                .y_min = -1800, .y_max = 1800,
+                .x_zero = 0, .y_zero = 0,
+                .deadzone = 54,
+                .out_min = JW_LEAF_PAD_STICK_MIN, .out_max = JW_LEAF_PAD_STICK_MAX,
+                .radial_clamp = false,
+            },
+            .right_stick = { .loaded = false },
+        },
+        /* The usable range measured on stock; see device_mlp1.c. */
+        .backlight = "/sys/class/backlight/backlight",
+        .backlight_raw_min = 56, .backlight_raw_max = 135,
+        /* rk817_ext is card 0 on mainline. The one speaker is fed from the
+           codec's headphone outputs, so "Playback Mux" stays HP whatever plays:
+           SPK drives a path with nothing on it and gives only hiss. The speaker
+           amp is the "Internal Speakers Switch", off while headphones are in. */
+        .jack_name = "rk817_ext Headphones",
+        .jack_cmd = "amixer -c 0 cget name='Headphones Jack' 2>/dev/null",
+        .route_cmd = "amixer -c 0 cset name='Playback Mux' HP >/dev/null 2>&1",
+        .speaker_on_cmd = "amixer -c 0 cset name='Internal Speakers Switch' on >/dev/null 2>&1",
+        .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
+        /* sdmmc2 (sdmmc1 is the Wi-Fi). */
+        .secondary_mmc = "fe000000.mmc",
+    },
+    {
+        .id = "rgdsplus",
+        .pad = {
+            /* Anbernic RG DS Plus: buttons on gpio-keys, the one stick on
+               adc-joystick, each key group a device of its own. The same button
+               codes as the MLP1's, the d-pad as four buttons. BTN_THUMBR is
+               declared (GPIO2 D3) with no button behind it. All four gpio-keys
+               devices share one bus, vendor and product: only the names differ.
+               adc-keys-home is the Return key (BTN_BACK). adc-keys-play is the
+               headphone jack's mic line, which fires while a plug goes in or
+               out and has no button behind it. */
+            .pad_name = "gpio-keys-control",
+            .power_key_name = "rk805 pwrkey",
+            .sources = {
+                { "adc-joystick",     JW_LEAF_SOURCE_STICK },
+                { "gpio-keys-volume", JW_LEAF_SOURCE_VOLUME },
+                { "adc-keys-home",    JW_LEAF_SOURCE_KEYS },
+                { "adc-keys-play",    JW_LEAF_SOURCE_IGNORED },
+            },
+            .dpad = JW_LEAF_DPAD_BUTTONS,
+            .thumbr = false,
+            /* adc-joystick declares 15..940, X inverted by the driver, fuzz and
+               flat 32, polled every 60 ms. The unit reached X 44..840 and Y
+               162..894; these are 2% inside that, so a full push reaches the
+               pad's full range. At rest it read 426 and 511, wandering by 12:
+               the deadzone is the fuzz, which can latch that far off, and the
+               wander. */
+            .left_stick = {
+                .loaded = true,
+                .x_min = 60, .x_max = 825,
+                .y_min = 175, .y_max = 880,
+                .x_zero = 426, .y_zero = 511,
+                .deadzone = 48,
+                .out_min = JW_LEAF_PAD_STICK_MIN, .out_max = JW_LEAF_PAD_STICK_MAX,
+                .radial_clamp = false,
+            },
+            .right_stick = { .loaded = false },
+        },
+        /* The top panel (DSI-2) is backlight1's, the bottom one (DSI-1)
+           backlight0's. The kernel's own brightness table (no levels in the
+           tree) is perceptual, so percent maps straight onto it; the dark end
+           isn't measured yet, so the floor is well above where a PWM backlight
+           could stop lighting. */
+        .backlight = "/sys/class/backlight/backlight1",
+        .backlight_raw_min = 160, .backlight_raw_max = 1666,
+        .unused_backlight = "/sys/class/backlight/backlight0",
+        .connector = "DSI-2",
+        /* Two sound cards, aw88166 (speakers) and rk817hp (headphones). */
+        .jack_name = "rk817_hp Headphones",
+        .jack_cmd = "amixer -c rk817hp cget name='Headphones Jack' 2>/dev/null",
+        .speaker_sink = "leaf_speaker",
+        .headphone_sink = "leaf_headphones",
+        .secondary_mmc = "fe2c0000.mmc",
+        .rumble_name = "pwm-vibrator",
+    },
+};
+const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);
+
+const jw_xylem_board *jw_xylem_board_by_id(const char *id) {
+    for (size_t i = 0; id && i < jw_xylem_board_count; i++) {
+        if (strcmp(jw_xylem_boards[i].id, id) == 0) {
+            return &jw_xylem_boards[i];
+        }
+    }
+    return NULL;
+}
+
+const jw_xylem_board *jw_xylem_board_current(void) {
+    const jw_xylem_board *board = jw_xylem_board_by_id(JW_LEAF_DEVICE_ID);
+    return board ? board : &jw_xylem_boards[0];
+}

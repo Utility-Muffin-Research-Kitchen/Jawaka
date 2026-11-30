@@ -152,6 +152,9 @@ BLUETOOTH_SRC := internal/platform/bluetooth_mlp1.c
 WIFI_SRC := internal/platform/wifi_mlp1.c internal/platform/wifi_ssid.c \
 	internal/platform/wifi_attempt.c
 ifeq ($(OS),xylem)
+# What differs between boards, for all of these.
+XYLEM_BOARD_SRC := internal/platform/xylem_board.c
+PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
 # xylem keeps device_mlp1.c (backlight, performance, the PMIC, storage) and
 # takes the parts stock's vendor services did from device_mlp1_xylem.c. Wi-Fi
 # and Bluetooth have no xylem backend yet.
@@ -1338,6 +1341,7 @@ jawaka-input-proxy-chord-test: | $(BUILD)/bin
 		internal/platform/input_proxy_chord_test.c \
 		internal/platform/input_shortcuts.c \
 		$(filter internal/platform/leaf_gamepad.c,$(INPUT_PROXY_SRC)) \
+		$(XYLEM_BOARD_SRC) \
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 
@@ -1349,12 +1353,20 @@ XYLEM_TEST_CFLAGS := $(CFLAGS_COMMON) -DJW_OS_XYLEM
 xylem-input-tests: | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/leaf-gamepad-test \
 		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/leaf-gamepad-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/leaf-gamepad-test-rgdsplus \
+		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/leaf-gamepad-test-rgdsplus
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/input-proxy-chord-test-xylem \
 		internal/platform/input_proxy_chord_test.c \
 		internal/platform/input_shortcuts.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/input-proxy-chord-test-xylem

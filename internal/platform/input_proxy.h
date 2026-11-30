@@ -63,6 +63,11 @@ typedef struct {
     bool enabled;
     char physical_event_path[JW_INPUT_PROXY_MAX_PATH];
     char virtual_event_path[JW_INPUT_PROXY_MAX_PATH];
+#ifdef JW_OS_XYLEM
+    /* The sticks' own device, on a board that has one; hidden from games along
+       with the pad. */
+    char stick_event_path[JW_INPUT_PROXY_MAX_PATH];
+#endif
     char device_name[JW_INPUT_PROXY_MAX_NAME];
     void *backend_data;
     jw_input_brightness_delta_cb brightness_delta;

@@ -148,8 +148,7 @@ static void reset_proxy(bool watch_only) {
     g_data.physical_state_valid = true;
     g_data.power_fd = -1;
 #ifdef JW_OS_XYLEM
-    g_data.vol_fd = -1;   /* not fd 0: the volume device is never under test */
-    g_data.board = &jw_leaf_pad_boards[0];   /* the MLP1 */
+    g_data.board = &jw_xylem_board_by_id("mlp1")->pad;
     jw_leaf_pad_state_init(&g_data.leaf, g_data.board);
 #endif
     g_proxy.backend_data = &g_data;
@@ -221,6 +220,50 @@ static void raw_key(uint16_t code, int32_t value) { raw_event(EV_KEY, code, valu
 static void xylem_axes(void) {
     g_data.abs_present[ABS_X] = g_data.abs_present[ABS_Y] = true;
     g_data.abs_present[ABS_HAT0X] = g_data.abs_present[ABS_HAT0Y] = true;
+}
+
+/* The RG DS Plus's devices beside its pad, as pipes: the stick, the volume
+   keys, Return, and the one that is never read. Call after reset_proxy(). */
+enum { DS_STICK, DS_VOLUME, DS_KEYS, DS_IGNORED, DS_SOURCES };
+static int g_ds[DS_SOURCES][2];
+static bool g_ds_open;
+
+static void ds_close(void) {
+    for (int i = 0; g_ds_open && i < DS_SOURCES; i++) {
+        close(g_ds[i][0]);
+        close(g_ds[i][1]);
+    }
+    g_ds_open = false;
+}
+
+static void ds_devices(void) {
+    static const jw_leaf_source_role roles[DS_SOURCES] = {
+        JW_LEAF_SOURCE_STICK, JW_LEAF_SOURCE_VOLUME, JW_LEAF_SOURCE_KEYS,
+        JW_LEAF_SOURCE_IGNORED,
+    };
+    ds_close();
+    g_data.board = &jw_xylem_board_by_id("rgdsplus")->pad;
+    g_data.cal = g_data.board->left_stick;
+    jw_leaf_pad_state_init(&g_data.leaf, g_data.board);
+    g_data.source_count = DS_SOURCES;
+    for (int i = 0; i < DS_SOURCES; i++) {
+        if (pipe2(g_ds[i], O_NONBLOCK | O_CLOEXEC) != 0) exit(2);
+        g_data.sources[i] = (jw__xylem_source){ .fd = g_ds[i][0], .role = roles[i] };
+    }
+    g_ds_open = true;
+    xylem_axes();
+    g_data.abs_value[ABS_X] = 426;   /* the stick at rest, and what */
+    g_data.abs_value[ABS_Y] = 511;   /* adc-joystick calls its middle and flat */
+    g_data.abs_neutral[ABS_X] = g_data.abs_neutral[ABS_Y] = 477;
+    g_data.abs_deadzone[ABS_X] = g_data.abs_deadzone[ABS_Y] = 32;
+}
+
+static void ds_queue(int source, uint16_t type, uint16_t code, int32_t value, uint64_t ms) {
+    struct input_event ev = {0};
+    ev.type = type; ev.code = code; ev.value = value;
+    ev.input_event_sec = ms / 1000;
+    ev.input_event_usec = (ms % 1000) * 1000;
+    if (write(g_ds[source][1], &ev, sizeof(ev)) != sizeof(ev)) exit(2);
 }
 
 /* Like drain(), but EV_KEY and EV_ABS both, tagged by type. */
@@ -912,6 +955,131 @@ int main(void) {
         m = drain_any(any, 16);
         expect("xylem release after lost events centres the hat",
                m == 1 && any[0].code == ABS_HAT0Y && any[0].value == 0);
+    }
+
+    /* ── xylem: controls on several devices (the RG DS Plus) ────────────── */
+    {
+        emitted_any any[16];
+        int m;
+
+        /* Queued on their own devices, they come out in kernel order. */
+        reset_proxy(false);
+        ds_devices();
+        ds_queue(DS_STICK, EV_ABS, ABS_X, 840, g_now + 2);
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 2);
+        ds_queue(DS_STICK, EV_ABS, ABS_Y, 162, g_now + 4);
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 4);
+        queue_key(BTN_EAST, 1, g_now + 1);
+        queue_key(BTN_EAST, 0, g_now + 3);
+        queue_key(BTN_DPAD_DOWN, 1, g_now + 5);
+        jw_input_proxy_tick(&g_proxy);
+        m = drain_any(any, 16);
+        expect("rgdsplus: pad and stick merge in order",
+               m == 5 && any[0].code == BTN_EAST && any[0].value == 1 &&
+               any[1].type == EV_ABS && any[1].code == ABS_X && any[1].value == 32767 &&
+               any[2].code == BTN_EAST && any[2].value == 0 &&
+               any[3].type == EV_ABS && any[3].code == ABS_Y && any[3].value == -32767 &&
+               any[4].code == ABS_HAT0Y && any[4].value == 1);
+
+        /* Menu on the pad and Volume on its own device, queued volume first. */
+        reset_proxy(false);
+        ds_devices();
+        jw_input_proxy_configure_menu(&g_proxy, (jw_input_menu_config){true, true, 3000});
+        ds_queue(DS_VOLUME, EV_KEY, KEY_VOLUMEUP, 1, g_now + 10);
+        ds_queue(DS_VOLUME, EV_KEY, KEY_VOLUMEUP, 2, g_now + 12);   /* autorepeat */
+        ds_queue(DS_VOLUME, EV_KEY, KEY_VOLUMEUP, 0, g_now + 14);
+        queue_key(BTN_MODE, 1, g_now + 5);
+        queue_key(BTN_MODE, 0, g_now + 20);
+        jw_input_proxy_tick(&g_proxy);
+        expect("rgdsplus: Menu+Volume is one brightness step, no tap",
+               g_brightness == 1 && g_taps == 0 && drain(got, 16) == 0);
+
+        /* Return is activity and nothing else; the jack's line isn't read. */
+        reset_proxy(false);
+        ds_devices();
+        g_data.last_activity_ms = 1;
+        ds_queue(DS_IGNORED, EV_KEY, KEY_PLAYPAUSE, 1, g_now);
+        jw_input_proxy_tick(&g_proxy);
+        struct pollfd unread = { g_ds[DS_IGNORED][0], POLLIN, 0 };
+        expect("rgdsplus: the ignored source is never read",
+               g_data.last_activity_ms == 1 && poll(&unread, 1, 0) == 1);
+        ds_queue(DS_KEYS, EV_KEY, BTN_BACK, 1, g_now);
+        ds_queue(DS_KEYS, EV_KEY, BTN_BACK, 0, g_now);
+        jw_input_proxy_tick(&g_proxy);
+        expect("rgdsplus: Return is activity and reaches nothing",
+               g_data.last_activity_ms == g_now && drain_any(any, 16) == 0 &&
+               !jw__bit_is_set(g_data.physical_keys, BTN_BACK));
+
+        /* A resting stick's noise leaves a Menu tap alone; a push cancels it. */
+        reset_proxy(false);
+        ds_devices();
+        jw_input_proxy_configure_menu(&g_proxy, (jw_input_menu_config){true, true, 3000});
+        ds_queue(DS_STICK, EV_ABS, ABS_X, 426 + 40, g_now + 6);
+        ds_queue(DS_STICK, EV_ABS, ABS_Y, 511 - 40, g_now + 6);
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 6);
+        queue_key(BTN_MODE, 1, g_now + 5);
+        queue_key(BTN_MODE, 0, g_now + 20);
+        jw_input_proxy_tick(&g_proxy);
+        expect("rgdsplus: stick noise keeps the Menu tap", g_taps == 1);
+        ds_queue(DS_STICK, EV_ABS, ABS_X, 700, g_now + 32);
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 32);
+        queue_key(BTN_MODE, 1, g_now + 30);
+        queue_key(BTN_MODE, 0, g_now + 40);
+        jw_input_proxy_tick(&g_proxy);
+        expect("rgdsplus: a pushed stick cancels it", g_taps == 1);
+
+        /* The stick's lost events are its own: the pad goes on, and the stick
+           is read again. */
+        reset_proxy(false);
+        ds_devices();
+        ds_queue(DS_STICK, EV_SYN, SYN_DROPPED, 0, g_now);
+        ds_queue(DS_STICK, EV_ABS, ABS_X, 60, g_now);
+        queue_key(BTN_SOUTH, 1, g_now + 1);
+        jw_input_proxy_tick(&g_proxy);
+        m = drain_any(any, 16);
+        expect("rgdsplus: the pad goes on while the stick resyncs",
+               g_data.physical_state_valid && !g_data.input_dropped && m == 1 &&
+               any[0].code == BTN_SOUTH && any[0].value == 1);
+        g_data.abs_value[ABS_X] = 825;   /* the kernel's view */
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 2);
+        jw_input_proxy_tick(&g_proxy);
+        m = drain_any(any, 16);
+        expect("rgdsplus: the stick is read again",
+               any_has(any, m, EV_ABS, ABS_X, 32767) && any_has(any, m, EV_ABS, ABS_Y, 0));
+
+        /* And the pad's are the pad's: the stick's report doesn't end them. */
+        raw_event(EV_SYN, SYN_DROPPED, 0);
+        (void)drain_any(any, 16);
+        ds_queue(DS_STICK, EV_ABS, ABS_X, 60, g_now + 3);
+        ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now + 3);
+        jw_input_proxy_tick(&g_proxy);
+        expect("rgdsplus: the pad's lost events end with its own report",
+               g_data.input_dropped && drain_any(any, 16) == 0);
+        raw_event(EV_SYN, SYN_REPORT, 0);
+        expect("rgdsplus: and there", !g_data.input_dropped);
+
+        /* Released, the stick's axes rest at the pad's 0, not at the raw middle
+           of its range. */
+        reset_proxy(false);
+        ds_devices();
+        jw_input_proxy_release_buttons(&g_proxy);
+        m = drain_any(any, 16);
+        expect("rgdsplus: released axes are 0", any_has(any, m, EV_ABS, ABS_X, 0) &&
+               any_has(any, m, EV_ABS, ABS_Y, 0));
+
+        /* A stick that is gone costs the stick alone. */
+        reset_proxy(false);
+        ds_devices();
+        g_data.source_count = 0;
+        unsigned char pad_keys[sizeof(g_data.physical_keys)] = {0};
+        memcpy(g_data.physical_keys, pad_keys, sizeof(pad_keys));
+        expect("rgdsplus: without its stick the pad still opens",
+               jw__capture_abs_neutrals(&g_data) && !g_data.abs_present[ABS_X] &&
+               !g_data.abs_present[ABS_Y] && g_data.abs_present[ABS_HAT0X] &&
+               jw__xylem_stick_value(&g_data, ABS_X, g_data.abs_value[ABS_X]) == 0 &&
+               jw__xylem_stick_value(&g_data, ABS_Y, g_data.abs_value[ABS_Y]) == 0 &&
+               jw__menu_alone(&g_data));
+        ds_close();
     }
 #endif
 

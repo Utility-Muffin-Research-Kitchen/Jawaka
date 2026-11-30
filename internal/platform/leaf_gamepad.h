@@ -3,8 +3,9 @@
  *
  * xylem is not tied to one device, so neither is its pad. Every board shows
  * the same name, ids and layout, built from that board's own input devices
- * by the source table below. Catastrophe, SDL mappings (PortMaster) and
- * RetroArch autoconfig key on the identity here and need nothing per board.
+ * by its entry in the board table (xylem_board.h). Catastrophe, SDL mappings
+ * (PortMaster) and RetroArch autoconfig key on the identity here and need
+ * nothing per board.
  *
  * Layout. Buttons in code order, which is also SDL's and RetroArch's raw
  * button order:
@@ -25,11 +26,12 @@
  * No device-specific codes: the volume keys are jawakad's and never reach the
  * pad.
  *
- * Only built for PLATFORM=mlp1 OS=xylem (and the Linux host tests). */
+ * Only built for OS=xylem (and the Linux host tests). */
 #ifndef JW_PLATFORM_LEAF_GAMEPAD_H
 #define JW_PLATFORM_LEAF_GAMEPAD_H
 
 #include "internal/platform/calibration.h"
+#include "internal/platform/xylem_board.h"
 
 #include <linux/input.h>
 #include <linux/uinput.h>
@@ -47,43 +49,17 @@
 #define JW_LEAF_PAD_VERSION  0x0100
 #define JW_LEAF_PAD_SDL_GUID "060088f3464c00000100000000010000"
 
-/* Stick range after calibration: symmetric, so centre is exactly 0. */
-#define JW_LEAF_PAD_STICK_MIN (-32767)
-#define JW_LEAF_PAD_STICK_MAX 32767
+/* Whether this evdev device is the board's pad. A non-empty override
+   (JAWAKA_XYLEM_PAD_NAME) stands in for the board's own name for it. */
+bool jw_leaf_pad_is_pad(const jw_leaf_pad_board *board, const char *evdev_name,
+                        const char *override_name);
 
-/* How a board's d-pad arrives. */
-typedef enum {
-    JW_LEAF_DPAD_BUTTONS,   /* BTN_DPAD_UP/DOWN/LEFT/RIGHT, turned into the hat */
-    JW_LEAF_DPAD_HAT,       /* its own ABS_HAT0X/ABS_HAT0Y, passed through */
-} jw_leaf_dpad_source;
+/* The source beside the pad that this evdev device is, as an index into the
+   board's sources; -1 when it is none of them. */
+int jw_leaf_pad_source_index(const jw_leaf_pad_board *board, const char *evdev_name);
 
-/* One board: the evdev devices (by name) behind the pad, and how to read
-   them. Add an entry for a new board; nothing else here is per board. */
-typedef struct {
-    const char *id;                /* for the log */
-    const char *pad_name;          /* the gamepad that feeds the pad */
-    const char *volume_keys_name;  /* the volume keys' own device; NULL when the pad has them */
-    const char *power_key_name;
-    jw_leaf_dpad_source dpad;
-    bool thumbr;                   /* R3 is a real button */
-    /* ABS_X/ABS_Y in the board's raw units: the default when there is no
-       profile. deadzone is the driver's flat, which is also the floor for a
-       profile's; out_min/out_max are the pad's stick range. */
-    jw_stick_calibration left_stick;
-    /* ABS_RX/ABS_RY the same way; loaded=false when there is no right stick,
-       and then the axes are dropped. */
-    jw_stick_calibration right_stick;
-} jw_leaf_pad_board;
-
-extern const jw_leaf_pad_board jw_leaf_pad_boards[];
-extern const size_t jw_leaf_pad_board_count;
-
-/* The board whose pad has this evdev name, or NULL. A non-empty override
-   (JAWAKA_XYLEM_PAD_NAME) stands in for every entry's pad name, so a pad by
-   that name is read with the first entry's layout. Two boards sharing a pad
-   name would need a device-tree match here instead. */
-const jw_leaf_pad_board *jw_leaf_pad_board_for_name(const char *evdev_name,
-                                                    const char *override_name);
+/* Whether the sticks come from a device of their own rather than the pad's. */
+bool jw_leaf_pad_has_stick_source(const jw_leaf_pad_board *board);
 
 /* The pad as uinput is to create it: identity (ff_effects_max left 0) and
    every key and axis, axis values 0. */
@@ -127,6 +103,12 @@ void jw_leaf_pad_state_init(jw_leaf_pad_state *st, const jw_leaf_pad_board *boar
      - EV_SYN passes; other event types are dropped. */
 bool jw_leaf_pad_translate(jw_leaf_pad_state *st, const struct input_event *in,
                            struct input_event *out);
+
+/* One event from the sticks' own device, the same way: the pad's stick axes
+   pass raw, EV_SYN passes, everything else is dropped. */
+bool jw_leaf_pad_translate_stick(const jw_leaf_pad_board *board,
+                                 const struct input_event *in,
+                                 struct input_event *out);
 
 /* Resync from a key snapshot of the board's pad (EVIOCGKEY, `len` bytes):
    the d-pad's state and the hat follow it, and codes the pad does not carry

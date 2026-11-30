@@ -22,12 +22,12 @@ typedef struct {
 /* xylem: load the profile for one board's stick from
    $JAWAKA_STICK_CAL_PROFILE, else $USERDATA_PATH/input/leaf-gamepad-calibration.json
    (never stock's file, whose units are another driver's). `board` is that
-   stick's entry in the Leaf Gamepad's source table (leaf_gamepad.h), which is
-   also the default when this fails:
+   stick's entry in the board table (xylem_board.h), which is also the default
+   when this fails:
      - a profile's deadzone never drops below the board's, the driver's flat;
-     - a profile off the board's scale, beyond twice its extents (stock's
-       loong1-joystick reads +/-32768, the MLP1's rocknix-joypad +/-1800), is
-       ignored;
+     - a profile off the board's scale, beyond twice its travel from its
+       centre (stock's loong1-joystick reads +/-32768, the MLP1's
+       rocknix-joypad +/-1800), is ignored;
      - the output range is always the board's, the pad's stick range.
    Returns true with loaded=true on success; false with loaded=false on any
    failure. */

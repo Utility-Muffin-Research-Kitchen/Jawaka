@@ -3,36 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The source table. Measured on the units; see
-   umrk-workspace/plans/xylem/utilities.md for the MLP1's devices. */
-const jw_leaf_pad_board jw_leaf_pad_boards[] = {
-    {
-        /* Miniloong Pocket 1: ROCKNIX's rocknix-joypad, named by the device
-           tree's joypad-name. The tree also lists BTN_THUMBR (GPIO4 A7), but
-           the MLP1 has no R3, and its ABS_RX/ABS_RY read SARADC channels 0
-           and 1 with no stick behind them. Axes are -1800..1800 with fuzz and
-           flat 54, centred at 0, and every unit reaches the full range. */
-        .id = "mlp1",
-        .pad_name = "retrogame_joypad",
-        .volume_keys_name = "gpio-keys-vol",
-        .power_key_name = "rk805 pwrkey",
-        .dpad = JW_LEAF_DPAD_BUTTONS,
-        .thumbr = false,
-        .left_stick = {
-            .loaded = true,
-            .x_min = -1800, .x_max = 1800,
-            .y_min = -1800, .y_max = 1800,
-            .x_zero = 0, .y_zero = 0,
-            .deadzone = 54,
-            .out_min = JW_LEAF_PAD_STICK_MIN, .out_max = JW_LEAF_PAD_STICK_MAX,
-            .radial_clamp = false,
-        },
-        .right_stick = { .loaded = false },
-    },
-};
-const size_t jw_leaf_pad_board_count =
-    sizeof(jw_leaf_pad_boards) / sizeof(jw_leaf_pad_boards[0]);
-
 /* Buttons 0 to 11, always declared, in code order. */
 static const uint16_t jw__leaf_keys[] = {
     BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,
@@ -41,21 +11,34 @@ static const uint16_t jw__leaf_keys[] = {
 };
 #define JW__LEAF_KEY_COUNT ((int)(sizeof(jw__leaf_keys) / sizeof(jw__leaf_keys[0])))
 
-const jw_leaf_pad_board *jw_leaf_pad_board_for_name(const char *evdev_name,
-                                                    const char *override_name) {
-    if (!evdev_name || !evdev_name[0]) {
-        return NULL;
+bool jw_leaf_pad_is_pad(const jw_leaf_pad_board *board, const char *evdev_name,
+                        const char *override_name) {
+    if (!board || !evdev_name || !evdev_name[0]) {
+        return false;
     }
-    if (override_name && override_name[0]) {
-        return jw_leaf_pad_board_count > 0 && strcmp(evdev_name, override_name) == 0
-            ? &jw_leaf_pad_boards[0] : NULL;
+    return strcmp(evdev_name, override_name && override_name[0] ? override_name
+                                                                : board->pad_name) == 0;
+}
+
+int jw_leaf_pad_source_index(const jw_leaf_pad_board *board, const char *evdev_name) {
+    if (!board || !evdev_name || !evdev_name[0]) {
+        return -1;
     }
-    for (size_t i = 0; i < jw_leaf_pad_board_count; i++) {
-        if (strcmp(evdev_name, jw_leaf_pad_boards[i].pad_name) == 0) {
-            return &jw_leaf_pad_boards[i];
+    for (int i = 0; i < JW_LEAF_PAD_MAX_SOURCES && board->sources[i].name; i++) {
+        if (strcmp(evdev_name, board->sources[i].name) == 0) {
+            return i;
         }
     }
-    return NULL;
+    return -1;
+}
+
+bool jw_leaf_pad_has_stick_source(const jw_leaf_pad_board *board) {
+    for (int i = 0; board && i < JW_LEAF_PAD_MAX_SOURCES && board->sources[i].name; i++) {
+        if (board->sources[i].role == JW_LEAF_SOURCE_STICK) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool jw_leaf_pad_has_key(const jw_leaf_pad_board *board, uint16_t code) {
@@ -184,6 +167,19 @@ bool jw_leaf_pad_translate(jw_leaf_pad_state *st, const struct input_event *in,
     default:
         return false;
     }
+}
+
+bool jw_leaf_pad_translate_stick(const jw_leaf_pad_board *board,
+                                 const struct input_event *in,
+                                 struct input_event *out) {
+    *out = *in;
+    if (in->type == EV_SYN) {
+        return true;
+    }
+    if (in->type != EV_ABS || in->code == ABS_HAT0X || in->code == ABS_HAT0Y) {
+        return false;
+    }
+    return jw_leaf_pad_has_abs(board, in->code);
 }
 
 void jw_leaf_pad_resync(jw_leaf_pad_state *st, unsigned char *keys, size_t len) {
