@@ -86,6 +86,7 @@
 #define JW_MLP1_LOONG_DB_PATH "/oem/loong/loong.db"
 /* Read once to tell LoongOS 1.4's volume names and scale from 1.3's. */
 #define JW_MLP1_LOONG_SERVICE_PATH "/loong/loong_service"
+#define JW_MLP1_STOCK_CFG_DIR "/oem/loong/record/config"
 #define JW_MLP1_POWER_CFG "/oem/loong/record/config/loong_power.cfg"
 #define JW_MLP1_POWER_DAEMON "loong_power"
 
@@ -1920,6 +1921,21 @@ static cJSON *jw__load_json_object_file(const char *path, long max_bytes) {
     return root;
 }
 
+/* record/config/ is not always there: a new unit on 1.4.0.52 had only
+   record/index/ (Leaf#118). Create it the way stock has it, 0755; jawakad runs
+   with umask 077, which would make it root-only. */
+static int jw__mlp1_ensure_stock_cfg_dir(void) {
+    struct stat st;
+    if (stat(JW_MLP1_STOCK_CFG_DIR, &st) == 0) {
+        return S_ISDIR(st.st_mode) ? 0 : -1;
+    }
+    if (jw__mkdir_p(JW_MLP1_STOCK_CFG_DIR) != 0) {
+        return -1;
+    }
+    (void)chmod(JW_MLP1_STOCK_CFG_DIR, 0755);
+    return 0;
+}
+
 static int jw__mlp1_update_power_cfg(int seconds) {
     if (seconds < 0) seconds = 0;
     if (seconds > 86400) seconds = 86400;
@@ -1947,7 +1963,13 @@ static int jw__mlp1_update_power_cfg(int seconds) {
         return -1;
     }
 
-    rc = jw__write_text_file_atomic(JW_MLP1_POWER_CFG, printed);
+    /* Without the folder this write fails and loong_power keeps its built-in
+       auto-sleep (dim and lock after 5 min, suspend 10 s later). That timer
+       sees no input once the proxy grabs the pads, so it suspends the device
+       mid-game. */
+    rc = jw__mlp1_ensure_stock_cfg_dir() == 0
+             ? jw__write_text_file_atomic(JW_MLP1_POWER_CFG, printed)
+             : -1;
     cJSON_free(printed);
     if (rc == 0) {
         sync();
@@ -3379,7 +3401,12 @@ static void jw__mlp1_set_auto_sleep(int seconds, jw_platform_result *out) {
     int live_rc = (display_rc == 0 && power_rc == 0) ? jw__mlp1_apply_power_cfg_live() : 0;
     if (display_rc != 0 || power_rc != 0 || live_rc != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
-                               "stock auto-sleep sync failed");
+                               power_rc != 0 ? "stock auto-sleep sync failed: "
+                                               JW_MLP1_POWER_CFG " not written"
+                               : display_rc != 0 ? "stock auto-sleep sync failed: "
+                                                   "DISPLAY_PARAM not written"
+                                                 : "stock auto-sleep sync failed: "
+                                                   "loong_power restart failed");
         return;
     }
 
@@ -4475,11 +4502,12 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
     if (speed < 0) speed = 0;
     if (speed > JW_LED_SPEED_MAX) speed = JW_LED_SPEED_MAX;
 
-    FILE *fp = fopen(JW_MLP1_LED_CFG, "w");
+    FILE *fp = jw__mlp1_ensure_stock_cfg_dir() == 0 ? fopen(JW_MLP1_LED_CFG, "w") : NULL;
     if (!fp) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "led cfg write failed");
         return;
     }
+    (void)fchmod(fileno(fp), 0644);   /* stock's mode, not umask 077's 0600 */
     /* colors is a JSON STRING holding an array of {a,r,g,b} (loong's schema). */
     fprintf(fp,
             "{\"brightness\":\"%d\","

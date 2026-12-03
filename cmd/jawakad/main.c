@@ -527,6 +527,7 @@ typedef struct {
     /* Auto-sleep: idle → screen off (bl_power) → suspend (mem). */
     int       autosleep_timeout_s;        /* cached from DB; 0 = disabled */
     int       autosleep_platform_synced_s;/* last value mirrored to stock power policy */
+    long long autosleep_platform_retry_ms;/* after a failed stock sync, wait until this */
     long long autosleep_setting_next_ms;  /* throttle for re-reading the DB setting */
     /* Force Off Hold (PMIC power-button cut), read in the same DB poll as
        auto-sleep and applied through the platform backend. */
@@ -11642,9 +11643,18 @@ static bool jw__standby_has_wake_activity(jw_daemon_state *state) {
    mirrored our timeout into stock, stock would auto-suspend on its own timer that
    never sees button/d-pad presses, so the device would sleep regardless of input
    (the bug). We therefore always force stock to 0 and govern sleep ourselves. */
+#define JW_AUTOSLEEP_PLATFORM_RETRY_MS 30000  /* a failed stock sync retries this often */
+
 static void jw__autosleep_sync_platform(jw_daemon_state *state) {
     if (!state || state->autosleep_platform_synced_s == 0) {
         return;   /* stock auto-sleep already disabled */
+    }
+    /* The settings poll runs every 2 s. A write that keeps failing (Leaf#118:
+       no record/config/ folder) logged a warning that often for the whole
+       session. */
+    long long now = jw__monotonic_ms();
+    if (now < state->autosleep_platform_retry_ms) {
+        return;
     }
 
     jw_platform_result result;
@@ -11653,9 +11663,12 @@ static void jw__autosleep_sync_platform(jw_daemon_state *state) {
     if (result.code == JW_PLATFORM_RESULT_OK) {
         jw_log_info("auto-sleep: stock power auto-sleep disabled (jawakad governs)");
     } else if (result.code != JW_PLATFORM_RESULT_UNSUPPORTED) {
-        jw_log_warn("auto-sleep: disabling stock power auto-sleep failed: %s",
+        jw_log_warn("auto-sleep: disabling stock power auto-sleep failed: %s; "
+                    "retrying in %ds",
                     result.message[0] ? result.message
-                                      : jw_platform_result_code_name(result.code));
+                                      : jw_platform_result_code_name(result.code),
+                    JW_AUTOSLEEP_PLATFORM_RETRY_MS / 1000);
+        state->autosleep_platform_retry_ms = now + JW_AUTOSLEEP_PLATFORM_RETRY_MS;
         return;
     }
     state->autosleep_platform_synced_s = 0;
