@@ -5209,6 +5209,10 @@ msgstr "시간대: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "복구하려면 기기 전원을 끄고 컴퓨터에서 카드를 검사하세요."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "통가"
@@ -5704,6 +5708,10 @@ msgstr "버전 %s"
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s needs Leaf %s or newer."
 msgstr "버전 %s은(는) Leaf %s 이상이 필요합니다."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."

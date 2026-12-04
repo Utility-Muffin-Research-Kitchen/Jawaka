@@ -15996,6 +15996,19 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_update_status(state, client);
     }
 
+#ifdef JW_OS_XYLEM
+    /* Beta 1 on xylem has no in-app updates: a newer Leaf is a zip copied to
+       the LEAF drive, which the OS installs at boot. Nothing in the UI asks
+       for one; anything else that does is refused before a check, a
+       download or jawaka-update-runner, whose install hands over to stock's
+       loong_upgrade. */
+    if (strncmp(type->valuestring, "update-", 7) == 0) {
+        jw_log_warn("update: %s refused: no in-app updates on xylem", type->valuestring);
+        cJSON_Delete(root);
+        return jw__reply_error(client, "To update Leaf, copy a newer Leaf zip to the LEAF drive");
+    }
+#endif
+
     if (strcmp(type->valuestring, "update-check") == 0) {
         int rc = jw__handle_update_check(state, client, root);
         cJSON_Delete(root);

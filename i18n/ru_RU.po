@@ -5229,6 +5229,10 @@ msgstr ""
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "Для восстановления выключите устройство и проверьте карту на компьютере."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "Тонга"
@@ -5724,6 +5728,10 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s needs Leaf %s or newer."
 msgstr "Для версии %s нужен Leaf %s или новее."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
