@@ -7587,12 +7587,24 @@ static void jw__render_switcher(jw_launcher_state *state) {
 static const char *const kSysMenuTabs[] = { "Settings", "Actions", "Info" };
 enum { JW_SMTAB_SETTINGS = 0, JW_SMTAB_ACTIONS, JW_SMTAB_INFO, JW_SMTAB_COUNT };
 
+#ifdef JW_OS_XYLEM
+/* xylem has no stock OS to hand the boot to: the DS Plus and the eMMC-less
+   MLP1s have none, and an eMMC MLP1 gets back to it by having its card
+   pulled. */
+static const char *const kSysActions[] = {
+    "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
+    "Sleep", "Reboot", "Power Off",
+};
+enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
+       JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
+#else
 static const char *const kSysActions[] = {
     "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
     "Sleep", "Exit to Stock", "Reboot", "Power Off",
 };
 enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
        JW_SA_SLEEP, JW_SA_EXIT_STOCK, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
+#endif
 
 static const char *const kSysInfo[] = { "Device", "Library", "Playtime" };
 enum { JW_SI_DEVICE = 0, JW_SI_LIBRARY, JW_SI_PLAYTIME, JW_SI_COUNT };
@@ -12506,11 +12518,13 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
             /* Blocks until the system resumes; keep the menu open so we land back. */
             jw_ipc_platform_action(socket_path, "sleep", 0);
             break;
+#ifndef JW_OS_XYLEM
         case JW_SA_EXIT_STOCK:
             jw_ipc_exit_stock(socket_path);
             cat_hide_window();
             *running = false;
             break;
+#endif
         case JW_SA_REBOOT:
             jw_ipc_platform_action(socket_path, "reboot", 0);
             cat_hide_window();

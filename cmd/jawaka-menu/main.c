@@ -172,6 +172,29 @@ static void jw__menu_wait_for_show(void) {
    top, session in the middle, the destructive power trio anchored at the bottom
    so it can't be fat-fingered. About and System Update are hosted here (they no
    longer live in Settings) via the shared jw_settings_ui render API. */
+#ifdef JW_OS_XYLEM
+/* No Exit to Stock on xylem: there is no stock OS to hand the boot to (see
+   the launcher's System menu). */
+static const char *kMenuItems[] = {
+    JW_UI("Search"),
+    JW_UI("System Update"),
+    JW_UI("About"),
+    JW_UI("Rescan Library"),
+    JW_UI("Return to Launcher"),
+    JW_UI("Sleep"),
+    JW_UI("Reboot"),
+    JW_UI("Power Off"),
+};
+#define JW_MENU_COUNT       8
+#define JW_MENU_SEARCH      0
+#define JW_MENU_UPDATE      1
+#define JW_MENU_ABOUT       2
+#define JW_MENU_RESCAN      3
+#define JW_MENU_RETURN      4
+#define JW_MENU_SLEEP       5
+#define JW_MENU_REBOOT      6
+#define JW_MENU_POWEROFF    7
+#else
 static const char *kMenuItems[] = {
     JW_UI("Search"),
     JW_UI("System Update"),
@@ -193,6 +216,7 @@ static const char *kMenuItems[] = {
 #define JW_MENU_EXIT_STOCK  6
 #define JW_MENU_REBOOT      7
 #define JW_MENU_POWEROFF    8
+#endif
 
 /* Picking Search drops a /tmp marker and returns to the launcher, which opens its
    search overlay on respawn (the launcher exits while this menu is up). */
@@ -514,6 +538,7 @@ static int jw__activate(const char *socket_path, jw_menu_state *state, bool *run
            disappears and the caller's haptic says "committed" for something
            that never happened -- the same contract the Sleep case above already
            gets right. */
+#ifndef JW_OS_XYLEM
         case JW_MENU_EXIT_STOCK:
             if (jw_ipc_exit_stock(socket_path) != 0) {
                 snprintf(state->status, sizeof(state->status), "%s",
@@ -522,6 +547,7 @@ static int jw__activate(const char *socket_path, jw_menu_state *state, bool *run
             }
             *running = false;
             return 0;
+#endif
         case JW_MENU_REBOOT:
             if (jw_ipc_platform_action(socket_path, "reboot", 0) != 0) {
                 snprintf(state->status, sizeof(state->status), "%s", T("Reboot failed"));

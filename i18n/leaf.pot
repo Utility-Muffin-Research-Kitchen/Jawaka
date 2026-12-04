@@ -1960,7 +1960,7 @@ msgstr ""
 msgid "Exit 5-Game Mode?"
 msgstr ""
 
-#: cmd/jawaka-launcher/main.c
+#: cmd/jawaka-menu/main.c
 msgid "Exit to Stock"
 msgstr ""
 
