@@ -4,6 +4,9 @@
 
 #include "internal/core/log.h"
 #include "internal/platform/platform_id.h"
+#ifdef JW_OS_XYLEM
+#include "internal/storage/boot_sector.h"
+#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -515,10 +518,89 @@ static bool jw__device_link_lookup(const char *dir_path, const char *device,
     return found;
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem has no udev, so no by-uuid links: a volume's UUID is read from its
+   boot sector (boot_sector.h), in the spelling the link would have had.
+   name is a device under dev_dir ("mmcblk1p7"). */
+static bool jw__boot_sector_uuid_at(const jw_storage_probe_env *env, const char *name,
+                                    char *uuid, size_t uuid_size) {
+    char path[JW_STORAGE_PATH_MAX];
+    unsigned char sector[512];
+    if (!name || !name[0] || strchr(name, '/') ||
+        snprintf(path, sizeof(path), "%s/%s", env->dev_dir ? env->dev_dir : "/dev",
+                 name) >= (int)sizeof(path)) {
+        return false;
+    }
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    ssize_t n = pread(fd, sector, sizeof(sector), 0);
+    close(fd);
+    return n == (ssize_t)sizeof(sector) &&
+           jw_storage_boot_sector_uuid(sector, uuid, uuid_size) &&
+           jw_storage_uuid_valid(uuid);
+}
+
+/* The one SD or eMMC block device under dev_dir whose volume has this UUID,
+   standing in for a by-uuid link. Two with one serial (a cloned card) are no
+   identity, as two links for one device are not. */
+static bool jw__device_for_uuid(const jw_storage_probe_env *env, const char *uuid,
+                                char *name, size_t name_size) {
+    if (!name || name_size == 0) {
+        return false;
+    }
+    name[0] = '\0';
+    DIR *dir = opendir(env->dev_dir ? env->dev_dir : "/dev");
+    if (!dir) {
+        return false;
+    }
+    int matches = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strncmp(entry->d_name, "mmcblk", 6) != 0) {
+            continue;
+        }
+        char path[JW_STORAGE_PATH_MAX];
+        struct stat st;
+        char found[JW_STORAGE_UUID_MAX];
+        /* Block devices; regular files are fixtures. Not mmcblkNrpmb. */
+        if (snprintf(path, sizeof(path), "%s/%s", env->dev_dir ? env->dev_dir : "/dev",
+                     entry->d_name) >= (int)sizeof(path) ||
+            stat(path, &st) != 0 || !(S_ISBLK(st.st_mode) || S_ISREG(st.st_mode)) ||
+            !jw__boot_sector_uuid_at(env, entry->d_name, found, sizeof(found)) ||
+            strcmp(found, uuid) != 0) {
+            continue;
+        }
+        if (++matches == 1 &&
+            snprintf(name, name_size, "%s", entry->d_name) >= (int)name_size) {
+            name[0] = '\0';
+        }
+    }
+    closedir(dir);
+    if (matches != 1 || !name[0]) {
+        name[0] = '\0';
+        return false;
+    }
+    return true;
+}
+#endif
+
 bool jw_storage_device_uuid(const jw_storage_probe_env *env, const char *device,
                             char *uuid, size_t uuid_size) {
+#ifdef JW_OS_XYLEM
+    if (!env) {
+        return false;
+    }
+    if (jw__device_link_lookup(env->by_uuid_dir, device, uuid, uuid_size)) {
+        return jw_storage_uuid_valid(uuid);
+    }
+    return device && device[0] == '/' &&
+           jw__boot_sector_uuid_at(env, jw__basename(device), uuid, uuid_size);
+#else
     return env && jw__device_link_lookup(env->by_uuid_dir, device, uuid, uuid_size) &&
            jw_storage_uuid_valid(uuid);
+#endif
 }
 
 bool jw_storage_device_label(const jw_storage_probe_env *env, const char *device,
@@ -877,6 +959,12 @@ bool jw_storage_health_probe_unmounted_hold(const jw_storage_probe_env *env,
             continue;
         }
         ssize_t n = readlink(link_path, target, sizeof(target) - 1);
+#ifdef JW_OS_XYLEM
+        /* xylem: no links; the held volume is found by its boot sector. */
+        if (n <= 0 && jw__device_for_uuid(env, entry->d_name, target, sizeof(target))) {
+            n = (ssize_t)strlen(target);
+        }
+#endif
         if (n <= 0) {
             continue;
         }

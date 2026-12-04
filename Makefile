@@ -1407,6 +1407,22 @@ xylem-radio-tests: | $(BUILD)/bin
 		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
 
+# Card identity and health as xylem builds them: no udev, so volume UUIDs come
+# from boot sectors, and the recovery state lives on the data partition. The
+# fixtures are sectors made by xylem's own tools, with the UUIDs udev's blkid
+# gave them (internal/storage/fixtures/make-boot-sectors.sh). Any host.
+.PHONY: xylem-storage-tests
+xylem-storage-tests: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/boot-sector-test \
+		internal/storage/boot_sector_test.c
+	$(BUILD)/bin/boot-sector-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/storage-health-xylem-test \
+		internal/storage/health_xylem_test.c internal/storage/health.c internal/core/log.c
+	$(BUILD)/bin/storage-health-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/storage-sources-xylem-test \
+		internal/storage/sources_test.c internal/storage/sources.c
+	$(BUILD)/bin/storage-sources-xylem-test
+
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \
 	internal/platform/platform_id_mock.c internal/retroarch/catalog.c \

@@ -18681,6 +18681,15 @@ int main(int argc, char *argv[]) {
         return 2;
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: the recovery root on the data partition (health.h) is Leaf's to
+       make. The fallback log goes under it, and so does the OS's repair
+       runner's state. */
+    if (mkdir(JW_STORAGE_MLP1_RECOVERY_ROOT, 0755) != 0 && errno != EEXIST) {
+        jw_log_warn("storage: can't make %s: %s", JW_STORAGE_MLP1_RECOVERY_ROOT,
+                    strerror(errno));
+    }
+#endif
     /* Storage health before the DB: a launcher card that is already read-only
        must still reach the warning and repair UI, without migrations, discovery
        writes or a restart loop. */
