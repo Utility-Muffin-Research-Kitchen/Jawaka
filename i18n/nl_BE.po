@@ -1448,6 +1448,14 @@ msgstr "De bevestigde deïnstallatie kon niet worden voltooid"
 msgid "Connect failed\n"
 msgstr "Verbinden mislukt\n"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "Sluit de voeding aan of laad de batterij op tot minstens 30 procent en probeer het opnieuw."
@@ -1647,6 +1655,10 @@ msgstr "Kon %s niet installeren"
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
 msgstr "Kon verborgen games niet laden."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume your game. Open it to try loading your save."

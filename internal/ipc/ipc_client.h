@@ -370,6 +370,13 @@ int jw_ipc_exit_stock(const char *socket_path);
  * ready. role is usually "launcher" or "menu". Returns 0 on success. */
 int jw_ipc_frontend_ready(const char *socket_path, const char *role);
 
+#ifdef JW_OS_XYLEM
+/* "Connect to a computer" (xylem): ask jawakad to restart into the OS's USB
+ * storage mode. 0 when the restart is under way; otherwise -1, with jawakad's
+ * reason in err ("unavailable", "busy", "failed", ...) when it gave one. */
+int jw_ipc_usb_storage(const char *socket_path, char *err, int err_len);
+#endif
+
 /* Send a platform-action request to jawakad (e.g. "poweroff", "reboot").
  * Returns 0 on success. */
 int jw_ipc_platform_action(const char *socket_path, const char *action, int value);

@@ -1457,6 +1457,14 @@ msgstr "확인된 제거를 완료할 수 없습니다"
 msgid "Connect failed\n"
 msgstr "연결에 실패했습니다\n"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "전원을 연결하거나 배터리를 30% 이상 충전한 후 다시 시도하세요."
@@ -1656,6 +1664,10 @@ msgstr "%s을(를) 설치할 수 없습니다"
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
 msgstr "숨긴 게임을 불러올 수 없습니다."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume your game. Open it to try loading your save."

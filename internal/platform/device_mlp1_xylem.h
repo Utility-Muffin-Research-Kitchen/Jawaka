@@ -93,6 +93,19 @@ bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t devic
    a failure is logged and changes nothing else. */
 void jw_mlp1_xylem_launcher_ready(void);
 
+/* USB storage mode ("Connect to a computer"). The OS reads a one-shot mark at
+   its next boot and, instead of starting Leaf, shares the games partition and
+   the second card with a computer over the cable; that boot removes the mark,
+   so the one after is normal. The OS names the mark's path in
+   $LEAF_XYLEM_USB_STORAGE_MARK (Green Genes: /data/xylem/usb-storage) and
+   leaves it unset when it has no such mode.
+   _available: the OS names a mark whose directory exists.
+   _request: create the mark, flushed to the card; 0 on success.
+   _cancel: remove it again (the restart was refused). */
+bool jw_mlp1_xylem_usb_storage_available(void);
+int  jw_mlp1_xylem_usb_storage_request(void);
+void jw_mlp1_xylem_usb_storage_cancel(void);
+
 /* Suspend to RAM: blank the backlight, have the OS put the radios away, write
    `mem`, unblank and put `restore_brightness_raw` back (when > 0); the radios
    come back on a thread. Blocks until resume. 0 when the kernel suspended and

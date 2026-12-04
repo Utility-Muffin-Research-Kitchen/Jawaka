@@ -7587,12 +7587,25 @@ static void jw__render_switcher(jw_launcher_state *state) {
 static const char *const kSysMenuTabs[] = { "Settings", "Actions", "Info" };
 enum { JW_SMTAB_SETTINGS = 0, JW_SMTAB_ACTIONS, JW_SMTAB_INFO, JW_SMTAB_COUNT };
 
+#ifdef JW_OS_XYLEM
+/* xylem adds "Connect to a computer": a restart into the OS's USB storage
+   mode, where the cards are a drive on a computer until a button restarts
+   into Leaf (jw__menu_usb_storage). */
+static const char *const kSysActions[] = {
+    "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
+    "Connect to a computer", "Sleep", "Exit to Stock", "Reboot", "Power Off",
+};
+enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
+       JW_SA_USB_STORAGE, JW_SA_SLEEP, JW_SA_EXIT_STOCK, JW_SA_REBOOT, JW_SA_POWEROFF,
+       JW_SA_COUNT };
+#else
 static const char *const kSysActions[] = {
     "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
     "Sleep", "Exit to Stock", "Reboot", "Power Off",
 };
 enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
        JW_SA_SLEEP, JW_SA_EXIT_STOCK, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
+#endif
 
 static const char *const kSysInfo[] = { "Device", "Library", "Playtime" };
 enum { JW_SI_DEVICE = 0, JW_SI_LIBRARY, JW_SI_PLAYTIME, JW_SI_COUNT };
@@ -12444,6 +12457,43 @@ static void jw__menu_host_setting(const char *socket_path, const char *db_path,
     cat_request_frame();
 }
 
+#ifdef JW_OS_XYLEM
+/* "Connect to a computer": asked first, since Leaf closes for it; then jawakad
+   writes the OS's mark and restarts, and the unit comes up as a drive. */
+static void jw__menu_usb_storage(const char *socket_path, jw_launcher_state *state,
+                                 bool *running) {
+    cat_footer_item footer[] = {
+        { .button = CAT_BTN_B, .label = "Cancel",  .is_confirm = false },
+        { .button = CAT_BTN_A, .label = "Restart", .is_confirm = true },
+    };
+    cat_message_opts opts = {
+        .message = T("Connect to a computer?\n\n"
+                     "Leaf closes and restarts as a USB drive, so you can copy "
+                     "games to your cards from a computer. When you're done, "
+                     "eject the drive there, then press any button to come "
+                     "back to Leaf."),
+        .footer = footer,
+        .footer_count = 2,
+    };
+    cat_confirm_result result;
+    if (cat_confirmation(&opts, &result) != CAT_OK || !result.confirmed) {
+        cat_request_frame();
+        return;
+    }
+    char err[64];
+    if (jw_ipc_usb_storage(socket_path, err, (int)sizeof(err)) != 0) {
+        jw_log_warn("usb storage: refused: %s", err[0] ? err : "no reason");
+        jw_system_notice_set(&state->system_activity.feedback,
+                             T("Couldn't restart as a USB drive"), SDL_GetTicks());
+        jw__haptic(state, "blocked");
+        cat_request_frame();
+        return;
+    }
+    cat_hide_window();
+    *running = false;
+}
+#endif
+
 static void jw__menu_activate(const char *socket_path, const char *db_path,
                               jw_launcher_state *state, bool *running) {
     if (state->menu_tab == JW_SMTAB_INFO) {
@@ -12502,6 +12552,11 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
             jw__haptic(state, buf[0] ? "commit" : "blocked");
             break;
         }
+#ifdef JW_OS_XYLEM
+        case JW_SA_USB_STORAGE:
+            jw__menu_usb_storage(socket_path, state, running);
+            break;
+#endif
         case JW_SA_SLEEP:
             /* Blocks until the system resumes; keep the menu open so we land back. */
             jw_ipc_platform_action(socket_path, "sleep", 0);

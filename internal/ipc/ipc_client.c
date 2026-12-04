@@ -1503,6 +1503,30 @@ int jw_ipc_exit_stock(const char *socket_path) {
     return rc;
 }
 
+#ifdef JW_OS_XYLEM
+int jw_ipc_usb_storage(const char *socket_path, char *err, int err_len) {
+    if (err && err_len > 0) {
+        err[0] = '\0';
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "usb-storage");
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        if (err && err_len > 0) {
+            snprintf(err, (size_t)err_len, "%s", "daemon unavailable");
+        }
+        return -1;
+    }
+    int rc = ipc__type_is(resp, "ok") ? 0 : -1;
+    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
+    if (rc != 0 && err && err_len > 0 && cJSON_IsString(message) && message->valuestring) {
+        snprintf(err, (size_t)err_len, "%s", message->valuestring);
+    }
+    cJSON_Delete(resp);
+    return rc;
+}
+#endif
+
 int jw_ipc_platform_action(const char *socket_path, const char *action, int value) {
     if (!action || !action[0]) {
         return -1;

@@ -32,6 +32,7 @@
 #include "internal/platform/ledd_spawn.h"
 #include "internal/platform/paths.h"
 #ifdef JW_OS_XYLEM
+#include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/drm_panel.h"
 #include "internal/platform/rumble_ff.h"
 #include "internal/platform/xylem_board.h"
@@ -14546,6 +14547,30 @@ static int jw__handle_storage_repair_request(jw_daemon_state *state, jw_ipc_clie
 #endif
 }
 
+#ifdef JW_OS_XYLEM
+/* "Connect to a computer" (xylem): the OS's one-shot mark, then a restart
+   through the power handoff, as a storage repair request does. The next boot
+   shares the cards with a computer over the cable instead of starting Leaf;
+   the boot after it is a normal one (the OS removes the mark). */
+static int jw__handle_usb_storage(jw_daemon_state *state, jw_ipc_client *client) {
+    if (!jw_mlp1_xylem_usb_storage_available()) {
+        return jw__reply_error(client, "unavailable");
+    }
+    if (state->power_transition_requested) {
+        return jw__reply_error(client, "busy");
+    }
+    if (jw_mlp1_xylem_usb_storage_request() != 0) {
+        return jw__reply_error(client, "failed");
+    }
+    jw_log_info("usb storage: restarting into the OS's USB storage mode");
+    if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_REBOOT, "menu")) {
+        jw_mlp1_xylem_usb_storage_cancel();
+        return jw__reply_error(client, "power-handoff-missing");
+    }
+    return jw__reply_ok(client, "usb-storage", NULL);
+}
+#endif
+
 static int jw__handle_storage_repair_result_ack(jw_daemon_state *state, jw_ipc_client *client,
                                                 cJSON *root) {
     cJSON *id_json = cJSON_GetObjectItemCaseSensitive(root, "request_id");
@@ -15640,6 +15665,14 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         cJSON_Delete(root);
         return rc;
     }
+
+#ifdef JW_OS_XYLEM
+    if (strcmp(type->valuestring, "usb-storage") == 0) {
+        int rc = jw__handle_usb_storage(state, client);
+        cJSON_Delete(root);
+        return rc;
+    }
+#endif
 
     if (strcmp(type->valuestring, "storage-repair-result-ack") == 0) {
         int rc = jw__handle_storage_repair_result_ack(state, client, root);

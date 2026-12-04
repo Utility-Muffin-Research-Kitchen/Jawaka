@@ -946,6 +946,14 @@ msgstr ""
 msgid "Confirm"
 msgstr "确认"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "请连接电源，或将电量充至至少百分之三十后重试。"
@@ -981,6 +989,10 @@ msgstr "无法保存"
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't install %s"
 msgstr "无法安装 %s"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't uninstall %s"
