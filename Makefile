@@ -1384,6 +1384,14 @@ xylem-input-tests: | $(BUILD)/bin
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/input-proxy-chord-test-xylem
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/input-shortcuts-test-xylem \
+		internal/platform/input_shortcuts_xylem_test.c \
+		internal/platform/input_shortcuts.c
+	$(BUILD)/bin/input-shortcuts-test-xylem
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/pakrat-catalog-test-xylem \
+		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
+		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
+	$(BUILD)/bin/pakrat-catalog-test-xylem
 
 # xylem's radios and Bluetooth audio against fake commands (the OS's radio
 # script, wpa_cli, bluetoothctl, pactl) in a scratch directory. Linux only.

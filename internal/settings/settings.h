@@ -251,7 +251,13 @@ typedef enum {
 #define JW_SHORTCUT_REC_BIND    4   /* Menu + <button> -> recording */
 #define JW_SHORTCUT_REC_SPLIT   5   /* split oversized clips into postable parts */
 #define JW_SHORTCUT_REC_KEEP    6   /* keep the lossless .mkv after converting */
+#ifdef JW_OS_XYLEM
+/* No game recording on xylem (no Rockchip MPP encoder): the page ends at the
+   screenshot rows. */
+#define JW_SHORTCUT_ROW_COUNT   3
+#else
 #define JW_SHORTCUT_ROW_COUNT   7
+#endif
 #endif
 
 /* Home Tabs editor: one row per launcher tab (Recents/Favorites/Games/Apps).
