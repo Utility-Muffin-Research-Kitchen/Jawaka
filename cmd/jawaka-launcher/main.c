@@ -14882,6 +14882,12 @@ int main(void) {
             jw_settings_ui_refresh_wifi(&state.settings);
             cat_request_frame_in(2000);
         }
+#ifdef JW_OS_XYLEM
+        /* A Wi-Fi switch can end after its page has gone. */
+        if (jw_settings_ui_poll_wifi_switch(&state.settings)) {
+            cat_request_frame_in(250);
+        }
+#endif
 
         if (jw_settings_ui_wants_bluetooth_poll(&state.settings)) {
             jw_settings_ui_refresh_bluetooth(&state.settings);

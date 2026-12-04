@@ -8553,6 +8553,25 @@ static void jw__osd_settings_not_saved(jw_daemon_state *state) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem: a notice on the OSD that dismisses itself: the battery is low, or a
+   Wi-Fi switch failed. Best-effort, like the one above. */
+static void jw__osd_notice(jw_daemon_state *state, const char *stage, int value) {
+    if (!state) {
+        return;
+    }
+    if (!jw__osd_enabled(state)) {
+        jw_osd_client_prompt_lost(&state->pico8_exit_confirm_until_ms);
+        return;
+    }
+    jw_osd_client client = jw__osd_client(state);
+    if (jw_osd_client_show_stage(&client, &state->pico8_exit_confirm_until_ms,
+                                 stage, value) != 0) {
+        jw_log_warn("osd: %s notice request failed", stage);
+    }
+}
+#endif
+
 static void jw__osd_game_launch_hide(jw_daemon_state *state) {
     if (!state) {
         return;
@@ -15481,6 +15500,25 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_ok(client, "refresh-osd-appearance", NULL);
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: a notice a client asks the OSD for. Only the launcher's: its
+       Wi-Fi switch runs in the background and can fail after its page has
+       gone, and it has no OSD of its own. */
+    if (strcmp(type->valuestring, "show-notice") == 0) {
+        cJSON *stage_json = cJSON_GetObjectItemCaseSensitive(root, "stage");
+        const char *stage = cJSON_IsString(stage_json) ? stage_json->valuestring : NULL;
+        bool valid = cJSON_GetArraySize(root) == 2 && stage &&
+                     (strcmp(stage, "wifi-on-failed") == 0 ||
+                      strcmp(stage, "wifi-off-failed") == 0);
+        if (valid) {
+            jw__osd_notice(state, stage, 0);
+        }
+        cJSON_Delete(root);
+        return valid ? jw__reply_ok(client, "show-notice", NULL)
+                     : jw__reply_error(client, "invalid show-notice request");
+    }
+#endif
+
     if (strcmp(type->valuestring, "set-language") == 0) {
         cJSON *lang_json = cJSON_GetObjectItemCaseSensitive(root, "language");
         if (!cJSON_IsString(lang_json) || !lang_json->valuestring ||
@@ -18421,9 +18459,8 @@ static void jw__read_boot_id(char *out, size_t out_size) {
    two samples JW_LOW_BATTERY_CONFIRM_MS apart, jawakad powers off. Warnings
    come at 10% and 5%, or at 7 and 2 points above the threshold when those are
    higher, so a test threshold above the current charge still warns before the
-   power-off. A charge already under both says only the lower one.
-   TODO: the warnings are only logged. Neither jawakad nor the launcher has a
-   low-battery notice yet; show them on the OSD once it has one. */
+   power-off. A charge already under both says only the lower one, on the OSD
+   over whatever is on screen as well as in the log. */
 #define JW_LOW_BATTERY_DEFAULT_PERCENT 3
 #define JW_LOW_BATTERY_POLL_MS         30000LL
 #define JW_LOW_BATTERY_POLL_LOW_MS     10000LL   /* at or under the first warning */
@@ -18511,6 +18548,7 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
     for (int i = JW_LOW_BATTERY_WARNINGS - 1; i >= 0; i--) {
         if (capacity <= mon.warn_at[i] && !mon.warned[i]) {
             jw_log_warn("low battery: %d%% left (warning at %d%%)", capacity, mon.warn_at[i]);
+            jw__osd_notice(state, "battery-low", capacity);
             for (int j = 0; j <= i; j++) {
                 mon.warned[j] = true;
             }
@@ -18537,6 +18575,17 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
                      JW_LOW_BATTERY_POLL_LOW_MS / 1000);
         mon.low_samples = 0;
         mon.next_ms = now + JW_LOW_BATTERY_POLL_LOW_MS;
+    }
+}
+
+/* A Wi-Fi switch jawakad started (5-Game Mode, jawaka-platformctl) runs on a
+   thread and can fail long after the request returned: say so on the OSD.
+   The launcher reports its own the same way (show-notice). */
+static void jw__tick_wifi_result(jw_daemon_state *state) {
+    bool on = false;
+    if (jw_wifi_radio_result(&on) < 0) {
+        jw_log_warn("wifi: switching %s failed", on ? "on" : "off");
+        jw__osd_notice(state, on ? "wifi-on-failed" : "wifi-off-failed", 0);
     }
 }
 #endif
@@ -19056,6 +19105,7 @@ int main(int argc, char *argv[]) {
         jw__tick_auto_sleep(&state);
 #ifdef JW_OS_XYLEM
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
+        jw__tick_wifi_result(&state);
 #endif
         jw__tick_hdmi(&state);
         jw__tick_storage_health(&state);

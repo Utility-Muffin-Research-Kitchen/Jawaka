@@ -998,6 +998,10 @@ osd-game-launch-test: | $(BUILD)/bin
 		cmd/jawaka-osd/game_launch_test.c cmd/jawaka-osd/game_launch.c \
 		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c
 	$(BUILD)/bin/osd-game-launch-test
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-game-launch-test-xylem \
+		cmd/jawaka-osd/game_launch_test.c cmd/jawaka-osd/game_launch.c \
+		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/osd-game-launch-test-xylem
 
 osd-layout-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-layout-test \
@@ -1012,6 +1016,11 @@ osd-banner-ui-test: | $(BUILD)/bin check-sdl
 		$(sort $(filter-out cmd/jawaka-osd/main.c $(OSD_BACKEND_SRC),$(OSD_SRCS))) \
 		$(LDLIBS_UI)
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/osd-banner-ui-test
+	$(CC) $(CFLAGS_UI) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-banner-ui-test-xylem \
+		cmd/jawaka-osd/osd_banner_ui_test.c \
+		$(sort $(filter-out cmd/jawaka-osd/main.c $(OSD_BACKEND_SRC),$(OSD_SRCS))) \
+		$(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/osd-banner-ui-test-xylem
 
 osd-view-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-view-test \
@@ -1028,6 +1037,11 @@ osd-client-test: | $(BUILD)/bin
 		internal/launcher/pico8.c internal/storage/sources.c internal/db/db.c \
 		internal/db/relocation.c $(LDLIBS_COMMON)
 	$(BUILD)/bin/osd-client-test
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-client-test-xylem \
+		cmd/jawakad/osd_client_test.c cmd/jawakad/osd_client.c \
+		internal/launcher/pico8.c internal/storage/sources.c internal/db/db.c \
+		internal/db/relocation.c $(LDLIBS_COMMON)
+	$(BUILD)/bin/osd-client-test-xylem
 
 reservation-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/reservation-test \

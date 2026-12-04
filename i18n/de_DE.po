@@ -947,6 +947,10 @@ msgstr ""
 msgid "Battery Saver"
 msgstr "Energiesparmodus"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
+
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
 msgstr ""
@@ -1449,6 +1453,10 @@ msgstr ""
 
 #: internal/platform/bluetooth_mlp1.c
 msgid "Connect failed\n"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
 msgstr ""
 
 #: internal/settings/storage_ui.c
@@ -5207,6 +5215,10 @@ msgstr "Gesamt"
 msgid "Try Splore again"
 msgstr "Splore erneut versuchen"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
 msgstr "TurboGrafx-16"
@@ -5723,8 +5735,24 @@ msgstr ""
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -6217,6 +6245,10 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
 msgstr ""
 
 #: internal/retroarch/catalog.c

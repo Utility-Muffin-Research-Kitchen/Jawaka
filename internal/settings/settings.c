@@ -3283,6 +3283,27 @@ static void jw__wifi_attempt_clear(jw_settings_ui *ui) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+bool jw_settings_ui_poll_wifi_switch(jw_settings_ui *ui) {
+    if (!ui) {
+        return false;
+    }
+    bool on = false;
+    int result = jw_wifi_radio_result(&on);
+    if (result < 0) {
+        jw__wifi_msg(ui, on ? "Wi-Fi on failed" : "Wi-Fi off failed");
+        (void)jw_ipc_show_notice(ui->socket_path,
+                                 on ? "wifi-on-failed" : "wifi-off-failed");
+    }
+    if (result != 0) {
+        /* Read the radio again now rather than at the next 2 s poll. */
+        ui->wifi_next_poll_ms = SDL_GetTicks();
+        cat_request_frame();
+    }
+    return jw_wifi_radio_switching();
+}
+#endif
+
 void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     if (!ui) {
         return;

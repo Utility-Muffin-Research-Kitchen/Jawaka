@@ -37,6 +37,14 @@ int jw_osd_client_show_stage(const jw_osd_client *client, long long *exit_deadli
         snprintf(request, sizeof(request),
                  "{\"type\":\"show-game-launch\",\"stage\":\"syncing\","
                  "\"pending_items\":%d}", pending_items < 0 ? 0 : pending_items);
+#ifdef JW_OS_XYLEM
+    } else if (strcmp(stage, "battery-low") == 0) {
+        /* The charge, in percent. */
+        snprintf(request, sizeof(request),
+                 "{\"type\":\"show-game-launch\",\"stage\":\"battery-low\","
+                 "\"pending_items\":%d}",
+                 pending_items < 0 ? 0 : pending_items > 100 ? 100 : pending_items);
+#endif
     } else {
         snprintf(request, sizeof(request),
                  "{\"type\":\"show-game-launch\",\"stage\":\"%s\"}", stage);

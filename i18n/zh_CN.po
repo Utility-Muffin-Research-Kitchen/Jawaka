@@ -713,6 +713,10 @@ msgstr "电池"
 msgid "Battery Saver"
 msgstr "省电"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
+
 #: internal/retroarch/shader_strings.c
 msgid ""
 "Best at integer or near-integer scaling; the upstream shader can look uneven "
@@ -945,6 +949,10 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Confirm"
 msgstr "确认"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
@@ -3079,6 +3087,10 @@ msgstr "总计"
 msgid "Try Splore again"
 msgstr "请再次打开 Splore"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
 msgstr ""
@@ -3305,6 +3317,22 @@ msgstr "弱"
 msgid "Wi-Fi"
 msgstr ""
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "WonderSwan"
 msgstr ""
@@ -3494,6 +3522,10 @@ msgstr "中日韩语言下字体不可更改"
 #: internal/settings/settings.c
 msgid "font load failed"
 msgstr "字体加载失败"
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "just now"

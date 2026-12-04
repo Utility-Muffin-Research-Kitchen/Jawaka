@@ -1049,6 +1049,10 @@ msgstr "Batería baja"
 msgid "Battery Saver"
 msgstr "Ahorro de batería"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
+
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
 msgstr "La batería debe estar al menos al %d%% o cargándose"
@@ -1568,6 +1572,10 @@ msgstr "La desinstalación confirmada no se pudo completar"
 #: internal/platform/bluetooth_mlp1.c
 msgid "Connect failed\n"
 msgstr "Error de conexión\n"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
@@ -5435,6 +5443,10 @@ msgstr "Total"
 msgid "Try Splore again"
 msgstr "Intentar Splore de nuevo"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
 msgstr "TurboGrafx-16"
@@ -5965,9 +5977,25 @@ msgstr "Volante (acero)"
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
 msgstr "Wi-Fi no está conectado"
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Wi-Fi unavailable on this platform"
@@ -6510,6 +6538,10 @@ msgstr "ID de servicio no válido"
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
 msgstr "alcance de shader no válido"
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
 
 #: internal/retroarch/catalog.c
 msgid "invalid system row in RetroArch metadata"

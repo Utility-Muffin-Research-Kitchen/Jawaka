@@ -577,6 +577,13 @@ void jw_settings_ui_apply_av(jw_settings_ui *ui, int brightness_percent,
  * platform Wi-Fi every frame. */
 bool jw_settings_ui_wants_wifi_poll(const jw_settings_ui *ui);
 void jw_settings_ui_refresh_wifi(jw_settings_ui *ui);
+#ifdef JW_OS_XYLEM
+/* xylem: how a Wi-Fi switch started from Settings ended, wherever the user is
+   by then (on can take 10 s). A failure goes to the Wi-Fi page's message and,
+   through jawakad, to the OSD. Call it every frame; true while a switch is
+   under way, so the caller keeps frames coming to see its end. */
+bool jw_settings_ui_poll_wifi_switch(jw_settings_ui *ui);
+#endif
 
 /* True while the Bluetooth page is open. The launcher calls the refresh every
  * frame; it self-throttles ordinary status/list polling and only polls async
