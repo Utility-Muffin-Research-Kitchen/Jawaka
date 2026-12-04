@@ -870,6 +870,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr "La comprobación de la tarjeta SD está pendiente. Termínala antes de eliminar ROMs."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr ""
@@ -2602,6 +2606,10 @@ msgstr "Identidad de juego no válida."
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "Es un filtro de escalado, no una simulación de CRT o LCD."
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -4762,6 +4770,10 @@ msgstr "Apagar"
 msgid "Shut Down?"
 msgstr "¿Apagar?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr "Error al cerrar sesión - la cuenta se mantiene sin cambios"
@@ -4857,6 +4869,10 @@ msgstr "Islas Salomón"
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
 msgstr "No se pudieron cargar algunas versiones"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -5478,6 +5494,10 @@ msgstr "Desactivando Wi-Fi…"
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
 msgstr "Activando Wi-Fi…"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"

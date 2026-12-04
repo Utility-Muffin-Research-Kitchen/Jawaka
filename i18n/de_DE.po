@@ -771,6 +771,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr ""
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "Ein Bild im Theme ist kein unterstütztes PNG oder JPEG oder ist zu groß."
@@ -2470,6 +2474,10 @@ msgstr ""
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "Es handelt sich um einen Skalierungsfilter, nicht um eine CRT- oder LCD-Simulation."
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -4587,6 +4595,10 @@ msgstr "Ausschalten"
 msgid "Shut Down?"
 msgstr "Ausschalten?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr ""
@@ -4681,6 +4693,10 @@ msgstr "Salomonen"
 
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
 #: internal/scrape/scrape_catalog.c
@@ -5249,6 +5265,10 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c

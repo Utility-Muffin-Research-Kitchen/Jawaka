@@ -777,6 +777,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr "SD 카드 검사가 대기 중입니다. ROM을 삭제하기 전에 검사를 완료하세요."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "테마 내 이미지가 지원되는 PNG/JPEG 형식이 아니거나 너무 큽니다."
@@ -2476,6 +2480,10 @@ msgstr "잘못된 게임 식별자입니다."
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "스케일링 필터이며 CRT나 LCD 시뮬레이션이 아닙니다."
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -4593,6 +4601,10 @@ msgstr "시스템 종료"
 msgid "Shut Down?"
 msgstr "시스템을 종료하시겠습니까?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr "로그아웃 실패 — 계정은 변경되지 않았습니다."
@@ -4688,6 +4700,10 @@ msgstr "솔로몬 제도"
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
 msgstr "일부 릴리스를 불러올 수 없습니다"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -5256,6 +5272,10 @@ msgstr "Wi-Fi 끄는 중…"
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
 msgstr "Wi-Fi 켜는 중…"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"

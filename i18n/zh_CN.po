@@ -567,6 +567,10 @@ msgstr ""
 msgid "Amiga"
 msgstr "Amiga"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "主题中的某张图片不是受支持的 PNG 或 JPEG，或尺寸过大。"
@@ -1428,6 +1432,10 @@ msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr ""
 "这是缩放滤镜，不是 CRT 或\n"
 "LCD 模拟效果。"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "Japan / Korea"
@@ -2607,6 +2615,10 @@ msgstr "关机"
 msgid "Shut Down?"
 msgstr "关机？"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Signal: %s"
 msgstr "信号：%s"
@@ -2657,6 +2669,10 @@ msgstr "柔和"
 
 #: internal/settings/timezones.c
 msgid "Solomon Islands"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
 #: internal/platform/platform_common.c
@@ -3102,6 +3118,10 @@ msgstr ""
 #: internal/settings/storage_ui.c
 msgid "Turn off your device and check the card on a computer."
 msgstr "请关闭设备并在电脑上检查此卡。"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
