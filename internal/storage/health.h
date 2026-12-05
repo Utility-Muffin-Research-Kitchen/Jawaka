@@ -47,6 +47,19 @@
 #define JW_STORAGE_MLP1_REPAIR_DIR JW_STORAGE_MLP1_RECOVERY_ROOT "/storage-repair"
 #define JW_STORAGE_MLP1_LOG_DIR JW_STORAGE_MLP1_RECOVERY_ROOT "/logs"
 
+#ifdef JW_OS_XYLEM
+#include <string.h>
+/* A result's mount_state is how the runner left the card. Stock's runner
+   mounts it itself and says read-write when it can be saved to. xylem's never
+   mounts a card: it runs before the OS mounts them, so every result it writes
+   says unmounted, and whether the card can be saved to again is the card's own
+   state now, which the callers check beside this. */
+static inline bool jw_storage_repair_left_card_usable(const char *mount_state) {
+    return mount_state && (strcmp(mount_state, "read-write") == 0 ||
+                           strcmp(mount_state, "unmounted") == 0);
+}
+#endif
+
 typedef enum {
     JW_STORAGE_ACCESS_UNKNOWN = 0,
     JW_STORAGE_ACCESS_READ_WRITE,

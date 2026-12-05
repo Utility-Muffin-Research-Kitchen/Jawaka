@@ -111,6 +111,12 @@ static void test_recovery_paths(void) {
     assert(strcmp(JW_STORAGE_MLP1_REPAIR_DIR, "/data/leaf/storage-repair") == 0);
     assert(strcmp(JW_STORAGE_MLP1_LOG_DIR, "/data/leaf/logs") == 0);
     assert(strcmp(JW_STORAGE_MLP1_REPAIR_TOOL, "/usr/sbin/leaf-storage-repair") == 0);
+    /* xylem's runner never mounts a card, so its results say unmounted. */
+    assert(jw_storage_repair_left_card_usable("read-write"));
+    assert(jw_storage_repair_left_card_usable("unmounted"));
+    assert(!jw_storage_repair_left_card_usable("read-only"));
+    assert(!jw_storage_repair_left_card_usable(""));
+    assert(!jw_storage_repair_left_card_usable(NULL));
 }
 
 /* Each exFAT card has its own UUID from its boot sector: the boot card's

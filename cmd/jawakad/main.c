@@ -14359,7 +14359,11 @@ static void jw__tick_storage_health(jw_daemon_state *state) {
                 !result.acknowledged && health->access == JW_STORAGE_ACCESS_READ_WRITE &&
                 health->repair == JW_STORAGE_REPAIR_NONE &&
                 (strcmp(result.outcome, "repaired") == 0 || strcmp(result.outcome, "clean") == 0) &&
+#ifdef JW_OS_XYLEM
+                jw_storage_repair_left_card_usable(result.mount_state)) {
+#else
                 strcmp(result.mount_state, "read-write") == 0) {
+#endif
                 if (jw__start_scan_job(state, "after SD card check") < 0) {
                     jw_log_warn("storage: post-check library rescan could not start");
                 }
