@@ -8554,6 +8554,25 @@ static void jw__osd_settings_not_saved(jw_daemon_state *state) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem: a notice on the OSD that dismisses itself: the battery is low, or a
+   Wi-Fi switch failed. Best-effort, like the one above. */
+static void jw__osd_notice(jw_daemon_state *state, const char *stage, int value) {
+    if (!state) {
+        return;
+    }
+    if (!jw__osd_enabled(state)) {
+        jw_osd_client_prompt_lost(&state->pico8_exit_confirm_until_ms);
+        return;
+    }
+    jw_osd_client client = jw__osd_client(state);
+    if (jw_osd_client_show_stage(&client, &state->pico8_exit_confirm_until_ms,
+                                 stage, value) != 0) {
+        jw_log_warn("osd: %s notice request failed", stage);
+    }
+}
+#endif
+
 static void jw__osd_game_launch_hide(jw_daemon_state *state) {
     if (!state) {
         return;
@@ -10309,6 +10328,30 @@ static void jw__heal_stdio_before_game(void) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+/* Whether an app asks for the board's own input devices ("raw_input": true
+   in its pak.json), as a stick calibration tool must. Read before fork; a
+   missing or unreadable manifest is an ordinary app. */
+static bool jw__pak_wants_raw_input(const char *pak_abs) {
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/pak.json", pak_abs) >= (int)sizeof(path)) {
+        return false;
+    }
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        return false;
+    }
+    static char text[64u * 1024u];
+    size_t n = fread(text, 1, sizeof(text) - 1, fp);
+    fclose(fp);
+    text[n] = '\0';
+    cJSON *root = cJSON_Parse(text);
+    bool raw = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "raw_input"));
+    cJSON_Delete(root);
+    return raw;
+}
+#endif
+
 static int jw__spawn_app(jw_daemon_state *state) {
     if (!state || !state->pending_app) {
         return -1;
@@ -10340,11 +10383,37 @@ static int jw__spawn_app(jw_daemon_state *state) {
     bool pico8_paths_ready = app_is_pico8 && jw_storage_source_paths_v2_valid() &&
                             jw_pico8_resolve_paths(&sources, NULL, &pico8_paths);
 
+    /* xylem: a plain app gets the Leaf Gamepad in a private /dev/input, as
+       RetroArch.pak does, never the board's own devices. Those differ from
+       board to board (the MLP1's mainline pad has its d-pad as buttons, the
+       RG DS Plus splits its pad over several devices), and SDL maps them by
+       position, so a Nintendo layout's A and B come out swapped. An app that
+       must read the board's pad itself ("raw_input": true) gets stock's
+       direct input instead. Stock keeps direct input for every plain app. */
+#ifdef JW_OS_XYLEM
+    bool app_gets_leaf_pad = false;
+    if (!app_is_retroarch && !app_is_pico8) {
+        app_gets_leaf_pad = !jw__pak_wants_raw_input(pak_abs);
+        jw_log_info("app input: %s", app_gets_leaf_pad
+                    ? "Leaf Gamepad in a private /dev/input"
+                    : "the board's own devices (raw_input)");
+    }
+#define JW__APP_ROSTER (app_is_retroarch || app_is_pico8 || app_gets_leaf_pad)
+#define JW__APP_ROSTER_TAG \
+    (app_is_pico8 ? JW_PICO8_CORE : app_is_retroarch ? "retroarch-menu" : "app")
+#define JW__APP_ROSTER_WHO \
+    (app_is_pico8 ? "PICO-8" : app_is_retroarch ? "RetroArch" : "Plain")
+#else
+#define JW__APP_ROSTER (app_is_retroarch || app_is_pico8)
+#define JW__APP_ROSTER_TAG (app_is_pico8 ? JW_PICO8_CORE : "retroarch-menu")
+#define JW__APP_ROSTER_WHO (app_is_pico8 ? "PICO-8" : "RetroArch")
+#endif
+
     jw_input_roster roster;
     char sdl_devices[JW_INPUT_ISOLATION_SDL_MAX];
     sdl_devices[0] = '\0';
     bool use_roster = false;
-    if ((app_is_retroarch || app_is_pico8) && jw_input_roster_supported()) {
+    if (JW__APP_ROSTER && jw_input_roster_supported()) {
         /* RetroArch.pak menu launches consume the same protected roster as
            core launches (plans/paired-wireless-controllers-mlp1): the proxy
            stays in full grab-and-forward mode so calibrated built-in input and
@@ -10357,9 +10426,8 @@ static int jw__spawn_app(jw_daemon_state *state) {
         char roster_error[256];
         if (jw__launch_prepare_input_roster(
                 state, &roster, sdl_devices, sizeof(sdl_devices), dummy_indices,
-                app_is_pico8 ? JW_PICO8_CORE : "retroarch-menu",
-                roster_error, sizeof(roster_error)) < 0) {
-            jw_log_error("%s app launch blocked: %s", app_is_pico8 ? "PICO-8" : "RetroArch", roster_error);
+                JW__APP_ROSTER_TAG, roster_error, sizeof(roster_error)) < 0) {
+            jw_log_error("%s app launch blocked: %s", JW__APP_ROSTER_WHO, roster_error);
             state->pending_app = false;
             return -1;
         }
@@ -10474,11 +10542,14 @@ static int jw__spawn_app(jw_daemon_state *state) {
         close(sync_pipe[1]);
         close(err_pipe[0]);
         if (isolation_rc != 0) {
-            jw_log_error("%s app launch blocked: %s", app_is_pico8 ? "PICO-8" : "RetroArch", isolation_error);
+            jw_log_error("%s app launch blocked: %s", JW__APP_ROSTER_WHO, isolation_error);
             state->pending_app = false;
             return -1;
         }
     }
+#undef JW__APP_ROSTER
+#undef JW__APP_ROSTER_TAG
+#undef JW__APP_ROSTER_WHO
 
     state->child_pid = pid;
     state->child_pgid = -1;
@@ -14360,7 +14431,11 @@ static void jw__tick_storage_health(jw_daemon_state *state) {
                 !result.acknowledged && health->access == JW_STORAGE_ACCESS_READ_WRITE &&
                 health->repair == JW_STORAGE_REPAIR_NONE &&
                 (strcmp(result.outcome, "repaired") == 0 || strcmp(result.outcome, "clean") == 0) &&
+#ifdef JW_OS_XYLEM
+                jw_storage_repair_left_card_usable(result.mount_state)) {
+#else
                 strcmp(result.mount_state, "read-write") == 0) {
+#endif
                 if (jw__start_scan_job(state, "after SD card check") < 0) {
                     jw_log_warn("storage: post-check library rescan could not start");
                 }
@@ -15506,6 +15581,25 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_ok(client, "refresh-osd-appearance", NULL);
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: a notice a client asks the OSD for. Only the launcher's: its
+       Wi-Fi switch runs in the background and can fail after its page has
+       gone, and it has no OSD of its own. */
+    if (strcmp(type->valuestring, "show-notice") == 0) {
+        cJSON *stage_json = cJSON_GetObjectItemCaseSensitive(root, "stage");
+        const char *stage = cJSON_IsString(stage_json) ? stage_json->valuestring : NULL;
+        bool valid = cJSON_GetArraySize(root) == 2 && stage &&
+                     (strcmp(stage, "wifi-on-failed") == 0 ||
+                      strcmp(stage, "wifi-off-failed") == 0);
+        if (valid) {
+            jw__osd_notice(state, stage, 0);
+        }
+        cJSON_Delete(root);
+        return valid ? jw__reply_ok(client, "show-notice", NULL)
+                     : jw__reply_error(client, "invalid show-notice request");
+    }
+#endif
+
     if (strcmp(type->valuestring, "set-language") == 0) {
         cJSON *lang_json = cJSON_GetObjectItemCaseSensitive(root, "language");
         if (!cJSON_IsString(lang_json) || !lang_json->valuestring ||
@@ -15990,6 +16084,19 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         cJSON_Delete(root);
         return jw__reply_update_status(state, client);
     }
+
+#ifdef JW_OS_XYLEM
+    /* Beta 1 on xylem has no in-app updates: a newer Leaf is a zip copied to
+       the LEAF drive, which the OS installs at boot. Nothing in the UI asks
+       for one; anything else that does is refused before a check, a
+       download or jawaka-update-runner, whose install hands over to stock's
+       loong_upgrade. */
+    if (strncmp(type->valuestring, "update-", 7) == 0) {
+        jw_log_warn("update: %s refused: no in-app updates on xylem", type->valuestring);
+        cJSON_Delete(root);
+        return jw__reply_error(client, "To update Leaf, copy a newer Leaf zip to the LEAF drive");
+    }
+#endif
 
     if (strcmp(type->valuestring, "update-check") == 0) {
         int rc = jw__handle_update_check(state, client, root);
@@ -18454,9 +18561,8 @@ static void jw__read_boot_id(char *out, size_t out_size) {
    two samples JW_LOW_BATTERY_CONFIRM_MS apart, jawakad powers off. Warnings
    come at 10% and 5%, or at 7 and 2 points above the threshold when those are
    higher, so a test threshold above the current charge still warns before the
-   power-off. A charge already under both says only the lower one.
-   TODO: the warnings are only logged. Neither jawakad nor the launcher has a
-   low-battery notice yet; show them on the OSD once it has one. */
+   power-off. A charge already under both says only the lower one, on the OSD
+   over whatever is on screen as well as in the log. */
 #define JW_LOW_BATTERY_DEFAULT_PERCENT 3
 #define JW_LOW_BATTERY_POLL_MS         30000LL
 #define JW_LOW_BATTERY_POLL_LOW_MS     10000LL   /* at or under the first warning */
@@ -18544,6 +18650,7 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
     for (int i = JW_LOW_BATTERY_WARNINGS - 1; i >= 0; i--) {
         if (capacity <= mon.warn_at[i] && !mon.warned[i]) {
             jw_log_warn("low battery: %d%% left (warning at %d%%)", capacity, mon.warn_at[i]);
+            jw__osd_notice(state, "battery-low", capacity);
             for (int j = 0; j <= i; j++) {
                 mon.warned[j] = true;
             }
@@ -18570,6 +18677,17 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
                      JW_LOW_BATTERY_POLL_LOW_MS / 1000);
         mon.low_samples = 0;
         mon.next_ms = now + JW_LOW_BATTERY_POLL_LOW_MS;
+    }
+}
+
+/* A Wi-Fi switch jawakad started (5-Game Mode, jawaka-platformctl) runs on a
+   thread and can fail long after the request returned: say so on the OSD.
+   The launcher reports its own the same way (show-notice). */
+static void jw__tick_wifi_result(jw_daemon_state *state) {
+    bool on = false;
+    if (jw_wifi_radio_result(&on) < 0) {
+        jw_log_warn("wifi: switching %s failed", on ? "on" : "off");
+        jw__osd_notice(state, on ? "wifi-on-failed" : "wifi-off-failed", 0);
     }
 }
 #endif
@@ -18714,6 +18832,15 @@ int main(int argc, char *argv[]) {
         return 2;
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: the recovery root on the data partition (health.h) is Leaf's to
+       make. The fallback log goes under it, and so does the OS's repair
+       runner's state. */
+    if (mkdir(JW_STORAGE_MLP1_RECOVERY_ROOT, 0755) != 0 && errno != EEXIST) {
+        jw_log_warn("storage: can't make %s: %s", JW_STORAGE_MLP1_RECOVERY_ROOT,
+                    strerror(errno));
+    }
+#endif
     /* Storage health before the DB: a launcher card that is already read-only
        must still reach the warning and repair UI, without migrations, discovery
        writes or a restart loop. */
@@ -19089,6 +19216,7 @@ int main(int argc, char *argv[]) {
         jw__tick_auto_sleep(&state);
 #ifdef JW_OS_XYLEM
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
+        jw__tick_wifi_result(&state);
 #endif
         jw__tick_hdmi(&state);
         jw__tick_storage_health(&state);

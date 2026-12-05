@@ -1,5 +1,8 @@
 #include "internal/storage/sources.h"
 #include "internal/platform/platform_id.h"
+#ifdef JW_OS_XYLEM
+#include "internal/storage/boot_sector.h"
+#endif
 
 #include <limits.h>
 #include <stdint.h>
@@ -239,6 +242,27 @@ static bool jw__read_boot_sector(const char *device, unsigned char *sector) {
     return got == 512;
 }
 
+#ifdef JW_OS_XYLEM
+static bool jw__is_exfat_filesystem(const char *filesystem) {
+    return filesystem && strcmp(filesystem, "exfat") == 0;
+}
+
+/* "uuid:1A2B-3C4D" from an exFAT volume's boot sector: what the by-uuid link
+   would give it, so a card keeps its key on a system that has the links. */
+static bool jw__exfat_card_key(const char *device, char *out, size_t out_size) {
+    unsigned char sector[512];
+    char uuid[16];
+    if (out && out_size) out[0] = '\0';
+    if (!jw__read_boot_sector(device, sector) || !jw_storage_boot_sector_is_exfat(sector) ||
+        !jw_storage_boot_sector_uuid(sector, uuid, sizeof(uuid)) ||
+        !jw__format(out, out_size, "uuid:%s", uuid)) {
+        if (out && out_size) out[0] = '\0';
+        return false;
+    }
+    return true;
+}
+#endif
+
 /* Writes the by-uuid link for this device, when there is one. False only when
    the links can't be listed at all. */
 static bool jw__uuid_fingerprint(unsigned major_id, unsigned minor_id,
@@ -267,6 +291,14 @@ static void jw__filesystem_fingerprint(unsigned major_id, unsigned minor_id,
                                        char *out, size_t out_size) {
     if (jw__uuid_fingerprint(major_id, minor_id, out, out_size) && out[0]) return;
     unsigned char sector[512];
+#ifdef JW_OS_XYLEM
+    /* xylem: no by-uuid links. An exFAT volume reads as the link udev would
+       have made for it. */
+    if (jw__is_exfat_filesystem(filesystem)) {
+        (void)jw__exfat_card_key(device, out, out_size);
+        return;
+    }
+#endif
     if (jw__is_fat_filesystem(filesystem) && jw__read_boot_sector(device, sector) &&
         sector[510] == 0x55 && sector[511] == 0xaa) {
         uint32_t serial = jw__le32(&sector[jw__boot_sector_serial_offset(sector)]);
@@ -287,6 +319,16 @@ static void jw__read_card_key(jw_storage_source *source, unsigned major_id, unsi
                 ? JW_CARD_KEY_KNOWN : JW_CARD_KEY_UNREADABLE;
         return;
     }
+#ifdef JW_OS_XYLEM
+    /* xylem has no by-uuid links, so without this every exFAT card would be
+       "fs:exfat": the boot card's games partition and a second card alike. */
+    if (jw__is_exfat_filesystem(filesystem)) {
+        source->card_key_state =
+            jw__exfat_card_key(device, source->card_key, sizeof(source->card_key))
+                ? JW_CARD_KEY_KNOWN : JW_CARD_KEY_UNREADABLE;
+        return;
+    }
+#endif
     (void)jw__uuid_fingerprint(major_id, minor_id, source->card_key, sizeof(source->card_key));
     /* With no serial and no link, every such card shares one identity. It's still a
        key, so a card like this parks a known card's rows instead of pruning them. */

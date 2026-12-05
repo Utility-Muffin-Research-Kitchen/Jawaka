@@ -297,7 +297,11 @@ void jw_storage_ui_show_repair_result(
     }
     const char *outcome = card->last_repair_outcome;
     bool success = (strcmp(outcome, "repaired") == 0 || strcmp(outcome, "clean") == 0) &&
+#ifdef JW_OS_XYLEM
+                   jw_storage_repair_left_card_usable(card->last_repair_mount_state) &&
+#else
                    strcmp(card->last_repair_mount_state, "read-write") == 0 &&
+#endif
                    card->mounted && strcmp(card->access, "read-write") == 0 &&
                    strcmp(card->repair, "none") == 0;
     char message[1024];

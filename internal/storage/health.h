@@ -27,13 +27,38 @@
 #define JW_STORAGE_REASON_MAX 64
 #define JW_STORAGE_REPAIR_MIN_BATTERY_PERCENT 30
 
+#ifdef JW_OS_XYLEM
+/* xylem: no internal flash to use (the RG DS Plus has none), so the recovery
+   root is on the boot card's ext4 data partition, /data. It is a filesystem of
+   its own, so it stays writable when the exFAT games partition goes read-only.
+   The runner is the OS's: it checks exFAT with fsck.exfat (exfatprogs) and FAT
+   with fsck.fat before the card mounts, as stock's runner does with fsck.fat,
+   and takes stock's request arguments. Until the image has it, repair reads
+   as repair-runner-missing. */
+#define JW_STORAGE_MLP1_RECOVERY_ROOT "/data/leaf"
+#define JW_STORAGE_MLP1_REPAIR_TOOL "/usr/sbin/leaf-storage-repair"
+#else
 /* Internal-storage recovery root on MLP1. Deliberately separate from the
    SD-backed USERDATA_PATH and UMRK_INTERNAL_DATA_PATH: it must stay writable
    when every card is read-only. */
 #define JW_STORAGE_MLP1_RECOVERY_ROOT "/userdata/umrk"
+#define JW_STORAGE_MLP1_REPAIR_TOOL "/usr/bin/umrk-storage-repair"
+#endif
 #define JW_STORAGE_MLP1_REPAIR_DIR JW_STORAGE_MLP1_RECOVERY_ROOT "/storage-repair"
 #define JW_STORAGE_MLP1_LOG_DIR JW_STORAGE_MLP1_RECOVERY_ROOT "/logs"
-#define JW_STORAGE_MLP1_REPAIR_TOOL "/usr/bin/umrk-storage-repair"
+
+#ifdef JW_OS_XYLEM
+#include <string.h>
+/* A result's mount_state is how the runner left the card. Stock's runner
+   mounts it itself and says read-write when it can be saved to. xylem's never
+   mounts a card: it runs before the OS mounts them, so every result it writes
+   says unmounted, and whether the card can be saved to again is the card's own
+   state now, which the callers check beside this. */
+static inline bool jw_storage_repair_left_card_usable(const char *mount_state) {
+    return mount_state && (strcmp(mount_state, "read-write") == 0 ||
+                           strcmp(mount_state, "unmounted") == 0);
+}
+#endif
 
 typedef enum {
     JW_STORAGE_ACCESS_UNKNOWN = 0,

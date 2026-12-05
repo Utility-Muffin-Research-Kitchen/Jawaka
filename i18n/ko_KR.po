@@ -777,6 +777,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr "SD 카드 검사가 대기 중입니다. ROM을 삭제하기 전에 검사를 완료하세요."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "테마 내 이미지가 지원되는 PNG/JPEG 형식이 아니거나 너무 큽니다."
@@ -952,6 +956,10 @@ msgstr "배터리 부족"
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "절전 모드"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1463,6 +1471,10 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
 msgstr ""
 
 #: internal/settings/storage_ui.c
@@ -2480,6 +2492,10 @@ msgstr "잘못된 게임 식별자입니다."
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "스케일링 필터이며 CRT나 LCD 시뮬레이션이 아닙니다."
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -4597,6 +4613,10 @@ msgstr "시스템 종료"
 msgid "Shut Down?"
 msgstr "시스템을 종료하시겠습니까?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr "로그아웃 실패 — 계정은 변경되지 않았습니다."
@@ -4692,6 +4712,10 @@ msgstr "솔로몬 제도"
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
 msgstr "일부 릴리스를 불러올 수 없습니다"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -5197,6 +5221,10 @@ msgstr "시간대: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "복구하려면 기기 전원을 끄고 컴퓨터에서 카드를 검사하세요."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "통가"
@@ -5224,6 +5252,10 @@ msgstr "총계"
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try Splore again"
 msgstr "Splore 다시 시도"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -5256,6 +5288,10 @@ msgstr "Wi-Fi 끄는 중…"
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
 msgstr "Wi-Fi 켜는 중…"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -5686,6 +5722,10 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "버전 %s은(는) Leaf %s 이상이 필요합니다."
 
 #: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
 msgstr "버전 %s에는 Leaf v%s이(가) 필요합니다 — 설정에서 Leaf를 업데이트하세요."
 
@@ -5741,9 +5781,25 @@ msgstr "휠(강철)"
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
 msgstr "Wi-Fi가 연결되어 있지 않습니다."
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Wi-Fi unavailable on this platform"
@@ -6236,6 +6292,10 @@ msgstr "잘못된 서비스 ID"
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
 msgstr "잘못된 셰이더 범위"
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
 
 #: internal/retroarch/catalog.c
 msgid "invalid system row in RetroArch metadata"

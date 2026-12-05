@@ -507,6 +507,13 @@ int jw_ipc_set_language(const char *socket_path, const char *lang,
 /* A font family or size was persisted. The daemon restarts the OSD when its
    banner font no longer matches; fire-and-forget like the haptics. */
 int jw_ipc_refresh_osd_appearance(const char *socket_path);
+
+#ifdef JW_OS_XYLEM
+/* xylem: a notice on the OSD, which dismisses itself: "wifi-on-failed" or
+   "wifi-off-failed", the only ones jawakad takes from a client.
+   Fire-and-forget. */
+int jw_ipc_show_notice(const char *socket_path, const char *stage);
+#endif
 /* HDMI output: status (connected/current mode/supported) + set (0 off/1 4:3/2 stretch). */
 int jw_ipc_get_hdmi_status(const char *socket_path, int *out_connected,
                            int *out_mode, bool *out_supported);

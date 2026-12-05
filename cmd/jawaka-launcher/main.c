@@ -3697,9 +3697,16 @@ static int jw__pakrat_detail_content_h(const jw_pakrat_app_state *app,
     }
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
         char gate[256];
+#ifdef JW_OS_XYLEM
+        /* No updater in Settings on xylem: a newer Leaf is a zip. */
+        snprintf(gate, sizeof(gate),
+                 T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
+                 app->gated_version, app->gated_min_leaf_version);
+#else
         snprintf(gate, sizeof(gate),
                  T("Version %s requires Leaf v%s — update Leaf in Settings to get it."),
                  app->gated_version, app->gated_min_leaf_version);
+#endif
         h += cat_measure_wrapped_text_height(body, gate, w) + CAT_S(18);
     }
     if (app->installed_version_missing_from_history &&
@@ -3755,9 +3762,15 @@ static void jw__draw_pakrat_detail_content(int x, int y, int w, void *user) {
 
     char line[768];
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
+#ifdef JW_OS_XYLEM
+        snprintf(line, sizeof(line),
+                 T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
+                 app->gated_version, app->gated_min_leaf_version);
+#else
         snprintf(line, sizeof(line),
                  "Version %s requires Leaf v%s — update Leaf in Settings to get it.",
                  app->gated_version, app->gated_min_leaf_version);
+#endif
         cat_draw_text_wrapped(c->body, line, x, cy, w,
                               theme->highlight, CAT_ALIGN_LEFT);
         cy += cat_measure_wrapped_text_height(c->body, line, w) + CAT_S(18);
@@ -7588,16 +7601,19 @@ static const char *const kSysMenuTabs[] = { "Settings", "Actions", "Info" };
 enum { JW_SMTAB_SETTINGS = 0, JW_SMTAB_ACTIONS, JW_SMTAB_INFO, JW_SMTAB_COUNT };
 
 #ifdef JW_OS_XYLEM
-/* xylem adds "Connect to a computer": a restart into the OS's USB storage
-   mode, where the cards are a drive on a computer until a button restarts
-   into Leaf (jw__menu_usb_storage). */
+/* No Exit to Stock: xylem has no stock OS to hand the boot to (the DS Plus
+   and the eMMC-less MLP1s have none, and an eMMC MLP1 gets back to it by
+   having its card pulled). No System Update: beta 1 has no in-app updates;
+   a newer Leaf is a zip copied to the LEAF drive, which the OS installs at
+   boot. xylem adds "Connect to a computer": a restart into the OS's USB
+   storage mode, where the cards are a drive on a computer until a button
+   restarts into Leaf (jw__menu_usb_storage). */
 static const char *const kSysActions[] = {
-    "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
-    "Connect to a computer", "Sleep", "Exit to Stock", "Reboot", "Power Off",
+    "Search", "Pak Rat", "Rescan Library", "Start 5-Game Mode",
+    "Connect to a computer", "Sleep", "Reboot", "Power Off",
 };
-enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
-       JW_SA_USB_STORAGE, JW_SA_SLEEP, JW_SA_EXIT_STOCK, JW_SA_REBOOT, JW_SA_POWEROFF,
-       JW_SA_COUNT };
+enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_RESCAN, JW_SA_START_5GAME,
+       JW_SA_USB_STORAGE, JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
 #else
 static const char *const kSysActions[] = {
     "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
@@ -12524,9 +12540,11 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
         case JW_SA_PAKRAT:
             jw__open_pakrat_store(state);
             break;
+#ifndef JW_OS_XYLEM
         case JW_SA_UPDATE:
             jw__menu_host_setting(socket_path, db_path, state, JW_SETTINGS_UPDATE);
             break;
+#endif
         case JW_SA_RESCAN: {
             /* Show "Scanning…" in the right pane and let the status poller refresh
                counts when the daemon publishes the next library generation. */
@@ -12561,11 +12579,13 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
             /* Blocks until the system resumes; keep the menu open so we land back. */
             jw_ipc_platform_action(socket_path, "sleep", 0);
             break;
+#ifndef JW_OS_XYLEM
         case JW_SA_EXIT_STOCK:
             jw_ipc_exit_stock(socket_path);
             cat_hide_window();
             *running = false;
             break;
+#endif
         case JW_SA_REBOOT:
             jw_ipc_platform_action(socket_path, "reboot", 0);
             cat_hide_window();
@@ -14923,6 +14943,12 @@ int main(void) {
             jw_settings_ui_refresh_wifi(&state.settings);
             cat_request_frame_in(2000);
         }
+#ifdef JW_OS_XYLEM
+        /* A Wi-Fi switch can end after its page has gone. */
+        if (jw_settings_ui_poll_wifi_switch(&state.settings)) {
+            cat_request_frame_in(250);
+        }
+#endif
 
         if (jw_settings_ui_wants_bluetooth_poll(&state.settings)) {
             jw_settings_ui_refresh_bluetooth(&state.settings);

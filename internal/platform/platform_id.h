@@ -16,12 +16,17 @@
 #define JW_LEAF_LED_RING      0
 #define JW_LEAF_SCREEN_WIDTH  1024
 #define JW_LEAF_SCREEN_HEIGHT 768
+#define JW_LEAF_PANEL_TURN    0
 #else
 #define JW_LEAF_DEVICE_ID     "mlp1"
 #define JW_LEAF_DEVICE_NAME   "Miniloong Pocket 1"
 #define JW_LEAF_LED_RING      1
 #define JW_LEAF_SCREEN_WIDTH  960
 #define JW_LEAF_SCREEN_HEIGHT 720
+/* Quarter turns clockwise from the panel's own scanout to the picture the user
+   sees: the MLP1's 720x960 panel sits on its side. For what draws to the
+   framebuffer itself (jawaka-osd --screen on xylem). */
+#define JW_LEAF_PANEL_TURN    1
 #endif
 
 const char *jw_platform_compiled_id(void);

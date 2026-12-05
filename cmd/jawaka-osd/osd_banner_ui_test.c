@@ -24,6 +24,9 @@ static const jw_osd_game_stage kStages[] = {
     JW_OSD_PICO8_EXIT_CONFIRM, JW_OSD_PICO8_IMPORT, JW_OSD_PICO8_IMPORT_FAILED,
     JW_OSD_POWER_SAVE_RELEASE, JW_OSD_POWER_SAVE_SAVING, JW_OSD_POWER_SAVE_SAVED,
     JW_OSD_POWER_SAVE_FAILED, JW_OSD_BOOT_RESUME,
+#ifdef JW_OS_XYLEM
+    JW_OSD_BATTERY_LOW, JW_OSD_WIFI_ON_FAILED, JW_OSD_WIFI_OFF_FAILED,
+#endif
 };
 
 static void assert_inside(const jw_osd_rect *box, int x, int y, const SDL_Surface *row) {

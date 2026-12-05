@@ -459,6 +459,25 @@ static int jw__catalog_root_valid(const cJSON *root) {
                : -1;
 }
 
+#ifdef JW_OS_XYLEM
+/* Apps the store leaves out on xylem: they need stock LoongOS's vendor media
+   stack (Rockchip's MPP), which xylem doesn't have. Video From Hell decodes
+   through it. Left out of the listing and of installs; an installed copy is
+   not touched. */
+static const char *const kXylemLeftOut[] = {
+    "org.umrk.videofromhell",
+};
+
+static int jw__xylem_leaves_out(const char *id) {
+    for (size_t i = 0; i < sizeof(kXylemLeftOut) / sizeof(kXylemLeftOut[0]); i++) {
+        if (strcmp(id, kXylemLeftOut[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int jw_pakrat_catalog_parse_and_select(
     const char *json,
     const char *platform,
@@ -519,6 +538,11 @@ int jw_pakrat_catalog_parse_and_select(
                 cJSON_Delete(root);
                 return -1;
             }
+#ifdef JW_OS_XYLEM
+            if (jw__xylem_leaves_out(app_id)) {
+                continue;
+            }
+#endif
             if (lanes[l].kind == JW_PAKRAT_LANE_THEMES) {
                 /* One entry is one package on every platform. */
                 if (*out_count >= max_count) {

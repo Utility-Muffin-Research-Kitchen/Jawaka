@@ -38,7 +38,9 @@ void jw_osd_client_prompt_lost(long long *exit_deadline_ms);
 /* `type` is "show-volume" or "show-brightness". Two attempts, as before. */
 int jw_osd_client_show_level(const jw_osd_client *client, long long *exit_deadline_ms,
                              const char *type, int percent, int timeout_ms);
-/* Any stage other than "pico8-exit", which only jw_osd_client_pico8_menu shows. */
+/* Any stage other than "pico8-exit", which only jw_osd_client_pico8_menu shows.
+   pending_items goes with "syncing" (items) and, on xylem, "battery-low"
+   (percent). */
 int jw_osd_client_show_stage(const jw_osd_client *client, long long *exit_deadline_ms,
                              const char *stage, int pending_items);
 int jw_osd_client_hide(const jw_osd_client *client, long long *exit_deadline_ms);
