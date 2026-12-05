@@ -27,6 +27,19 @@ static const char *kMountinfo =
     "32 20 179:97 / /roms rw,noatime - exfat /dev/mmcblk2p1 "
     "rw,fmask=0022,dmask=0022,iocharset=utf8,errors=remount-ro\n";
 
+/* What the kernel logs when an exFAT volume hits a broken cluster chain:
+   captured on the White MLP1 (xylem's 6.19 kernel, a loop image, 2026-12-05)
+   with the device renamed to LEAF's. Nothing is logged when a clean volume
+   mounts. Before it, the boot card and a second card being found. */
+static const char *kExfatErrorLog =
+    "<6>[    0.912311] mmcblk1: mmc1:aaaa SD64G 59.5 GiB\n"
+    "<6>[    0.915102]  mmcblk1: p1 p2 p3 p4 p5 p6 p7\n"
+    "<6>[    1.402271] mmcblk2: mmc2:0001 SD32G 29.7 GiB\n"
+    "<6>[    1.404410]  mmcblk2: p1\n"
+    "<3>[  206.144570] exFAT-fs (mmcblk1p7): error, invalid access to FAT free cluster (entry 0x00000c88)\n"
+    "<2>[  206.144629] exFAT-fs (mmcblk1p7): Filesystem has been set read-only\n"
+    "<3>[  206.144648] exFAT-fs (mmcblk1p7): error, failed to bmap (inode : 000000000a0fce0b iblock : 0, err : -5)\n";
+
 static char g_tmp[512];
 static char g_dev[1024];
 
@@ -248,6 +261,70 @@ static void test_unmounted_hold(void) {
     unlink(path);
 }
 
+static void test_kernel_scan(void) {
+    jw_storage_kernel_evidence ev;
+
+    /* exFAT logs no mount line; its first message stands for the mount. */
+    jw_storage_kernel_scan(kExfatErrorLog, "mmcblk1p7", &ev);
+    assert(ev.mount_seen && ev.set_read_only && !ev.dirty_at_boot);
+    assert(strcmp(ev.message, "error, invalid access to FAT free cluster (entry 0x00000c88)") == 0);
+    /* Nothing about the second card. */
+    jw_storage_kernel_scan(kExfatErrorLog, "mmcblk2p1", &ev);
+    assert(!ev.mount_seen && !ev.set_read_only && !ev.message[0]);
+
+    /* A card found again in a slot starts its partition's lifetime over. */
+    char log[2048];
+    snprintf(log, sizeof(log), "%s%s",
+             "<3>[  50.1] FAT-fs (mmcblk2p1): error, fat_get_cluster: invalid cluster chain\n"
+             "<2>[  50.1] FAT-fs (mmcblk2p1): Filesystem has been set read-only\n",
+             "<6>[  80.2] mmc2: card 0001 removed\n"
+             "<6>[  91.7] mmcblk2: mmc2:59b4 USD 14.8 GiB\n"
+             "<6>[  91.7]  mmcblk2: p1\n");
+    jw_storage_kernel_scan(log, "mmcblk2p1", &ev);
+    assert(!ev.mount_seen && !ev.set_read_only && !ev.message[0]);
+    /* The same lines before the new card are evidence for it. */
+    snprintf(log, sizeof(log), "%s",
+             "<6>[  91.7] mmcblk2: mmc2:59b4 USD 14.8 GiB\n"
+             "<3>[  95.1] FAT-fs (mmcblk2p1): error, fat_get_cluster: invalid cluster chain\n"
+             "<2>[  95.1] FAT-fs (mmcblk2p1): Filesystem has been set read-only\n");
+    jw_storage_kernel_scan(log, "mmcblk2p1", &ev);
+    assert(ev.mount_seen && ev.set_read_only);
+    assert(strcmp(ev.message, "error, fat_get_cluster: invalid cluster chain") == 0);
+    /* Another partition of the same disk is not this one. */
+    jw_storage_kernel_scan(kExfatErrorLog, "mmcblk1p6", &ev);
+    assert(!ev.mount_seen && !ev.message[0]);
+
+    /* A dirty exFAT mount still counts as the mount, and as dirty. */
+    jw_storage_kernel_scan(
+        "<4>[ 2.0] exFAT-fs (mmcblk1p7): Volume was not properly unmounted. Some data may be corrupt. Please run fsck.\n",
+        "mmcblk1p7", &ev);
+    assert(ev.mount_seen && ev.dirty_at_boot && !ev.set_read_only);
+}
+
+/* LEAF read-only after that error reads as a file system error, not as an
+   unknown cause. */
+static void test_probe_cause(void) {
+    static const char *ro_games =
+        "20 1 179:2 / / ro,noatime - ext4 /dev/root ro\n"
+        "30 20 179:6 / /data rw,noatime - ext4 /dev/mmcblk1p6 rw\n"
+        "31 20 179:7 / /mnt/sdcard ro,noatime - exfat /dev/mmcblk1p7 "
+        "ro,fmask=0022,dmask=0022,iocharset=utf8,errors=remount-ro\n";
+    jw_storage_probe_env env;
+    fixture_env(&env, ro_games);
+    device("mmcblk1p7", "exfat-leaf");
+    jw_storage_health h;
+    jw_storage_health_probe(&env, "launcher_sd", "/mnt/sdcard", kExfatErrorLog, &h);
+    assert(h.mounted && h.access == JW_STORAGE_ACCESS_READ_ONLY);
+    assert(h.cause == JW_STORAGE_CAUSE_FILESYSTEM_ERROR);
+    assert(strcmp(h.kernel_message,
+                  "error, invalid access to FAT free cluster (entry 0x00000c88)") == 0);
+    /* With no such lines the cause stays unknown. */
+    jw_storage_health_probe(&env, "launcher_sd", "/mnt/sdcard",
+                            "<6>[ 0.9] mmcblk1: mmc1:aaaa SD64G 59.5 GiB\n", &h);
+    assert(h.access == JW_STORAGE_ACCESS_READ_ONLY && h.cause == JW_STORAGE_CAUSE_UNKNOWN);
+    remove_device("mmcblk1p7");
+}
+
 int main(void) {
     const char *base = getenv("TMPDIR");
     snprintf(g_tmp, sizeof(g_tmp), "%s/jw-storage-xylem-XXXXXX",
@@ -260,6 +337,8 @@ int main(void) {
     test_probe_identity();
     test_link_wins();
     test_unmounted_hold();
+    test_kernel_scan();
+    test_probe_cause();
 
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_tmp);
