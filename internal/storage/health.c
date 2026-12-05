@@ -340,10 +340,38 @@ static const char *jw__kernel_fs_message(const char *line, size_t line_len,
     return NULL;
 }
 
+#ifdef JW_OS_XYLEM
+/* The length of a partition's disk name: 7 for "mmcblk2p1" ("mmcblk2");
+   len for anything else. */
+static size_t jw__kernel_disk_len(const char *name, size_t len) {
+    if (len < 9 || strncmp(name, "mmcblk", 6) != 0) {
+        return len;
+    }
+    size_t i = 6;
+    while (i < len && name[i] >= '0' && name[i] <= '9') {
+        i++;
+    }
+    if (i == 6 || i + 1 >= len || name[i] != 'p') {
+        return len;
+    }
+    for (size_t j = i + 1; j < len; j++) {
+        if (name[j] < '0' || name[j] > '9') {
+            return len;
+        }
+    }
+    return i;
+}
+#endif
+
 /* "mmcblk1: mmc1:b36a SDABC 58.2 GiB" -- a card was (re)detected. */
 static bool jw__kernel_card_detected(const char *line, size_t line_len,
                                      const char *device_name) {
     size_t dev_len = strlen(device_name);
+#ifdef JW_OS_XYLEM
+    /* xylem's cards are partitions ("mmcblk2p1"), and the kernel names a new
+       card by its disk ("mmcblk2: mmc2:aaaa SD64G 58.2 GiB"). */
+    dev_len = jw__kernel_disk_len(device_name, dev_len);
+#endif
     for (size_t i = 0; i + dev_len + 5 < line_len; i++) {
         if ((i == 0 || line[i - 1] == ' ' || line[i - 1] == ']') &&
             strncmp(line + i, device_name, dev_len) == 0 &&
@@ -392,6 +420,18 @@ void jw_storage_kernel_scan(const char *log_text, const char *device_name,
                 jw__contains_n(msg, msg_len, "Volume was not properly unmounted") ||
                 jw__contains_n(msg, msg_len, "mounted filesystem");
             bool dirty = jw__contains_n(msg, msg_len, "Volume was not properly unmounted");
+#ifdef JW_OS_XYLEM
+            /* xylem's scripts mount a clean exFAT volume, and a FAT one with
+               the default charset, without a line in the log. So the first
+               message about the device stands for its mount, and its lifetime
+               starts over only when its card is found again. A volume
+               unmounted and mounted again in one boot, with the same card,
+               keeps its earlier messages; they count only while it is
+               read-only. */
+            if (!mount_marker && !out->mount_seen) {
+                out->mount_seen = true;
+            }
+#endif
             if (mount_marker) {
                 /* Two markers belong to one FAT mount (charset warning, then
                    the dirty bit); only a second charset warning or an ext4
