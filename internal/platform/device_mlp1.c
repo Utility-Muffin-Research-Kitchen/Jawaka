@@ -193,6 +193,9 @@
 #define JW_MLP1_LAUNCHER_SOURCE_ID "launcher_sd"
 #define JW_MLP1_LAUNCHER_LABEL "Launcher SD"
 #define JW_MLP1_FSCK_FAT "/usr/sbin/fsck.fat"
+#ifdef JW_OS_XYLEM
+#define JW_MLP1_FSCK_EXFAT "/usr/sbin/fsck.exfat"
+#endif
 #define JW_MLP1_STORAGE_DEBOUNCE_MS 750
 
 /* The stock loong_light daemon owns the AW20036 LED ring. It reads this JSON
@@ -4465,7 +4468,10 @@ static int jw__mlp1_storage_roots(jw_platform_context *ctx,
 }
 
 /* Reboot repair uses the stock rootfs fsck.fat through the switcher's runner.
-   exFAT stays unavailable until its own fixture acceptance passes. */
+   On stock, exFAT stays unavailable until its own fixture acceptance passes.
+   On xylem, the OS's runner (JW_STORAGE_MLP1_REPAIR_TOOL) checks the games
+   partition before it mounts: exFAT, xylem's own format, with fsck.exfat, and
+   a card a computer reformatted FAT with fsck.fat when the image has it. */
 static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                const char *fs_type,
                                                const char *uuid,
@@ -4473,6 +4479,24 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                jw_platform_storage_repair_capability *out) {
     (void)ctx;
     const char *reason = NULL;
+#ifdef JW_OS_XYLEM
+    bool exfat = fs_type && strcmp(fs_type, "exfat") == 0;
+    if (!fs_type || !fs_type[0]) {
+        reason = "not-mounted";
+    } else if (!exfat && strcmp(fs_type, "vfat") != 0 && strcmp(fs_type, "msdos") != 0) {
+        reason = "unsupported-filesystem";
+    } else if (!jw_storage_uuid_valid(uuid)) {
+        reason = "unknown-identity";
+    } else if (block_write_protected) {
+        reason = "write-protected";
+    } else if (access(exfat ? JW_MLP1_FSCK_EXFAT : JW_MLP1_FSCK_FAT, X_OK) != 0) {
+        reason = "tool-missing";
+    } else if (!jw_power_request_available()) {
+        reason = "power-handoff-missing";
+    } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
+        reason = "repair-runner-missing";
+    }
+#else
     if (!fs_type || !fs_type[0]) {
         reason = "not-mounted";
     } else if (strcmp(fs_type, "vfat") != 0 && strcmp(fs_type, "msdos") != 0) {
@@ -4489,6 +4513,7 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
     } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
         reason = "repair-runner-missing";
     }
+#endif
     out->supported = reason == NULL;
     snprintf(out->unavailable_reason, sizeof(out->unavailable_reason), "%s",
              reason ? reason : "");
