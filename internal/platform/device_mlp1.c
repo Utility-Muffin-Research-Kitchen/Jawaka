@@ -39,6 +39,7 @@
 #include "internal/storage/boot_sector.h"
 #include "internal/platform/xylem_bt_audio.h"
 #include "internal/platform/xylem_radio.h"
+#include <sys/mount.h>
 #endif
 #include <linux/i2c-dev.h>
 #include <sys/socket.h>
@@ -244,6 +245,11 @@ typedef struct {
     int last_ac_online;
     bool resume_mount_repair_pending;
     long long resume_mount_repair_at_ms;
+#ifdef JW_OS_XYLEM
+    /* The second slot's card was taken out (a remove uevent) since the last
+       storage tick, so a mount of it is of a device that's gone. */
+    bool secondary_removed;
+#endif
 } jw_mlp1_platform_data;
 
 static int (*s_event_opend)(const char *id);
@@ -586,6 +592,26 @@ static bool jw__mlp1_device_is_exfat(const char *device) {
         close(fd);
     }
     return got == (ssize_t)sizeof(sector) && jw_storage_boot_sector_is_exfat(sector);
+}
+#endif
+
+#ifdef JW_OS_XYLEM
+/* xylem has no automounter to unmount a card taken out, as stock's does: its
+   mount stays, on a device that's gone, and the next card put in gets the
+   same name (mmcblk2p1), so it reads as mounted and is never mounted itself.
+   Detached lazily: the card is gone, and nothing can be written back to it. */
+static void jw__mlp1_drop_removed_secondary(jw_platform_context *ctx) {
+    char mount[PATH_MAX];
+    jw__mlp1_secondary_mount(ctx, mount, sizeof(mount));
+    if (!jw__mlp1_mount_lookup(mount, NULL, 0)) {
+        return;
+    }
+    if (umount2(mount, MNT_DETACH) == 0) {
+        jw_log_info("storage hotplug: the second card was taken out; detached %s", mount);
+    } else {
+        jw_log_warn("storage hotplug: couldn't detach %s after its card was taken out: %s",
+                    mount, strerror(errno));
+    }
 }
 #endif
 
@@ -4301,6 +4327,11 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
 #else
             if (strstr(buf, "mmcblk1") || strstr(buf, "mmcblk3")) {
 #endif
+#ifdef JW_OS_XYLEM
+                if (strncmp(buf, "remove@", 7) == 0) {
+                    data->secondary_removed = true;
+                }
+#endif
                 data->pending_storage_event = true;
                 data->debounce_until_ms = jw__monotonic_ms() + JW_MLP1_STORAGE_DEBOUNCE_MS;
             }
@@ -4336,6 +4367,12 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
     if (data->pending_storage_event &&
         jw__monotonic_ms() >= data->debounce_until_ms) {
         data->pending_storage_event = false;
+#ifdef JW_OS_XYLEM
+        if (data->secondary_removed) {
+            data->secondary_removed = false;
+            jw__mlp1_drop_removed_secondary(ctx);
+        }
+#endif
         if (present) {
             if (jw__mlp1_mount_secondary_if_needed(ctx) == 0) {
                 jw_log_info("storage hotplug: secondary SD mounted/remounted");
