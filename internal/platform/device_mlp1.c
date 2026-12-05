@@ -36,6 +36,7 @@
    JW_OS_XYLEM; everything else is the same board on both kernels. */
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/wifi.h"
+#include "internal/storage/boot_sector.h"
 #include "internal/platform/xylem_bt_audio.h"
 #include "internal/platform/xylem_radio.h"
 #endif
@@ -575,6 +576,19 @@ static bool jw__mlp1_storage_busy(const jw_platform_context *ctx) {
     return false;
 }
 
+#ifdef JW_OS_XYLEM
+/* An exFAT volume on device, by its boot sector (boot_sector.h). */
+static bool jw__mlp1_device_is_exfat(const char *device) {
+    unsigned char sector[512];
+    int fd = open(device, O_RDONLY | O_CLOEXEC);
+    ssize_t got = fd >= 0 ? pread(fd, sector, sizeof(sector), 0) : -1;
+    if (fd >= 0) {
+        close(fd);
+    }
+    return got == (ssize_t)sizeof(sector) && jw_storage_boot_sector_is_exfat(sector);
+}
+#endif
+
 static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
     char mount[PATH_MAX];
     char device[PATH_MAX];
@@ -595,6 +609,19 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
         return -1;
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: a card a computer formatted exFAT, as most cards over 32 GB
+       come, as well as FAT. The OS's boot mount (/etc/init.d/storage) takes
+       both; this is a card put in after boot. The FAT mount's options below,
+       less the ones exFAT doesn't have (short names). */
+    if (jw__mlp1_device_is_exfat(device)) {
+        snprintf(command, sizeof(command),
+                 "mount -t exfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
+                 "fmask=0022,dmask=0022,iocharset=utf8,errors=remount-ro "
+                 "%s %s >/dev/null 2>&1", device, mount);
+        return jw__exec_shell(command);
+    }
+#endif
     snprintf(command, sizeof(command),
              "mount -t vfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
              "fmask=0022,dmask=0022,iocharset=utf8,shortname=mixed,"
