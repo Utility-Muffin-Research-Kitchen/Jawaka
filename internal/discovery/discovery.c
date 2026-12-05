@@ -783,6 +783,13 @@ static int jw__is_skippable_subdir(const char *name) {
     return 0;
 }
 
+/* A port is a script at the top of Roms/PORTS. Its folder beside it holds the
+   port's own files, which can include more scripts (helpers, plugins), and none
+   of them is a game. So the walk never enters a subfolder of PORTS, on any card. */
+static int jw__system_games_top_level_only(const jw_ra_system *system) {
+    return system && system->id && strcasecmp(system->id, "PORTS") == 0;
+}
+
 /* MAME-style arcade sets launch through <set>.zip and keep dependent CHDs in
    <set>/. Do not expose those support files as separate games. */
 static int jw__has_sibling_archive(const jw_ra_system *system, const char *dir_path) {
@@ -1003,9 +1010,10 @@ static void jw__maybe_generate_disc_m3u(const jw_ra_system *system, const char *
 
 /* Recursively scan one directory of a system's ROM tree. Files are indexed as
    games (honoring the extension allowlist and .m3u disc-hiding); subdirectories
-   are descended so per-game folders (PSX .cue/.bin) and hack subfolders show up.
-   rel_subpath is the path under the system folder ("" at the system root), which
-   is folded into the stored rom_path so nested games launch by their real path. */
+   are descended so per-game folders (PSX .cue/.bin) and hack subfolders show up,
+   except under PORTS, whose games are only the top-level scripts. rel_subpath is
+   the path under the system folder ("" at the system root), which is folded into
+   the stored rom_path so nested games launch by their real path. */
 static int jw__scan_system_dir(jw_scan_tx *tx,
                                const jw_storage_source *source,
                                const jw_ra_system *system,
@@ -1056,7 +1064,8 @@ static int jw__scan_system_dir(jw_scan_tx *tx,
         }
 
         if (jw__is_directory(abs)) {
-            if (jw__is_skippable_subdir(entry->d_name) ||
+            if (jw__system_games_top_level_only(system) ||
+                jw__is_skippable_subdir(entry->d_name) ||
                 jw__has_sibling_archive(system, abs)) {
                 continue;
             }
