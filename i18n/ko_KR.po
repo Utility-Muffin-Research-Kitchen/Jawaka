@@ -94,6 +94,10 @@ msgid "%d Pak Rat apps"
 msgstr "%d개 Pak Rat 앱"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d app"
+msgstr "%d개 앱"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d apps"
 msgstr "%d개 앱"
 
@@ -138,6 +142,10 @@ msgid "%d done, %d failed"
 msgstr "%d개 완료, %d개 실패"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d favorite"
+msgstr "%d개 즐겨찾기"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d favorites"
 msgstr "%d개 즐겨찾기"
 
@@ -152,10 +160,6 @@ msgstr "%d개 게임"
 #: internal/settings/settings.c
 msgid "%d games across %d systems"
 msgstr "게임 %d개 / 시스템 %d개"
-
-#: cmd/jawaka-launcher/main.c
-msgid "%d games, %d systems, %d apps"
-msgstr "%d개 게임, %d개 시스템, %d개 앱"
 
 #: internal/settings/settings.c
 msgid "%d missing"
@@ -174,8 +178,16 @@ msgid "%d recent"
 msgstr "최근 항목 %d개"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d result"
+msgstr "결과 %d개"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d results"
 msgstr "결과 %d개"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d system"
+msgstr "%d개 시스템"
 
 #: internal/store/pakrat_state.c
 msgid "%d system extension"
@@ -184,6 +196,10 @@ msgstr "시스템 확장자 %d개"
 #: internal/store/pakrat_state.c
 msgid "%d system extensions"
 msgstr "시스템 확장자 %d개"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d systems"
+msgstr "%d개 시스템"
 
 #: cmd/jawaka-launcher/main.c
 msgid "%d theme"
@@ -6284,6 +6300,10 @@ msgstr "런처 SD 카드"
 #: cmd/jawakad/main.c
 msgid "libretro core missing"
 msgstr "Libretro 코어가 없습니다."
+
+#: cmd/jawaka-launcher/main.c
+msgid "list|%s, %s, %s"
+msgstr "%s, %s, %s"
 
 #: cmd/jawaka-launcher/main.c
 msgid "loading library..."

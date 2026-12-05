@@ -90,6 +90,10 @@ msgid "%d Pak Rat apps"
 msgstr "%d apps do Pak Rat"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d app"
+msgstr "%d aplicativo"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d apps"
 msgstr "%d aplicativos"
 
@@ -134,6 +138,10 @@ msgid "%d done, %d failed"
 msgstr "%d feito, %d falhou"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d favorite"
+msgstr "%d favorito"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d favorites"
 msgstr "%d favoritos"
 
@@ -148,10 +156,6 @@ msgstr "%d jogos"
 #: internal/settings/settings.c
 msgid "%d games across %d systems"
 msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "%d games, %d systems, %d apps"
-msgstr "%d jogos, %d sistemas, %d aplicativos"
 
 #: internal/settings/settings.c
 msgid "%d missing"
@@ -170,8 +174,16 @@ msgid "%d recent"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d result"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d results"
 msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d system"
+msgstr "%d sistema"
 
 #: internal/store/pakrat_state.c
 msgid "%d system extension"
@@ -180,6 +192,10 @@ msgstr ""
 #: internal/store/pakrat_state.c
 msgid "%d system extensions"
 msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d systems"
+msgstr "%d sistemas"
 
 #: cmd/jawaka-launcher/main.c
 msgid "%d theme"
@@ -6280,6 +6296,10 @@ msgstr "cartão SD do lançador"
 #: cmd/jawakad/main.c
 msgid "libretro core missing"
 msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "list|%s, %s, %s"
+msgstr "%s, %s, %s"
 
 #: cmd/jawaka-launcher/main.c
 msgid "loading library..."

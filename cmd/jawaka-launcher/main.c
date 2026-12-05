@@ -708,10 +708,38 @@ static void jw__render_game_list_pane(const jw_launcher_state *state,
    place can hand back the same allocation and leave its window key unchanged. */
 static void jw__cover_prewarm_invalidate(void);
 
-/* A folder's game count. The i18n tables carry no plural forms, so the two
-   are separate strings, as elsewhere. */
+/* Count formats. The i18n tables carry no plural forms, so each count has a
+   singular and a plural string; pass the count again as the %d. */
 static const char *jw__games_fmt(int n) {
     return n == 1 ? T("%d game") : T("%d games");
+}
+
+static const char *jw__systems_fmt(int n) {
+    return n == 1 ? T("%d system") : T("%d systems");
+}
+
+static const char *jw__apps_fmt(int n) {
+    return n == 1 ? T("%d app") : T("%d apps");
+}
+
+static const char *jw__favorites_fmt(int n) {
+    return n == 1 ? T("%d favorite") : T("%d favorites");
+}
+
+static const char *jw__results_fmt(int n) {
+    return n == 1 ? T("%d result") : T("%d results");
+}
+
+/* "12 games, 3 systems, 1 app". Built from the three counts rather than one
+   string with three %d, which would need a string for every mix of singular
+   and plural; the list separator is translated on its own. */
+static void jw__format_library_counts(char *out, size_t out_sz,
+                                      int games, int systems, int apps) {
+    char g[64], s[64], a[64];
+    snprintf(g, sizeof(g), jw__games_fmt(games), games);
+    snprintf(s, sizeof(s), jw__systems_fmt(systems), systems);
+    snprintf(a, sizeof(a), jw__apps_fmt(apps), apps);
+    snprintf(out, out_sz, T("list|%s, %s, %s"), g, s, a);
 }
 
 /* Back to identity rows: drops the folder tree and its rows. */
@@ -1973,8 +2001,9 @@ static int jw__load_library_cache(const char *socket_path, const char *db_path,
     } else {
         state->library_generation = -1;
     }
-    snprintf(state->status, sizeof(state->status), T("%d games, %d systems, %d apps"),
-        state->summary.game_count, state->system_count, state->summary.app_count);
+    jw__format_library_counts(state->status, sizeof(state->status),
+                              state->summary.game_count, state->system_count,
+                              state->summary.app_count);
     return 0;
 }
 
@@ -2453,8 +2482,9 @@ static void jw__poll_library_generation(const char *socket_path,
         cat_cache_clear();
         /* A rescan is also how the user retries art that failed to decode. */
         jw_cover_loader_forget_failures(jw__covers());
-        snprintf(state->status, sizeof(state->status), T("%d games, %d systems, %d apps"),
-                 state->summary.game_count, state->system_count, state->summary.app_count);
+        jw__format_library_counts(state->status, sizeof(state->status),
+                                  state->summary.game_count, state->system_count,
+                                  state->summary.app_count);
         cat_request_frame();
     }
 }
@@ -4347,8 +4377,8 @@ static void jw__draw_carousel_tile(const jw_launcher_state *state, int tile_idx,
     /* Game count below for system tiles */
     if (it->kind == JW_FLAT_SYSTEM) {
         char cnt[24];
-        snprintf(cnt, sizeof(cnt), T("%d games"),
-                 state->systems[it->system_idx].game_count);
+        int n = state->systems[it->system_idx].game_count;
+        snprintf(cnt, sizeof(cnt), jw__games_fmt(n), n);
         int cw = cat_measure_text(small, cnt);
         ap_color hint_c = theme->hint;
         hint_c.a = alpha;
@@ -5811,7 +5841,7 @@ static void jw__draw_system_preview(const jw_launcher_state *state,
 
     if (game_count >= 0) {
         char sub[32];
-        snprintf(sub, sizeof(sub), T("%d games"), game_count);
+        snprintf(sub, sizeof(sub), jw__games_fmt(game_count), game_count);
         int subw = cat_measure_text(small, sub);
         cat_draw_text(small, sub, px + (pw - subw) / 2, count_y, theme->hint);
     }
@@ -7693,9 +7723,9 @@ static void jw__render_menu(const jw_launcher_state *state) {
                                   theme->hint, CAT_ALIGN_CENTER);
         } else {
             char counts[96];
-            snprintf(counts, sizeof(counts), T("%d games, %d systems, %d apps"),
-                     state->summary.game_count, state->system_count,
-                     state->summary.app_count);
+            jw__format_library_counts(counts, sizeof(counts),
+                                      state->summary.game_count, state->system_count,
+                                      state->summary.app_count);
             cat_draw_text_wrapped(body, counts, tx, ty, tw, theme->text,
                                   CAT_ALIGN_CENTER);
         }
@@ -10035,7 +10065,8 @@ static int jw__perform_search(const char *db_path, jw_launcher_state *state,
     state->search_open = true;
     cat_list_state_init(&state->search_list, jw__search_visible_rows(state));
     cat_list_state_jump(&state->search_list, 0, state->search_count);
-    snprintf(state->status, sizeof(state->status), T("%d results"), state->search_count);
+    snprintf(state->status, sizeof(state->status), jw__results_fmt(state->search_count),
+             state->search_count);
     return 0;
 }
 
@@ -10100,7 +10131,8 @@ static int jw__open_favorites(const char *db_path, jw_launcher_state *state) {
         snprintf(state->status, sizeof(state->status), "%s",
                  T("No favorites yet — press Y on a game to add one"));
     } else {
-        snprintf(state->status, sizeof(state->status), T("%d favorites"), state->game_count);
+        snprintf(state->status, sizeof(state->status), jw__favorites_fmt(state->game_count),
+                 state->game_count);
     }
     return 0;
 }
@@ -10922,7 +10954,8 @@ static void jw__open_apps(jw_launcher_state *state) {
     cat_list_state_init(&state->app_list, jw__app_browser_visible_rows(state));
     cat_list_state_jump(&state->app_list, 0, state->app_count);
     if (state->app_count > 0) {
-        snprintf(state->status, sizeof(state->status), T("%d apps"), state->app_count);
+        snprintf(state->status, sizeof(state->status), jw__apps_fmt(state->app_count),
+                 state->app_count);
     } else {
         snprintf(state->status, sizeof(state->status), "%s",
                  state->scan_ready ? T("No apps found") : T("Scanning library..."));

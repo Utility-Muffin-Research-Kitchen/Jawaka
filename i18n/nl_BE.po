@@ -85,6 +85,10 @@ msgid "%d Pak Rat apps"
 msgstr "%d Pak Rat-apps"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d app"
+msgstr "%d app"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d apps"
 msgstr "%d apps"
 
@@ -129,6 +133,10 @@ msgid "%d done, %d failed"
 msgstr "%d klaar, %d mislukt"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d favorite"
+msgstr "%d favoriet"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d favorites"
 msgstr "%d favorieten"
 
@@ -143,10 +151,6 @@ msgstr "%d games"
 #: internal/settings/settings.c
 msgid "%d games across %d systems"
 msgstr "%d games in %d systemen"
-
-#: cmd/jawaka-launcher/main.c
-msgid "%d games, %d systems, %d apps"
-msgstr "%d games, %d systemen, %d apps"
 
 #: internal/settings/settings.c
 msgid "%d missing"
@@ -165,8 +169,16 @@ msgid "%d recent"
 msgstr "%d recent"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d result"
+msgstr "%d resultaat"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d results"
 msgstr "%d resultaten"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d system"
+msgstr "%d systeem"
 
 #: internal/store/pakrat_state.c
 msgid "%d system extension"
@@ -175,6 +187,10 @@ msgstr "%d systeemuitbreiding"
 #: internal/store/pakrat_state.c
 msgid "%d system extensions"
 msgstr "%d systeemuitbreidingen"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d systems"
+msgstr "%d systemen"
 
 #: cmd/jawaka-launcher/main.c
 msgid "%d theme"
@@ -6275,6 +6291,10 @@ msgstr "launcher-SD-kaart"
 #: cmd/jawakad/main.c
 msgid "libretro core missing"
 msgstr "libretro-core ontbreekt"
+
+#: cmd/jawaka-launcher/main.c
+msgid "list|%s, %s, %s"
+msgstr "%s, %s, %s"
 
 #: cmd/jawaka-launcher/main.c
 msgid "loading library..."
