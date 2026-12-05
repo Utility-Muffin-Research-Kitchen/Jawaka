@@ -10,6 +10,17 @@
 
 #define JW_PAKRAT_MAX_VERSIONS_PER_PACKAGE 16
 
+#ifdef JW_OS_XYLEM
+static const char kXylemPlatformSuffix[] = "-xylem";
+
+static int jw__platform_matches(const char *pkg_platform, const char *platform) {
+    size_t len = strlen(platform);
+    return strncmp(pkg_platform, platform, len) == 0 &&
+           (pkg_platform[len] == '\0' ||
+            strcmp(pkg_platform + len, kXylemPlatformSuffix) == 0);
+}
+#endif
+
 typedef struct {
     jw_pakrat_catalog_package versions[JW_PAKRAT_MAX_VERSIONS_PER_PACKAGE];
     int count;
@@ -166,6 +177,15 @@ static int jw__fill_package(const cJSON *app, const cJSON *package,
                         sizeof(out->runtime_manifest_path), "pak.json") != 0) {
         return -1;
     }
+#ifdef JW_OS_XYLEM
+    /* Catalog targeting is OS-specific; the filesystem namespace is not. */
+    size_t platform_len = strlen(out->platform);
+    size_t suffix_len = sizeof(kXylemPlatformSuffix) - 1;
+    if (!theme && platform_len > suffix_len &&
+        strcmp(out->platform + platform_len - suffix_len, kXylemPlatformSuffix) == 0) {
+        out->platform[platform_len - suffix_len] = '\0';
+    }
+#endif
     if (snprintf(out->install_path, sizeof(out->install_path), "%s/%s",
                  theme ? JW_PAKRAT_THEMES_DIR : out->platform,
                  out->install_name) >=
@@ -460,12 +480,12 @@ static int jw__catalog_root_valid(const cJSON *root) {
 }
 
 #ifdef JW_OS_XYLEM
-/* Apps the store leaves out on xylem: they need stock LoongOS's vendor media
-   stack (Rockchip's MPP), which xylem doesn't have. Video From Hell decodes
-   through it. Left out of the listing and of installs; an installed copy is
+/* LoongOS-only apps: Video From Hell needs the vendor MPP stack, and the
+   stock PortMaster manager needs a different runtime. An installed copy is
    not touched. */
 static const char *const kXylemLeftOut[] = {
     "org.umrk.videofromhell",
+    "org.umrk.portmaster",
 };
 
 static int jw__xylem_leaves_out(const char *id) {
@@ -584,7 +604,11 @@ int jw_pakrat_catalog_parse_and_select(
                     cJSON_Delete(root);
                     return -1;
                 }
+#ifdef JW_OS_XYLEM
+                if (!jw__platform_matches(pkg_platform, platform)) {
+#else
                 if (strcmp(pkg_platform, platform) != 0) {
+#endif
                     continue;
                 }
                 if (*out_count >= max_count) {
@@ -656,6 +680,11 @@ int jw_pakrat_catalog_find_exact(
         if (strcmp(jw__json_string(app, "id"), store_id) != 0) {
             continue;
         }
+#ifdef JW_OS_XYLEM
+        if (jw__xylem_leaves_out(store_id)) {
+            continue;
+        }
+#endif
         if (lane_list[l] == themes) {
             int found = jw__find_in_history(app, app, JW_PAKRAT_LANE_THEMES,
                                             requested_version, out);
@@ -674,7 +703,11 @@ int jw_pakrat_catalog_find_exact(
         const cJSON *package = NULL;
         cJSON_ArrayForEach(package, packages) {
             if (!cJSON_IsObject(package) ||
+#ifdef JW_OS_XYLEM
+                !jw__platform_matches(jw__json_string(package, "platform"), platform)) {
+#else
                 strcmp(jw__json_string(package, "platform"), platform) != 0) {
+#endif
                 continue;
             }
             int found = jw__find_in_history(

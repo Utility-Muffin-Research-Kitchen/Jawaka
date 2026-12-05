@@ -306,6 +306,11 @@ int jw_ipc_launch_game_switcher(const char *socket_path, const char *system,
  * Populates status[status_len] with a human-readable result when provided. */
 int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
                       char *status, int status_len);
+#ifdef JW_OS_XYLEM
+/* entry is "settings", "launch", or NULL for the normal entrypoint. */
+int jw_ipc_launch_app_entry(const char *socket_path, const char *pak_dir,
+                             const char *entry, char *reply, size_t reply_size);
+#endif
 
 /* Ask jawakad to open the in-game game switcher overlay for the active RetroArch
  * session. Reversible: the daemon pauses + overlays only; it does not save or

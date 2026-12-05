@@ -687,6 +687,10 @@ pakrat-catalog-test: | $(BUILD)/bin
 		internal/store/pakrat_catalog_test.c $(PAKRAT_CATALOG_SRC) \
 		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
 	$(BUILD)/bin/pakrat-catalog-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-catalog-os-test-stock \
+		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
+		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
+	$(BUILD)/bin/pakrat-catalog-os-test-stock
 
 pakrat-state-logic-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-state-logic-test \
@@ -1394,7 +1398,7 @@ jawaka-input-proxy-chord-test: | $(BUILD)/bin
 # (<linux/input.h>); -DJW_OS_XYLEM is set here rather than through OS=xylem,
 # which is only for the device build.
 XYLEM_TEST_CFLAGS := $(CFLAGS_COMMON) -DJW_OS_XYLEM
-xylem-input-tests: | $(BUILD)/bin
+xylem-input-tests: app-settings-test pakrat-catalog-xylem-test | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/leaf-gamepad-test \
 		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
 		internal/platform/xylem_board.c \
@@ -1418,6 +1422,14 @@ xylem-input-tests: | $(BUILD)/bin
 		internal/platform/input_shortcuts_xylem_test.c \
 		internal/platform/input_shortcuts.c
 	$(BUILD)/bin/input-shortcuts-test-xylem
+
+.PHONY: app-settings-test pakrat-catalog-xylem-test
+app-settings-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/app-settings-test \
+		internal/core/app_settings_test.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/app-settings-test $(BUILD)/bin
+
+pakrat-catalog-xylem-test: | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/pakrat-catalog-test-xylem \
 		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
 		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
@@ -1778,7 +1790,7 @@ check-sdl:
 	@pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null || \
 		( echo "SDL2 libraries not found. Install with: brew install sdl2 sdl2_ttf sdl2_image" && exit 1 )
 
-$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
+$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) internal/core/app_settings.h $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
 	@echo "  CC      $@"
 	@$(CC) $(CFLAGS_DAEMON) -o $@ $(sort $(DAEMON_SRCS)) $(LDLIBS_DAEMON)
 
@@ -1788,7 +1800,7 @@ $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HE
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test
 
-$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 
 $(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
