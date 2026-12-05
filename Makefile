@@ -809,6 +809,13 @@ card-identity-test: | $(BUILD)/bin
 		$(LDLIBS_COMMON)
 	$(BUILD)/bin/card-identity-test
 
+.PHONY: ports-scan-test
+ports-scan-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/ports-scan-test \
+		internal/discovery/ports_scan_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
+		$(LDLIBS_COMMON)
+	$(BUILD)/bin/ports-scan-test
+
 # Linux only, with git history and the sqlite3 tool, so not in CI.
 .PHONY: card-identity-older-release-check
 card-identity-older-release-check:
