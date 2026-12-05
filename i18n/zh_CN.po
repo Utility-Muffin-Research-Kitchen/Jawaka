@@ -27,6 +27,10 @@ msgid "%d Pak Rat apps"
 msgstr "%d 个 Pak Rat 应用"
 
 #: cmd/jawaka-launcher/main.c
+msgid "%d app"
+msgstr "%d 个应用"
+
+#: cmd/jawaka-launcher/main.c
 msgid "%d apps"
 msgstr "%d 个应用"
 
@@ -37,6 +41,10 @@ msgstr "完成 %d 个"
 #: internal/settings/settings.c
 msgid "%d done, %d failed"
 msgstr "已完成 %d 个，失败 %d 个"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d favorite"
+msgstr "%d 个收藏"
 
 #: cmd/jawaka-launcher/main.c
 msgid "%d favorites"
@@ -50,13 +58,21 @@ msgstr "%d 个游戏"
 msgid "%d games"
 msgstr "%d 个游戏"
 
-#: cmd/jawaka-launcher/main.c
-msgid "%d games, %d systems, %d apps"
-msgstr "%d 个游戏，%d 个平台，%d 个应用"
-
 #: cmd/jawaka-menu/main.c
 msgid "%d of %d"
 msgstr "%d / %d"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d result"
+msgstr "%d 个结果"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d system"
+msgstr "%d 个平台"
+
+#: cmd/jawaka-launcher/main.c
+msgid "%d systems"
+msgstr "%d 个平台"
 
 # Pak Rat themes: the Themes section, theme details, Apply, and the notices
 # for refusals, updates and uninstalling the current theme. Theme follows the
@@ -3502,6 +3518,10 @@ msgstr "刚刚"
 #: internal/settings/storage_ui.c
 msgid "launcher SD card"
 msgstr "主 SD 卡"
+
+#: cmd/jawaka-launcher/main.c
+msgid "list|%s, %s, %s"
+msgstr "%s，%s，%s"
 
 #: cmd/jawaka-menu/main.c
 msgid "newest"
