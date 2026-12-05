@@ -5437,6 +5437,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
     jw__render_list_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_SHOT_BIND,
                         "Screenshot Hotkey", value, true);
 
+#ifndef JW_OS_XYLEM
     jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_RECORDING,
                           "Recording", ui->recording_enabled ? "On" : "Off");
 
@@ -5453,6 +5454,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
     jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_REC_KEEP,
                           "Keep Original",
                           ui->recording_enabled ? (ui->recording_keep_src ? "On" : "Off") : "-");
+#endif
 }
 #else
     jw__render_toggle_row(&ui->controls_list, x, ly, w, JW_CONTROLS_SCREENSHOTS,
