@@ -10327,6 +10327,30 @@ static void jw__heal_stdio_before_game(void) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+/* Whether an app asks for the board's own input devices ("raw_input": true
+   in its pak.json), as a stick calibration tool must. Read before fork; a
+   missing or unreadable manifest is an ordinary app. */
+static bool jw__pak_wants_raw_input(const char *pak_abs) {
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/pak.json", pak_abs) >= (int)sizeof(path)) {
+        return false;
+    }
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        return false;
+    }
+    static char text[64u * 1024u];
+    size_t n = fread(text, 1, sizeof(text) - 1, fp);
+    fclose(fp);
+    text[n] = '\0';
+    cJSON *root = cJSON_Parse(text);
+    bool raw = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "raw_input"));
+    cJSON_Delete(root);
+    return raw;
+}
+#endif
+
 static int jw__spawn_app(jw_daemon_state *state) {
     if (!state || !state->pending_app) {
         return -1;
@@ -10358,11 +10382,37 @@ static int jw__spawn_app(jw_daemon_state *state) {
     bool pico8_paths_ready = app_is_pico8 && jw_storage_source_paths_v2_valid() &&
                             jw_pico8_resolve_paths(&sources, NULL, &pico8_paths);
 
+    /* xylem: a plain app gets the Leaf Gamepad in a private /dev/input, as
+       RetroArch.pak does, never the board's own devices. Those differ from
+       board to board (the MLP1's mainline pad has its d-pad as buttons, the
+       RG DS Plus splits its pad over several devices), and SDL maps them by
+       position, so a Nintendo layout's A and B come out swapped. An app that
+       must read the board's pad itself ("raw_input": true) gets stock's
+       direct input instead. Stock keeps direct input for every plain app. */
+#ifdef JW_OS_XYLEM
+    bool app_gets_leaf_pad = false;
+    if (!app_is_retroarch && !app_is_pico8) {
+        app_gets_leaf_pad = !jw__pak_wants_raw_input(pak_abs);
+        jw_log_info("app input: %s", app_gets_leaf_pad
+                    ? "Leaf Gamepad in a private /dev/input"
+                    : "the board's own devices (raw_input)");
+    }
+#define JW__APP_ROSTER (app_is_retroarch || app_is_pico8 || app_gets_leaf_pad)
+#define JW__APP_ROSTER_TAG \
+    (app_is_pico8 ? JW_PICO8_CORE : app_is_retroarch ? "retroarch-menu" : "app")
+#define JW__APP_ROSTER_WHO \
+    (app_is_pico8 ? "PICO-8" : app_is_retroarch ? "RetroArch" : "Plain")
+#else
+#define JW__APP_ROSTER (app_is_retroarch || app_is_pico8)
+#define JW__APP_ROSTER_TAG (app_is_pico8 ? JW_PICO8_CORE : "retroarch-menu")
+#define JW__APP_ROSTER_WHO (app_is_pico8 ? "PICO-8" : "RetroArch")
+#endif
+
     jw_input_roster roster;
     char sdl_devices[JW_INPUT_ISOLATION_SDL_MAX];
     sdl_devices[0] = '\0';
     bool use_roster = false;
-    if ((app_is_retroarch || app_is_pico8) && jw_input_roster_supported()) {
+    if (JW__APP_ROSTER && jw_input_roster_supported()) {
         /* RetroArch.pak menu launches consume the same protected roster as
            core launches (plans/paired-wireless-controllers-mlp1): the proxy
            stays in full grab-and-forward mode so calibrated built-in input and
@@ -10375,9 +10425,8 @@ static int jw__spawn_app(jw_daemon_state *state) {
         char roster_error[256];
         if (jw__launch_prepare_input_roster(
                 state, &roster, sdl_devices, sizeof(sdl_devices), dummy_indices,
-                app_is_pico8 ? JW_PICO8_CORE : "retroarch-menu",
-                roster_error, sizeof(roster_error)) < 0) {
-            jw_log_error("%s app launch blocked: %s", app_is_pico8 ? "PICO-8" : "RetroArch", roster_error);
+                JW__APP_ROSTER_TAG, roster_error, sizeof(roster_error)) < 0) {
+            jw_log_error("%s app launch blocked: %s", JW__APP_ROSTER_WHO, roster_error);
             state->pending_app = false;
             return -1;
         }
@@ -10492,11 +10541,14 @@ static int jw__spawn_app(jw_daemon_state *state) {
         close(sync_pipe[1]);
         close(err_pipe[0]);
         if (isolation_rc != 0) {
-            jw_log_error("%s app launch blocked: %s", app_is_pico8 ? "PICO-8" : "RetroArch", isolation_error);
+            jw_log_error("%s app launch blocked: %s", JW__APP_ROSTER_WHO, isolation_error);
             state->pending_app = false;
             return -1;
         }
     }
+#undef JW__APP_ROSTER
+#undef JW__APP_ROSTER_TAG
+#undef JW__APP_ROSTER_WHO
 
     state->child_pid = pid;
     state->child_pgid = -1;
