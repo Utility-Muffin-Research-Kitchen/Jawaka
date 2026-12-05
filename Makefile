@@ -565,7 +565,7 @@ else
 ALL_OUTPUTS := $(ALL_BINS)
 endif
 
-.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test FORCE
+.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test FORCE
 
 all: $(ALL_OUTPUTS)
 
@@ -687,6 +687,10 @@ pakrat-catalog-test: | $(BUILD)/bin
 		internal/store/pakrat_catalog_test.c $(PAKRAT_CATALOG_SRC) \
 		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
 	$(BUILD)/bin/pakrat-catalog-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-catalog-os-test-stock \
+		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
+		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
+	$(BUILD)/bin/pakrat-catalog-os-test-stock
 
 pakrat-state-logic-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-state-logic-test \
@@ -868,6 +872,19 @@ card-identity-test: | $(BUILD)/bin
 		internal/discovery/card_identity_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
 		$(LDLIBS_COMMON)
 	$(BUILD)/bin/card-identity-test
+
+# Which paks a scan lists, as stock and as xylem build discovery: a
+# <board>-xylem pak is xylem's only, and xylem hides the stock PortMaster.
+.PHONY: app-targets-test
+app-targets-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/app-targets-test-stock \
+		internal/discovery/app_targets_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
+		$(LDLIBS_COMMON)
+	$(BUILD)/bin/app-targets-test-stock
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/app-targets-test-xylem \
+		internal/discovery/app_targets_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
+		$(LDLIBS_COMMON)
+	$(BUILD)/bin/app-targets-test-xylem
 
 # Linux only, with git history and the sqlite3 tool, so not in CI.
 .PHONY: card-identity-older-release-check
@@ -1394,7 +1411,7 @@ jawaka-input-proxy-chord-test: | $(BUILD)/bin
 # (<linux/input.h>); -DJW_OS_XYLEM is set here rather than through OS=xylem,
 # which is only for the device build.
 XYLEM_TEST_CFLAGS := $(CFLAGS_COMMON) -DJW_OS_XYLEM
-xylem-input-tests: | $(BUILD)/bin
+xylem-input-tests: app-settings-test pakrat-catalog-xylem-test | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/leaf-gamepad-test \
 		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
 		internal/platform/xylem_board.c \
@@ -1418,6 +1435,14 @@ xylem-input-tests: | $(BUILD)/bin
 		internal/platform/input_shortcuts_xylem_test.c \
 		internal/platform/input_shortcuts.c
 	$(BUILD)/bin/input-shortcuts-test-xylem
+
+.PHONY: app-settings-test pakrat-catalog-xylem-test
+app-settings-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/app-settings-test \
+		internal/core/app_settings_test.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/app-settings-test $(BUILD)/bin
+
+pakrat-catalog-xylem-test: | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/pakrat-catalog-test-xylem \
 		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
 		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
@@ -1778,7 +1803,7 @@ check-sdl:
 	@pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null || \
 		( echo "SDL2 libraries not found. Install with: brew install sdl2 sdl2_ttf sdl2_image" && exit 1 )
 
-$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
+$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) internal/core/app_settings.h $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
 	@echo "  CC      $@"
 	@$(CC) $(CFLAGS_DAEMON) -o $@ $(sort $(DAEMON_SRCS)) $(LDLIBS_DAEMON)
 
@@ -1788,7 +1813,7 @@ $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HE
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test
 
-$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 
 $(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
@@ -1911,6 +1936,11 @@ pakrat-state-smoke:
 
 pakrat-history-smoke:
 	scripts/pakrat-history-smoke.sh
+
+# The same, built as xylem builds Pak Rat, with an mlp1-xylem package.
+pakrat-history-xylem-smoke:
+	CFLAGS_PLATFORM=-DJW_OS_XYLEM PAKRAT_SMOKE_TARGET=mlp1-xylem \
+		BUILD=build/pakrat-history-xylem-smoke scripts/pakrat-history-smoke.sh
 
 pakrat-rescan-busy-smoke:
 	scripts/pakrat-rescan-busy-smoke.sh

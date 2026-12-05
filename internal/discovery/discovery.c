@@ -7,6 +7,7 @@
 #include "internal/db/db.h"
 #include "internal/discovery/art_path.h"
 #include "internal/platform/platform_id.h"
+#include "internal/platform/platform_target.h"
 #include "internal/retroarch/catalog.h"
 #include "internal/storage/sources.h"
 
@@ -1763,6 +1764,87 @@ static bool jw__load_pak_manifest(const char *pak_abs,
     return ok;
 }
 
+#ifdef JW_OS_XYLEM
+static cJSON *jw__xylem_read_json(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        return NULL;
+    }
+    cJSON *root = NULL;
+    long size = fseek(fp, 0, SEEK_END) == 0 ? ftell(fp) : -1;
+    char *json = size > 0 && fseek(fp, 0, SEEK_SET) == 0
+                     ? (char *)malloc((size_t)size + 1u)
+                     : NULL;
+    if (json) {
+        json[fread(json, 1, (size_t)size, fp)] = '\0';
+        root = cJSON_Parse(json);
+        free(json);
+    }
+    fclose(fp);
+    return root;
+}
+
+static bool jw__xylem_json_names_left_out(const char *path, const char *key) {
+    cJSON *root = jw__xylem_read_json(path);
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+    bool left_out = cJSON_IsString(item) && item->valuestring &&
+                    jw_xylem_leaves_out(item->valuestring);
+    cJSON_Delete(root);
+    return left_out;
+}
+
+/* A pak the store leaves out on xylem (pakrat_catalog.c) may already be on
+   the card from stock: the library does not show it, since it cannot run
+   here. It is known by its own id, by the store id Pak Rat installed it under
+   (its commit marker, or the install record), and the stock PortMaster
+   manager, whose older releases carry no id, by its name. A pak made for
+   xylem (<board>-xylem) is never one of them. */
+static bool jw__xylem_pak_left_out(jw_scan_tx *tx,
+                                   const jw_storage_source *source,
+                                   const char *platform_dir,
+                                   const char *entry_name,
+                                   const char *pak_abs,
+                                   const char *name,
+                                   const char *manifest_platform,
+                                   const char *expected_platform) {
+    if (jw_platform_xylem_target(manifest_platform)) {
+        return false;
+    }
+    if (strcmp(name, "PortMaster") == 0 &&
+        strcmp(manifest_platform, expected_platform) == 0 &&
+        strcmp(expected_platform, "shared") != 0) {
+        return true;
+    }
+    char path[PATH_MAX];
+    if ((jw__format_string(path, sizeof(path), "%s/pak.json", pak_abs) == 0 &&
+         jw__xylem_json_names_left_out(path, "id")) ||
+        (jw__format_string(path, sizeof(path), "%s/.pakrat-commit", pak_abs) == 0 &&
+         jw__xylem_json_names_left_out(path, "store_id"))) {
+        return true;
+    }
+    char install_path[PATH_MAX];
+    sqlite3_stmt *stmt = NULL;
+    if (jw__format_string(install_path, sizeof(install_path), "%s/%s",
+                          platform_dir, entry_name) != 0 ||
+        sqlite3_prepare_v2(tx->db,
+                           "SELECT store_id FROM pakrat_installs "
+                           "WHERE source_id = ? AND install_path = ?;",
+                           -1, &stmt, NULL) != SQLITE_OK) {
+        sqlite3_finalize(stmt);
+        return false;
+    }
+    sqlite3_bind_text(stmt, 1, source->id, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, install_path, -1, SQLITE_TRANSIENT);
+    bool left_out = false;
+    while (!left_out && sqlite3_step(stmt) == SQLITE_ROW) {
+        const unsigned char *store_id = sqlite3_column_text(stmt, 0);
+        left_out = store_id && jw_xylem_leaves_out((const char *)store_id);
+    }
+    sqlite3_finalize(stmt);
+    return left_out;
+}
+#endif
+
 static int jw__scan_apps_dir(jw_scan_tx *tx, const jw_storage_source *source,
                              const char *platform_dir,
                              const char *expected_platform,
@@ -1833,12 +1915,24 @@ static int jw__scan_apps_dir(jw_scan_tx *tx, const jw_storage_source *source,
             continue;
         }
 
-        if (strcmp(platform_buf, expected_platform) != 0) {
+        if (!jw_platform_target_matches(platform_buf, expected_platform)) {
             fprintf(stderr,
                     "App discovery: skipping %s (manifest platform=%s, expected=%s)\n",
                     pak_abs, platform_buf, expected_platform);
             continue;
         }
+#ifdef JW_OS_XYLEM
+        if (jw__xylem_pak_left_out(tx, source, platform_dir, entry->d_name,
+                                   pak_abs, name_buf, platform_buf,
+                                   expected_platform)) {
+            fprintf(stderr,
+                    "App discovery: skipping %s (made for stock LoongOS)\n",
+                    pak_abs);
+            continue;
+        }
+        /* The row records the board the pak runs on, as stock's do. */
+        snprintf(platform_buf, sizeof(platform_buf), "%s", expected_platform);
+#endif
 
         /* CONTENT-1 classification is independent of whether validation or
            contribution succeeded. A pure content pak has no app to launch;

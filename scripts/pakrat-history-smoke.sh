@@ -36,6 +36,10 @@ SD_ROOT="$TMP_ROOT/sd"
 STATE_DIR="$SD_ROOT/.umrk/mlp1"
 PLATFORM_ROOT="$SD_ROOT/.system/leaf/platforms/mlp1"
 STORE_ID="org.umrk.history-smoke"
+# The platform the package and its pak.json name. pakrat-history-xylem-smoke
+# runs this as xylem builds it, with a package for xylem only (mlp1-xylem);
+# it still installs to Apps/mlp1.
+TARGET_PLATFORM="${PAKRAT_SMOKE_TARGET:-mlp1}"
 INSTALL_PATH="$SD_ROOT/Apps/mlp1/History.pak"
 ARTIFACT_NAME="History.mlp1.pak.zip"
 
@@ -52,11 +56,11 @@ make_artifact() {
     mkdir -p "$pak"
     if [ -n "$min_leaf" ]; then
         cat >"$pak/pak.json" <<JSON
-{ "name": "History Smoke", "platform": "mlp1", "pak_version": "$version", "min_leaf_version": "$min_leaf" }
+{ "name": "History Smoke", "platform": "$TARGET_PLATFORM", "pak_version": "$version", "min_leaf_version": "$min_leaf" }
 JSON
     else
         cat >"$pak/pak.json" <<JSON
-{ "name": "History Smoke", "platform": "mlp1", "pak_version": "$version" }
+{ "name": "History Smoke", "platform": "$TARGET_PLATFORM", "pak_version": "$version" }
 JSON
     fi
     printf '#!/bin/sh\nexit 0\n' >"$pak/launch.sh"
@@ -109,7 +113,7 @@ JSON
     "summary": "Exact historical repair fixture",
     "version": "0.1.0",
     "packages": [{
-      "platform": "mlp1",
+      "platform": "$TARGET_PLATFORM",
       "runtime": "leaf",
       "version": "0.1.0",
       "install_name": "History.pak",

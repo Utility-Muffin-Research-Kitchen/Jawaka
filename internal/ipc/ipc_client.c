@@ -1129,8 +1129,13 @@ int jw_ipc_switch_game(const char *socket_path, const char *system,
     return 0;
 }
 
+#ifdef JW_OS_XYLEM
+int jw_ipc_launch_app_entry(const char *socket_path, const char *pak_dir,
+                             const char *entry, char *status, size_t status_len) {
+#else
 int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
                       char *status, int status_len) {
+#endif
     if (!pak_dir || !pak_dir[0]) {
         if (status) snprintf(status, (size_t)status_len, "%s", JW_UI("launch failed: missing app"));
         return -1;
@@ -1139,6 +1144,13 @@ int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "launch-app");
     cJSON_AddStringToObject(req, "pak_dir", pak_dir);
+#ifdef JW_OS_XYLEM
+    if (entry && !cJSON_AddStringToObject(req, "entry", entry)) {
+        if (status) snprintf(status, status_len, "%s", JW_UI("launch failed"));
+        cJSON_Delete(req);
+        return -1;
+    }
+#endif
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
@@ -1163,6 +1175,13 @@ int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
     cJSON_Delete(resp);
     return 0;
 }
+#ifdef JW_OS_XYLEM
+int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
+                      char *status, int status_len) {
+    return jw_ipc_launch_app_entry(socket_path, pak_dir, NULL, status,
+                                   status_len > 0 ? (size_t)status_len : 0);
+}
+#endif
 
 int jw_ipc_get_retroarch_session(const char *socket_path,
                                  jw_ipc_retroarch_session_info *out,

@@ -106,6 +106,17 @@ Apps/
 `pak.json.platform` must match the containing platform directory, or be
 `shared` for apps under `Apps/shared/`.
 
+On Xylem, you can add `"settings": "settings.sh"` to `pak.json` to offer
+an app-specific Settings action on X in the Apps views. A still opens
+`launch.sh`; X opens Search if the Settings entrypoint is absent or invalid.
+Use a non-empty relative path without `..` segments, backslashes, or control
+characters. The path must resolve to an executable regular file inside the
+pak. Both entrypoints use the same input handling, including `raw_input`.
+
+In a Pak Rat catalog, use `<board>-xylem` as the package platform to target
+only Xylem on that board. The pak still installs to `Apps/<board>/`, and
+its own `pak.json` uses the usual unsuffixed platform.
+
 ## 10. Mock SD-card root
 
 Use:
