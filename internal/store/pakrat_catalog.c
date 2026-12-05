@@ -2,6 +2,7 @@
 
 #include "cJSON.h"
 #include "internal/platform/leaf_version.h"
+#include "internal/platform/platform_target.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -9,17 +10,6 @@
 #include <string.h>
 
 #define JW_PAKRAT_MAX_VERSIONS_PER_PACKAGE 16
-
-#ifdef JW_OS_XYLEM
-static const char kXylemPlatformSuffix[] = "-xylem";
-
-static int jw__platform_matches(const char *pkg_platform, const char *platform) {
-    size_t len = strlen(platform);
-    return strncmp(pkg_platform, platform, len) == 0 &&
-           (pkg_platform[len] == '\0' ||
-            strcmp(pkg_platform + len, kXylemPlatformSuffix) == 0);
-}
-#endif
 
 typedef struct {
     jw_pakrat_catalog_package versions[JW_PAKRAT_MAX_VERSIONS_PER_PACKAGE];
@@ -179,11 +169,9 @@ static int jw__fill_package(const cJSON *app, const cJSON *package,
     }
 #ifdef JW_OS_XYLEM
     /* Catalog targeting is OS-specific; the filesystem namespace is not. */
-    size_t platform_len = strlen(out->platform);
-    size_t suffix_len = sizeof(kXylemPlatformSuffix) - 1;
-    if (!theme && platform_len > suffix_len &&
-        strcmp(out->platform + platform_len - suffix_len, kXylemPlatformSuffix) == 0) {
-        out->platform[platform_len - suffix_len] = '\0';
+    if (!theme && jw_platform_xylem_target(out->platform)) {
+        out->platform[strlen(out->platform) -
+                      (sizeof(JW_XYLEM_PLATFORM_SUFFIX) - 1)] = '\0';
     }
 #endif
     if (snprintf(out->install_path, sizeof(out->install_path), "%s/%s",
@@ -480,17 +468,18 @@ static int jw__catalog_root_valid(const cJSON *root) {
 }
 
 #ifdef JW_OS_XYLEM
-/* LoongOS-only apps: Video From Hell needs the vendor MPP stack, and the
-   stock PortMaster manager needs a different runtime. An installed copy is
-   not touched. */
-static const char *const kXylemLeftOut[] = {
-    "org.umrk.videofromhell",
-    "org.umrk.portmaster",
-};
-
-static int jw__xylem_leaves_out(const char *id) {
-    for (size_t i = 0; i < sizeof(kXylemLeftOut) / sizeof(kXylemLeftOut[0]); i++) {
-        if (strcmp(id, kXylemLeftOut[i]) == 0) {
+/* An app may carry a package for the board and one for <board>-xylem; xylem
+   takes the -xylem one and passes over the other. */
+static int jw__xylem_twin_hides(const cJSON *packages, const char *pkg_platform,
+                                const char *platform) {
+    if (jw_platform_xylem_target(pkg_platform)) {
+        return 0;
+    }
+    const cJSON *package = NULL;
+    cJSON_ArrayForEach(package, packages) {
+        const char *other = jw__json_string(package, "platform");
+        if (cJSON_IsObject(package) && jw_platform_xylem_target(other) &&
+            jw_platform_target_matches(other, platform)) {
             return 1;
         }
     }
@@ -559,7 +548,7 @@ int jw_pakrat_catalog_parse_and_select(
                 return -1;
             }
 #ifdef JW_OS_XYLEM
-            if (jw__xylem_leaves_out(app_id)) {
+            if (jw_xylem_leaves_out(app_id)) {
                 continue;
             }
 #endif
@@ -604,13 +593,14 @@ int jw_pakrat_catalog_parse_and_select(
                     cJSON_Delete(root);
                     return -1;
                 }
-#ifdef JW_OS_XYLEM
-                if (!jw__platform_matches(pkg_platform, platform)) {
-#else
-                if (strcmp(pkg_platform, platform) != 0) {
-#endif
+                if (!jw_platform_target_matches(pkg_platform, platform)) {
                     continue;
                 }
+#ifdef JW_OS_XYLEM
+                if (jw__xylem_twin_hides(packages, pkg_platform, platform)) {
+                    continue;
+                }
+#endif
                 if (*out_count >= max_count) {
                     cJSON_Delete(root);
                     return -1;
@@ -681,7 +671,7 @@ int jw_pakrat_catalog_find_exact(
             continue;
         }
 #ifdef JW_OS_XYLEM
-        if (jw__xylem_leaves_out(store_id)) {
+        if (jw_xylem_leaves_out(store_id)) {
             continue;
         }
 #endif
@@ -703,13 +693,17 @@ int jw_pakrat_catalog_find_exact(
         const cJSON *package = NULL;
         cJSON_ArrayForEach(package, packages) {
             if (!cJSON_IsObject(package) ||
-#ifdef JW_OS_XYLEM
-                !jw__platform_matches(jw__json_string(package, "platform"), platform)) {
-#else
-                strcmp(jw__json_string(package, "platform"), platform) != 0) {
-#endif
+                !jw_platform_target_matches(jw__json_string(package, "platform"),
+                                            platform)) {
                 continue;
             }
+#ifdef JW_OS_XYLEM
+            if (jw__xylem_twin_hides(packages,
+                                     jw__json_string(package, "platform"),
+                                     platform)) {
+                continue;
+            }
+#endif
             int found = jw__find_in_history(
                 app, package,
                 lane_list[l] == apps ? JW_PAKRAT_LANE_APPS

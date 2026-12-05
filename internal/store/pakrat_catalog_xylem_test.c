@@ -6,13 +6,14 @@
 #include <string.h>
 
 #define SHA "1111111111111111111111111111111111111111111111111111111111111111"
-#define PACKAGE(board, pak) \
+#define PACKAGE_WITH_GATE(board, pak, gate) \
     "{" \
         "\"platform\":\"" board "\"," \
         "\"runtime\":\"leaf\"," \
         "\"version\":\"0.3.3\"," \
         "\"install_name\":\"" pak "\"," \
         "\"runtime_manifest_path\":\"pak.json\"," \
+        gate \
         "\"artifact\":{" \
           "\"url\":\"https://example.invalid/" pak ".zip\"," \
           "\"name\":\"" pak ".zip\"," \
@@ -22,6 +23,9 @@
           "\"sha256\":\"" SHA "\"" \
         "}" \
     "}"
+#define PACKAGE(board, pak) PACKAGE_WITH_GATE(board, pak, "")
+#define GATED_PACKAGE(board, pak) \
+    PACKAGE_WITH_GATE(board, pak, "\"min_leaf_version\":\"0.14.0\",")
 
 #define APP(id, name, packages) \
     "{" \
@@ -44,6 +48,25 @@ static const char *catalog =
           PACKAGE("rgdsplus-xylem", "PortMaster.pak") "," PACKAGE("mlp1-xylem", "PortMaster.pak"))
     "]"
     "}";
+
+static const char *catalog_gated =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.umrk.portmaster", "PortMaster", PACKAGE("mlp1", "PortMaster.pak")) ","
+      APP("org.umrk.portmaster-xylem", "PortMaster", GATED_PACKAGE("mlp1-xylem", "PortMaster.pak"))
+    "]}";
+
+/* Both targets for one app: xylem takes the -xylem package, stock the other. */
+static const char *catalog_twin =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.example.twin", "Twin",
+          PACKAGE("mlp1", "Twin.pak") "," PACKAGE("mlp1-xylem", "TwinXylem.pak") ","
+          PACKAGE("rgdsplus-xylem", "TwinXylem.pak"))
+    "]}";
+
+static const char *catalog_gated_stock =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.example.stock", "Stock", GATED_PACKAGE("mlp1", "Stock.pak"))
+    "]}";
 
 /* The same id twice is still a malformed catalog, left-out app or not. */
 static const char *catalog_dup =
@@ -118,6 +141,44 @@ int main(void) {
 
     assert(jw_pakrat_catalog_parse_and_select(catalog_dup, "mlp1", "v0.14.0", 0,
                                               out, 8, &count) == -1);
+
+    /* A -xylem app package needs an ungated floor like any other: a gated-only
+       one makes the catalog malformed where it is read, which is xylem only. */
+    int gated_rc = jw_pakrat_catalog_parse_and_select(
+        catalog_gated, "mlp1", "v0.14.0-xylem", 0, out, 8, &count);
+#ifdef JW_OS_XYLEM
+    assert(gated_rc == -1);
+    assert(jw_pakrat_catalog_find_exact(catalog_gated, "mlp1", xylem, "0.3.3", &exact) == -1);
+#else
+    assert(gated_rc == 0);
+    assert(count == 1);
+    assert(find_selected(out, count, portmaster));
+    assert(!find_selected(out, count, xylem));
+    assert(jw_pakrat_catalog_find_exact(catalog_gated, "mlp1", xylem, "0.3.3", &exact) == 1);
+#endif
+    assert(jw_pakrat_catalog_parse_and_select(catalog_gated_stock, "mlp1", "v0.14.0", 0,
+                                              out, 8, &count) == -1);
+
+    assert(jw_pakrat_catalog_parse_and_select(catalog_twin, "mlp1", "v0.14.0", 0,
+                                              out, 8, &count) == 0);
+    assert(count == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog_twin, "mlp1", "org.example.twin",
+                                        "0.3.3", &exact) == 0);
+#ifdef JW_OS_XYLEM
+    check_xylem_package(&out[0].package, "mlp1", "mlp1/TwinXylem.pak");
+    check_xylem_package(&exact, "mlp1", "mlp1/TwinXylem.pak");
+#else
+    assert(strcmp(out[0].package.install_path, "mlp1/Twin.pak") == 0);
+    assert(strcmp(exact.install_path, "mlp1/Twin.pak") == 0);
+#endif
+    assert(jw_pakrat_catalog_parse_and_select(catalog_twin, "rgdsplus", "v0.14.0", 0,
+                                              out, 8, &count) == 0);
+#ifdef JW_OS_XYLEM
+    assert(count == 1);
+    check_xylem_package(&out[0].package, "rgdsplus", "rgdsplus/TwinXylem.pak");
+#else
+    assert(count == 0);
+#endif
 
     printf("pakrat_catalog_xylem_test: ok\n");
     return 0;
