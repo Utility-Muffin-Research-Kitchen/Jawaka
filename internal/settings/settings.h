@@ -141,6 +141,17 @@ typedef enum {
 #define JW_STATUSBAR_ROW_COUNT 6
 
 /* Display & Sound page */
+#ifdef JW_OS_XYLEM
+/* xylem has none of the panel's gamma, refresh-rate switching or HDMI yet, so
+   their rows, and Black Frame Insertion with the refresh rate it needs, are
+   left off rather than shown "Unavailable". Guarded rather than given unused
+   indices, so code that still reaches for one stops compiling. */
+#define JW_DISPLAY_BRIGHTNESS   0
+#define JW_DISPLAY_VOLUME       1
+#define JW_DISPLAY_OUTPUT       2
+#define JW_DISPLAY_TEST_SOUND   3
+#define JW_DISPLAY_ROW_COUNT    4
+#else
 #define JW_DISPLAY_BRIGHTNESS   0
 #define JW_DISPLAY_COLOR_TEMP   1   /* grouped with Brightness: both retune the panel image */
 #define JW_DISPLAY_REFRESH_RATE 2
@@ -150,14 +161,20 @@ typedef enum {
 #define JW_DISPLAY_OUTPUT       6
 #define JW_DISPLAY_TEST_SOUND   7
 #define JW_DISPLAY_ROW_COUNT    8
+#endif
 
 /* Wi-Fi page. Bluetooth is its own top-level category rather than a row here:
    the two radios are what people look for by name, and a Bluetooth row sitting
    between the Wi-Fi toggle and the list of scanned Wi-Fi networks read as part
    of the Wi-Fi page rather than a way out of it. */
 #define JW_WIFI_ROW_RADIO  0
+#ifdef JW_OS_XYLEM
+/* No ADB on xylem: SSH over the cable is its way in. */
+#define JW_WIFI_FIXED_ROWS 1
+#else
 #define JW_WIFI_ROW_ADB    1   /* ADB over this connection */
 #define JW_WIFI_FIXED_ROWS 2
+#endif
 
 /* Bluetooth page */
 #define JW_BLUETOOTH_ROW_POWER 0
@@ -566,6 +583,13 @@ void jw_settings_ui_apply_av(jw_settings_ui *ui, int brightness_percent,
  * platform Wi-Fi every frame. */
 bool jw_settings_ui_wants_wifi_poll(const jw_settings_ui *ui);
 void jw_settings_ui_refresh_wifi(jw_settings_ui *ui);
+#ifdef JW_OS_XYLEM
+/* xylem: how a Wi-Fi switch started from Settings ended, wherever the user is
+   by then (on can take 10 s). A failure goes to the Wi-Fi page's message and,
+   through jawakad, to the OSD. Call it every frame; true while a switch is
+   under way, so the caller keeps frames coming to see its end. */
+bool jw_settings_ui_poll_wifi_switch(jw_settings_ui *ui);
+#endif
 
 /* True while the Bluetooth page is open. The launcher calls the refresh every
  * frame; it self-throttles ordinary status/list polling and only polls async

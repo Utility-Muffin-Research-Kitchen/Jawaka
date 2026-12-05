@@ -681,6 +681,24 @@ static int jw__apply(jw_osd_view_effect effect) {
     return -1;
 }
 
+#ifdef JW_OS_XYLEM
+int jw_osd_backend_show_picture(const uint32_t *picture, int w, int h) {
+    if (!picture || w != s_osd.width || h != s_osd.height) return -1;
+    if (jw__ensure_surface() != 0) return -1;
+    uint32_t *pixels = (uint32_t *)s_osd.pixels;
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
+        pixels[i] = 0xFF000000u | (picture[i] & 0xFFFFFFu);
+    }
+    wl_surface_attach(s_osd.surface, s_osd.buffer, 0, 0);
+    wl_surface_damage_buffer(s_osd.surface, 0, 0, w, h);
+    s_damaged_mode = -1;
+    wl_surface_commit(s_osd.surface);
+    wl_display_flush(s_osd.display);
+    s_osd.visible = true;
+    return 0;
+}
+#endif
+
 int jw_osd_backend_show_brightness(int percent, uint64_t now_ms) {
     return jw__apply(jw_osd_view_level(&s_osd.view, JW_OSD_VIEW_BRIGHTNESS,
                                        percent, now_ms));

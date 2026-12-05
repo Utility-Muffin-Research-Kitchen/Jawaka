@@ -727,6 +727,16 @@ int jw_ipc_refresh_osd_appearance(const char *socket_path) {
     return ipc__notify(socket_path, req);
 }
 
+#ifdef JW_OS_XYLEM
+int jw_ipc_show_notice(const char *socket_path, const char *stage) {
+    if (!socket_path || !socket_path[0] || !stage || !stage[0]) return -1;
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "show-notice");
+    cJSON_AddStringToObject(req, "stage", stage);
+    return ipc__notify(socket_path, req);
+}
+#endif
+
 int jw_ipc_rumble_preview(const char *socket_path, int strength) {
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "rumble");

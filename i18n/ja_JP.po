@@ -814,6 +814,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr ""
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr ""
@@ -989,6 +993,10 @@ msgstr ""
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "バッテリー節約"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1502,6 +1510,10 @@ msgstr ""
 
 #: internal/platform/bluetooth_mlp1.c
 msgid "Connect failed\n"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
 msgstr ""
 
 #: internal/settings/storage_ui.c
@@ -2519,6 +2531,10 @@ msgstr ""
 
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
 msgstr ""
 
 #: internal/scrape/scrape_catalog.c
@@ -4659,6 +4675,10 @@ msgstr "シャットダウン"
 msgid "Shut Down?"
 msgstr "シャットダウンしますか？"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr ""
@@ -4753,6 +4773,10 @@ msgstr ""
 
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
 #: internal/scrape/scrape_catalog.c
@@ -5284,6 +5308,10 @@ msgstr ""
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr ""
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr ""
@@ -5310,6 +5338,10 @@ msgstr "合計"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try Splore again"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
 msgstr ""
 
 #: internal/launcher/system_names.c
@@ -5342,6 +5374,10 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -5780,6 +5816,10 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
 msgstr ""
 
@@ -5835,8 +5875,24 @@ msgstr ""
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -6352,6 +6408,10 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
 msgstr ""
 
 #: internal/retroarch/catalog.c

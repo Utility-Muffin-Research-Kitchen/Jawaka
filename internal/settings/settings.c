@@ -500,6 +500,7 @@ static bool jw__is_panel_refresh_hz(int hz) {
     return false;
 }
 
+#ifndef JW_OS_XYLEM
 /* Index of the offered rate closest to hz, so a rate that is no longer offered
    (a device carried over from when 90 Hz was on the menu) still cycles somewhere
    sensible: from 90, one step down lands on 60 and one step up on 100. */
@@ -512,6 +513,7 @@ static int jw__nearest_refresh_index(const int *rates, int n, int hz) {
     }
     return best;
 }
+#endif
 
 static const jw_platform_perf_profile kGamePerfProfiles[] = {
     JW_PLATFORM_PERF_PROFILE_AUTO,
@@ -2942,16 +2944,25 @@ static int jw__widest_text(TTF_Font *body, const char *const *texts, size_t coun
    be used, so its long "Panel only" / "Unavailable" readings need no room here.
    Sizing it once keeps the tracks aligned as the value changes. */
 static int jw__display_value_col_w(TTF_Font *body) {
+#ifdef JW_OS_XYLEM
+    /* No Color Temperature row there. */
+    const char *const readings[] = { "100%" };
+#else
     char kelvin[24];
     snprintf(kelvin, sizeof(kelvin), T("%d K"), JW_PLATFORM_COLOR_TEMP_MAX_K);
     const char *const readings[] = { "100%", kelvin, T("Neutral") };
+#endif
     return jw__widest_text(body, readings, sizeof(readings) / sizeof(readings[0]));
 }
 
 /* Width of the widest slider label on the page, in the current language. A track
    is never drawn to the left of it. */
 static int jw__display_label_col_w(TTF_Font *body) {
+#ifdef JW_OS_XYLEM
+    const char *const labels[] = { T("Brightness"), T("Volume") };
+#else
     const char *const labels[] = { T("Brightness"), T("Color Temperature"), T("Volume") };
+#endif
     return jw__widest_text(body, labels, sizeof(labels) / sizeof(labels[0]));
 }
 
@@ -3052,10 +3063,12 @@ static void jw__draw_display_focus(int x, int y, int w, int h, void *user) {
                   h - cat_scale(6), theme->highlight);
 }
 
+#ifndef JW_OS_XYLEM
 /* An external display is the active output: cable plugged in and HDMI Output not off. */
 static bool jw__display_on_tv(const jw_settings_ui *ui) {
     return ui->hdmi_connected == 1 && ui->hdmi_output_mode != 0;
 }
+#endif
 
 static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, int h) {
     jw__draw_header("Display & Sound", x, y, w);
@@ -3071,6 +3084,7 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
                                        jw__draw_display_focus);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_BRIGHTNESS, "Brightness",
                         ui->brightness_percent, item_h);
+#ifndef JW_OS_XYLEM
     /* Color temperature. Slider from MIN_K..MAX_K; the value fed to the gamma
        curve, not a measured white point, so on this warm panel a target above
        NEUTRAL_K (6500) reads as "cooler". NEUTRAL_K shows as "Neutral" and
@@ -3153,6 +3167,7 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     }
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_HDMI,
                           "HDMI Output", hdmi_text, hdmi_avail, item_h);
+#endif
     jw__draw_audio_output_row(ui, x, y_base, w, item_h);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_VOLUME, "Volume",
                         ui->volume_percent, item_h);
@@ -3267,6 +3282,27 @@ static void jw__wifi_attempt_clear(jw_settings_ui *ui) {
         ui->wifi_monitor_fd = -1;
     }
 }
+
+#ifdef JW_OS_XYLEM
+bool jw_settings_ui_poll_wifi_switch(jw_settings_ui *ui) {
+    if (!ui) {
+        return false;
+    }
+    bool on = false;
+    int result = jw_wifi_radio_result(&on);
+    if (result < 0) {
+        jw__wifi_msg(ui, on ? "Wi-Fi on failed" : "Wi-Fi off failed");
+        (void)jw_ipc_show_notice(ui->socket_path,
+                                 on ? "wifi-on-failed" : "wifi-off-failed");
+    }
+    if (result != 0) {
+        /* Read the radio again now rather than at the next 2 s poll. */
+        ui->wifi_next_poll_ms = SDL_GetTicks();
+        cat_request_frame();
+    }
+    return jw_wifi_radio_switching();
+}
+#endif
 
 void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     if (!ui) {
@@ -3402,6 +3438,7 @@ static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
         return;
     }
 
+#ifndef JW_OS_XYLEM
     if (idx == JW_WIFI_ROW_ADB) {
         /* Plain on and off get the switch. "Repair" (the setting is on but ADB
            is not actually running) is the one state that asks for an action, so
@@ -3432,6 +3469,7 @@ static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
                                   usable ? value_c : theme->disabled, focus);
         return;
     }
+#endif
 
     const jw_wifi_network_t *net = &ctx->nets[idx - JW_WIFI_FIXED_ROWS];
 
@@ -5640,7 +5678,10 @@ static int jw__system_rows(const jw_settings_ui *ui, jw_system_row_kind *out) {
     out[n++] = JW_SYSTEM_ROW_TIMEZONE;
     out[n++] = JW_SYSTEM_ROW_AUTO_SLEEP;
     out[n++] = JW_SYSTEM_ROW_FORCE_OFF_HOLD;
+#ifndef JW_OS_XYLEM
+    /* xylem has no boot splash of Leaf's to turn off. */
     out[n++] = JW_SYSTEM_ROW_BOOT_SPLASH;
+#endif
     out[n++] = JW_SYSTEM_ROW_SD_CARDS;
     if (ui->services_count > 0) out[n++] = JW_SYSTEM_ROW_SERVICES;
     return n;
@@ -6637,6 +6678,7 @@ static bool jw__confirm_secondary_unmount(void) {
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
+#ifndef JW_OS_XYLEM   /* no ADB row there */
 static bool jw__confirm_adb_enable(void) {
     cat_footer_item footer[] = {
         { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
@@ -6664,6 +6706,7 @@ static bool jw__confirm_adb_disable(void) {
     cat_confirm_result result;
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
+#endif
 
 static bool jw__confirm_update_install(const char *release_id) {
     cat_footer_item footer[] = {
@@ -7115,6 +7158,7 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
     }
 }
 
+#ifndef JW_OS_XYLEM   /* no ADB row there */
 static void jw__set_adb(jw_settings_ui *ui, bool enabled,
                         char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7145,6 +7189,7 @@ static void jw__set_adb(jw_settings_ui *ui, bool enabled,
     }
     jw__refresh_adb(ui);
 }
+#endif
 
 static void jw__set_boot_splash(jw_settings_ui *ui, bool enabled,
                                 char *status_buf, size_t status_size) {
@@ -7168,6 +7213,7 @@ static void jw__set_boot_splash(jw_settings_ui *ui, bool enabled,
     jw__persist_bool(ui, "boot_splash_enabled", ui->boot_splash_enabled);
 }
 
+#ifndef JW_OS_XYLEM   /* no Refresh Rate, Color Temperature or HDMI Output rows there */
 static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
                                  char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7244,6 +7290,7 @@ static void jw__set_hdmi_output(jw_settings_ui *ui, int mode,
     ui->hdmi_output_mode = mode;
     jw__persist_int(ui, "hdmi_output_mode", mode);
 }
+#endif
 
 static void jw__safe_unmount_secondary_sd(jw_settings_ui *ui,
                                           char *status_buf, size_t status_size) {
@@ -7750,6 +7797,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                 if (ui->display_list.cursor == JW_DISPLAY_BRIGHTNESS)
                     jw__change_brightness(ui, dir * JW_PLATFORM_BRIGHTNESS_STEP_PERCENT,
                                           status_buf, status_size);
+#ifndef JW_OS_XYLEM
                 else if (ui->display_list.cursor == JW_DISPLAY_COLOR_TEMP) {
                     /* Left = warmer (lower K), right = cooler, matching the
                        Brightness row's left-lowers convention. Refused here
@@ -7814,6 +7862,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         jw__set_hdmi_output(ui, next, status_buf, status_size);
                     }
                 }
+#endif
                 else if (ui->display_list.cursor == JW_DISPLAY_OUTPUT)
                     jw__set_audio_output(ui, jw__next_audio_output(ui, dir),
                                          status_buf, status_size);
@@ -7876,6 +7925,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     break;
                 }
 
+#ifndef JW_OS_XYLEM
                 if (ui->wifi_list.cursor == JW_WIFI_ROW_ADB) {
                     if (!ui->adb_supported || ui->adb_enabled < 0) {
                         jw__wifi_msg(ui, "ADB unavailable on this platform");
@@ -7890,6 +7940,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                                            ? status_buf : (enable ? "ADB enabled" : "ADB disabled"));
                     break;
                 }
+#endif
 
                 /* Later rows: connect the selected network (open/saved direct; a
                    secured network with no saved profile prompts for the key). */

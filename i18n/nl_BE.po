@@ -768,6 +768,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr "Er staat een controle van de SD-kaart gepland. Rond die af voordat u ROM's verwijdert."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "Een afbeelding in het thema is geen ondersteunde PNG of JPEG, of is te groot."
@@ -943,6 +947,10 @@ msgstr "Batterij bijna leeg"
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "Batterijbesparing"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1447,6 +1455,10 @@ msgstr "De bevestigde deïnstallatie kon niet worden voltooid"
 #: internal/platform/bluetooth_mlp1.c
 msgid "Connect failed\n"
 msgstr "Verbinden mislukt\n"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
@@ -2459,6 +2471,10 @@ msgstr "Ongeldige game-identiteit."
 #: internal/retroarch/shader_strings.c
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "Het is een schalingsfilter, geen CRT- of LCD-simulatie."
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -4576,6 +4592,10 @@ msgstr "Uitschakelen"
 msgid "Shut Down?"
 msgstr "Uitschakelen?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr "Afmelden mislukt - account ongewijzigd"
@@ -4671,6 +4691,10 @@ msgstr "Salomonseilanden"
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
 msgstr "Sommige releases konden niet worden geladen"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -5176,6 +5200,10 @@ msgstr "Tijdzone: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "Schakel uw toestel uit en controleer de kaart op een computer om ze te repareren."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "Tonga"
@@ -5203,6 +5231,10 @@ msgstr "Totaal"
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try Splore again"
 msgstr "Splore opnieuw proberen"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -5235,6 +5267,10 @@ msgstr "Wi-Fi wordt uitgeschakeld…"
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
 msgstr "Wi-Fi wordt ingeschakeld…"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -5665,6 +5701,10 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "Versie %s vereist Leaf %s of nieuwer."
 
 #: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
 msgstr "Versie %s vereist Leaf v%s — werk Leaf bij in Instellingen om ze te krijgen."
 
@@ -5720,9 +5760,25 @@ msgstr "Logo (staal)"
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
 msgstr "Wi-Fi is niet verbonden"
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Wi-Fi unavailable on this platform"
@@ -6215,6 +6271,10 @@ msgstr "ongeldige dienst-id"
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
 msgstr "ongeldig shaderbereik"
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
 
 #: internal/retroarch/catalog.c
 msgid "invalid system row in RetroArch metadata"

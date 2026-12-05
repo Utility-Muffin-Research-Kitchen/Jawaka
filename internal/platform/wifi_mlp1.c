@@ -1101,6 +1101,17 @@ bool jw_wifi_radio_is_on(void) {
 int jw_wifi_set_radio(bool on) {
     return jw_xylem_radio_set(JW_XYLEM_RADIO_WIFI, on, jw__wifi_radio_done);
 }
+
+bool jw_wifi_radio_switching(void) {
+    return jw_xylem_radio_pending(JW_XYLEM_RADIO_WIFI, NULL);
+}
+
+int jw_wifi_radio_result(bool *on) {
+    if (jw_xylem_radio_pending(JW_XYLEM_RADIO_WIFI, NULL)) {
+        return 0;
+    }
+    return jw_xylem_radio_take_result(JW_XYLEM_RADIO_WIFI, on);
+}
 #else
 
 /* True if the wlan0 interface carries the IFF_UP bit. Used only as a fallback
