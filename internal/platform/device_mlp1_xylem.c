@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <limits.h>
 #include <linux/input.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -572,6 +573,87 @@ void jw_mlp1_xylem_launcher_ready(void) {
     }
     close(fd);
     jw_log_info("launcher ready: told the OS (%s)", path);
+}
+
+/* ── USB storage mode ───────────────────────────────────────────────────── */
+
+static const char *jw__xylem_usb_storage_mark(void) {
+    const char *path = getenv("LEAF_XYLEM_USB_STORAGE_MARK");
+    return path && path[0] == '/' && strlen(path) < PATH_MAX ? path : NULL;
+}
+
+/* The mark's directory, opened for an fsync; -1 when it can't be */
+static int jw__xylem_usb_storage_dir(const char *mark) {
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s", mark);
+    char *slash = strrchr(dir, '/');
+    if (!slash) {
+        return -1;
+    }
+    if (slash == dir) {
+        slash[1] = '\0';
+    } else {
+        *slash = '\0';
+    }
+    return open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+}
+
+bool jw_mlp1_xylem_usb_storage_available(void) {
+    const char *mark = jw__xylem_usb_storage_mark();
+    if (!mark) {
+        return false;
+    }
+    int dir = jw__xylem_usb_storage_dir(mark);
+    if (dir < 0) {
+        return false;
+    }
+    close(dir);
+    return true;
+}
+
+int jw_mlp1_xylem_usb_storage_request(void) {
+    const char *mark = jw__xylem_usb_storage_mark();
+    if (!mark) {
+        jw_log_warn("usb storage: the OS names no mark (LEAF_XYLEM_USB_STORAGE_MARK)");
+        return -1;
+    }
+    int dir = jw__xylem_usb_storage_dir(mark);
+    int fd = open(mark, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+    bool ok = dir >= 0 && fd >= 0;
+    if (ok) {
+        static const char reason[] = "menu\n";
+        ok = write(fd, reason, sizeof(reason) - 1) == (ssize_t)(sizeof(reason) - 1) &&
+             fsync(fd) == 0;
+    }
+    if (fd >= 0 && close(fd) != 0) {
+        ok = false;
+    }
+    if (ok && fsync(dir) != 0) {
+        ok = false;
+    }
+    if (!ok) {
+        jw_log_warn("usb storage: cannot write %s: %s", mark, strerror(errno));
+        (void)unlink(mark);
+    } else {
+        jw_log_info("usb storage: mark written (%s)", mark);
+    }
+    if (dir >= 0) {
+        close(dir);
+    }
+    return ok ? 0 : -1;
+}
+
+void jw_mlp1_xylem_usb_storage_cancel(void) {
+    const char *mark = jw__xylem_usb_storage_mark();
+    if (!mark || unlink(mark) != 0) {
+        return;
+    }
+    int dir = jw__xylem_usb_storage_dir(mark);
+    if (dir >= 0) {
+        (void)fsync(dir);
+        close(dir);
+    }
+    jw_log_info("usb storage: mark removed (%s)", mark);
 }
 
 const char *jw_mlp1_xylem_secondary_mount(void) {

@@ -1456,6 +1456,14 @@ msgstr ""
 msgid "Connect failed\n"
 msgstr ""
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "Connect to power"
 msgstr ""
@@ -1658,6 +1666,10 @@ msgstr "Không thể cài đặt %s"
 
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c

@@ -1579,6 +1579,14 @@ msgstr "La désinstallation confirmée n’a pas pu être effectuée"
 msgid "Connect failed\n"
 msgstr "Échec de la connexion\n"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "Connect to power"
 msgstr ""
@@ -1778,6 +1786,10 @@ msgstr "Impossible d'installer %s"
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
 msgstr "Impossible de charger les jeux masqués."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume: Hardcore mode doesn't allow loading a save."
