@@ -643,9 +643,52 @@ bool jw_storage_device_uuid(const jw_storage_probe_env *env, const char *device,
 #endif
 }
 
+static int jw__hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* udev names a by-label link with blkid's encoding: valid UTF-8, letters,
+   digits and "#+-.:=@_" stay as they are, and every other byte, a backslash
+   included, becomes \xNN ("exFat Test" is linked as "exFat\x20Test"). Only
+   escapes for printable ASCII are decoded. A control byte or a byte of 0x80
+   and up was not valid text on the card, so it stays written out, as does
+   anything that is not a complete \xNN. */
+void jw_storage_label_decode(const char *link_name, char *out, size_t out_size) {
+    if (!out || out_size == 0) {
+        return;
+    }
+    size_t j = 0;
+    for (size_t i = 0; link_name && link_name[i] && j + 1 < out_size;) {
+        if (link_name[i] == '\\' && link_name[i + 1] == 'x') {
+            int hi = jw__hex_value(link_name[i + 2]);
+            int lo = hi < 0 ? -1 : jw__hex_value(link_name[i + 3]);
+            int byte = lo < 0 ? -1 : hi * 16 + lo;
+            if (byte >= 0x20 && byte < 0x7f) {
+                out[j++] = (char)byte;
+                i += 4;
+                continue;
+            }
+        }
+        out[j++] = link_name[i++];
+    }
+    out[j] = '\0';
+}
+
 bool jw_storage_device_label(const jw_storage_probe_env *env, const char *device,
                              char *label, size_t label_size) {
-    return env && jw__device_link_lookup(env->by_label_dir, device, label, label_size);
+    char link_name[JW_STORAGE_PATH_MAX];
+    if (label && label_size) {
+        label[0] = '\0';
+    }
+    if (!env || !label || label_size == 0 ||
+        !jw__device_link_lookup(env->by_label_dir, device, link_name, sizeof(link_name))) {
+        return false;
+    }
+    jw_storage_label_decode(link_name, label, label_size);
+    return true;
 }
 
 static int jw__read_block_ro(const jw_storage_probe_env *env,

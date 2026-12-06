@@ -186,6 +186,8 @@ bool jw_storage_device_uuid(const jw_storage_probe_env *env, const char *device,
                             char *uuid, size_t uuid_size);
 bool jw_storage_device_label(const jw_storage_probe_env *env, const char *device,
                              char *label, size_t label_size);
+/* A by-label link name back to the volume label: "exFat\x20Test" -> "exFat Test". */
+void jw_storage_label_decode(const char *link_name, char *out, size_t out_size);
 
 /* Repair hold recorded by the boot repair runner for this volume UUID. */
 jw_storage_repair jw_storage_repair_hold_for_uuid(const jw_storage_probe_env *env,

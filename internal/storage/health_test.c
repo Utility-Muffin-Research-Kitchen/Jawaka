@@ -73,6 +73,10 @@ static void fixture_env(jw_storage_probe_env *env, const char *mountinfo_text) {
     snprintf(path, sizeof(path), "%s/MLPPRDLEAF", by_label);
     unlink(path);
     assert(symlink("../../mmcblk1", path) == 0);
+    /* udev's name for the label "exFat Test" (White's second card, 2026-12-06). */
+    snprintf(path, sizeof(path), "%s/exFat\\x20Test", by_label);
+    unlink(path);
+    assert(symlink("../../mmcblk3", path) == 0);
     snprintf(path, sizeof(path), "%s/179:96", sys_block);
     mkdir_p(path);
     snprintf(path, sizeof(path), "%s/179:96/ro", sys_block);
@@ -184,6 +188,7 @@ static void test_probe_and_monitor(void) {
     /* Block write protection on the ROM card only explains a read-only state. */
     jw_storage_health_probe(&env, "secondary_sd", "/mnt/sdcard", kKernelLog, &h);
     assert(h.access == JW_STORAGE_ACCESS_READ_WRITE && h.block_write_protected);
+    assert(strcmp(h.label, "exFat Test") == 0);
     assert(h.cause == JW_STORAGE_CAUSE_UNKNOWN && h.dirty_at_boot);
 
     /* Swapped roles: the same card under the other root is a new identity. */
@@ -202,6 +207,45 @@ static void test_probe_and_monitor(void) {
     env.mountinfo_path = "/nonexistent/mountinfo";
     jw_storage_health_probe(&env, "launcher_sd", "/media/sdcard1", NULL, &h);
     assert(!h.mounted && h.access == JW_STORAGE_ACCESS_UNKNOWN);
+}
+
+static void expect_label(const char *link_name, const char *want) {
+    char out[64];
+    jw_storage_label_decode(link_name, out, sizeof(out));
+    if (strcmp(out, want) != 0) {
+        fprintf(stderr, "label %s: got \"%s\", want \"%s\"\n", link_name, out, want);
+        assert(0);
+    }
+}
+
+static void test_label_decode(void) {
+    expect_label("MLPPRDLEAF", "MLPPRDLEAF");
+    expect_label("exFat\\x20Test", "exFat Test");
+    /* blkid escapes every byte outside [0-9A-Za-z#+-.:=@_], a backslash too. */
+    expect_label("Tom\\x27s\\x20\\x28games\\x29", "Tom's (games)");
+    expect_label("a\\x2fb\\x5cc\\x26d", "a/b\\c&d");
+    expect_label("A\\x2FB", "A/B");
+    expect_label("C:\\x5cx20", "C:\\x20");
+    /* Valid UTF-8 is never escaped; it arrives and leaves as it is. */
+    expect_label("Caf\xc3\xa9\\x20\xe6\xb8\xb8\xe6\x88\x8f", "Caf\xc3\xa9 \xe6\xb8\xb8\xe6\x88\x8f");
+    /* Control bytes and stray high bytes were not text on the card. */
+    expect_label("a\\x0ab", "a\\x0ab");
+    expect_label("a\\x00b", "a\\x00b");
+    expect_label("a\\x7fb", "a\\x7fb");
+    expect_label("CAF\\x90\\x201", "CAF\\x90 1");
+    /* Anything short of a whole \xNN stays. */
+    expect_label("a\\xZZ", "a\\xZZ");
+    expect_label("a\\x2", "a\\x2");
+    expect_label("a\\x", "a\\x");
+    expect_label("a\\", "a\\");
+    expect_label("a\\X20b", "a\\X20b");
+    expect_label("", "");
+
+    char small[6];
+    jw_storage_label_decode("exFat\\x20Test", small, sizeof(small));
+    assert(strcmp(small, "exFat") == 0);
+    jw_storage_label_decode(NULL, small, sizeof(small));
+    assert(small[0] == '\0');
 }
 
 static void test_repair_state(void) {
@@ -418,6 +462,7 @@ int main(void) {
     test_mount_table();
     test_kernel_scan();
     test_probe_and_monitor();
+    test_label_decode();
     test_repair_state();
     test_path_check();
     test_unmounted_hold();
