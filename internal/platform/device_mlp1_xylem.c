@@ -119,8 +119,6 @@ bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
         /* loong_power's auto-sleep: there is none to keep disabled. jawakad's
            own idle sleep is unaffected. */
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP:
-        /* Stock writes a ~/.config/weston.ini mode override for its Weston. */
-        case JW_PLATFORM_ACTION_SET_REFRESH_RATE:
         /* Stock programs the colour LUT with a legacy DRM_IOCTL_MODE_SETGAMMA
            ramp on the vendor 5.10 VOP2 driver. That does not work on the
            mainline kernel, so colour temperature stays off until a mainline

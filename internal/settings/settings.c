@@ -500,7 +500,18 @@ static bool jw__is_panel_refresh_hz(int hz) {
     return false;
 }
 
-#ifndef JW_OS_XYLEM
+/* The content rate Black Frame Insertion pairs with at the panel's rate, or 0.
+   On xylem only where the OS offers the rates: elsewhere the persisted rate
+   is a mirror of nothing, and the daemon never turns BFI on. */
+static int jw__bfi_fps(const jw_settings_ui *ui) {
+#ifdef JW_OS_XYLEM
+    if (!ui->refresh_rate_supported) {
+        return 0;
+    }
+#endif
+    return jw_bfi_content_fps(ui->refresh_rate_hz);
+}
+
 /* Index of the offered rate closest to hz, so a rate that is no longer offered
    (a device carried over from when 90 Hz was on the menu) still cycles somewhere
    sensible: from 90, one step down lands on 60 and one step up on 100. */
@@ -513,7 +524,6 @@ static int jw__nearest_refresh_index(const int *rates, int n, int hz) {
     }
     return best;
 }
-#endif
 
 static const jw_platform_perf_profile kGamePerfProfiles[] = {
     JW_PLATFORM_PERF_PROFILE_AUTO,
@@ -3118,11 +3128,19 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
         jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_COLOR_TEMP,
                               "Color Temperature", ct_val, false, item_h);
     }
+#endif
     /* Display refresh rate (kPanelRefreshHz). Cycler when the platform supports it. */
     char refresh_val[16];
+    const char *refresh_text = refresh_val;
     snprintf(refresh_val, sizeof(refresh_val), T("%d Hz"), ui->refresh_rate_hz);
+#ifdef JW_OS_XYLEM
+    /* A board whose OS offers no choice: its rate is not Leaf's to show. */
+    if (!ui->refresh_rate_supported) {
+        refresh_text = T("Unavailable");
+    }
+#endif
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_REFRESH_RATE,
-                          "Refresh Rate", refresh_val,
+                          "Refresh Rate", refresh_text,
                           ui->refresh_rate_supported, item_h);
     /* Black Frame Insertion (RetroArch strobing) — cuts motion blur by blanking
        one refresh per emulated frame, so it needs a rate that is twice a content
@@ -3132,9 +3150,14 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
        setting with no per-game override: left on at 100Hz, a 60fps game is paced
        to 50 and runs at 83% speed. Naming the rate makes the row say what it is
        for instead of a bare "On" that hides the pairing. */
-    int bfi_fps = jw_bfi_content_fps(ui->refresh_rate_hz);
+    int bfi_fps = jw__bfi_fps(ui);
     bool bfi_avail = (bfi_fps > 0);
     char bfi_val[24];
+#ifdef JW_OS_XYLEM
+    if (!ui->refresh_rate_supported) {
+        snprintf(bfi_val, sizeof(bfi_val), "%s", T("Unavailable"));
+    } else
+#endif
     if (!bfi_avail) {
         snprintf(bfi_val, sizeof(bfi_val), "%s", T("100/120 Hz only"));
     } else if (ui->bfi_enabled) {
@@ -3145,6 +3168,7 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_BFI,
                           "Black Frame Insertion", bfi_val,
                           bfi_avail, item_h);
+#ifndef JW_OS_XYLEM
     /* HDMI external output (4:3 pillarbox / stretch). Cycler when a TV is
        plugged in; greyed "Not connected" otherwise. */
     static const char *const kHdmiVals[] = { JW_UI("Off"), JW_UI("4:3"), JW_UI("Stretch") };
@@ -7213,7 +7237,6 @@ static void jw__set_boot_splash(jw_settings_ui *ui, bool enabled,
     jw__persist_bool(ui, "boot_splash_enabled", ui->boot_splash_enabled);
 }
 
-#ifndef JW_OS_XYLEM   /* no Refresh Rate, Color Temperature or HDMI Output rows there */
 static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
                                  char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7238,6 +7261,7 @@ static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
     jw__persist_int(ui, "refresh_rate_hz", hz);
 }
 
+#ifndef JW_OS_XYLEM   /* no Color Temperature or HDMI Output rows there */
 static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
                                char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7813,16 +7837,23 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                             status_buf, status_size);
                     }
                 }
+#endif
                 else if (ui->display_list.cursor == JW_DISPLAY_REFRESH_RATE) {
                     /* Cycle the refresh rate (left/right step, A advances). On a TV,
                        HDMI has no 100Hz mode and both it and 60 render as 720p60, so
                        the live-rate cycler would stick at 60 - offer just {60,120}
                        there (the two distinct HDMI modes). The internal panel does
                        every rate in kPanelRefreshHz. */
+#ifdef JW_OS_XYLEM
+                    /* No HDMI there. */
+                    const int *rates = kPanelRefreshHz;
+                    int n = JW_PANEL_REFRESH_COUNT;
+#else
                     static const int tv_rates[] = {60, 120};
                     bool on_tv = ui->hdmi_connected == 1 && ui->hdmi_output_mode != 0;
                     const int *rates = on_tv ? tv_rates : kPanelRefreshHz;
                     int n = on_tv ? 2 : JW_PANEL_REFRESH_COUNT;
+#endif
                     int cur = jw__nearest_refresh_index(rates, n, ui->refresh_rate_hz);
                     int next = (cur + dir + n) % n;
                     jw__set_refresh_rate(ui, rates[next], status_buf, status_size);
@@ -7834,7 +7865,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                        RA config. The confirmation names the content rate, so
                        turning it on at 100Hz reads as "for 50 fps" rather than an
                        unqualified "on" the user has to pair up themselves. */
-                    int fps = jw_bfi_content_fps(ui->refresh_rate_hz);
+                    int fps = jw__bfi_fps(ui);
                     if (fps <= 0) {
                         snprintf(status_buf, status_size, "%s",
                                  T("Black Frame Insertion needs 100 or 120 Hz"));
@@ -7850,6 +7881,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         }
                     }
                 }
+#ifndef JW_OS_XYLEM
                 else if (ui->display_list.cursor == JW_DISPLAY_HDMI) {
                     /* Cycle Off -> 4:3 -> Stretch (left/right step, A advances).
                        Actionable only with a TV plugged in. */

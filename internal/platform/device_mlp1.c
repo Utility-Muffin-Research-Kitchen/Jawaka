@@ -38,6 +38,7 @@
 #include "internal/platform/wifi.h"
 #include "internal/storage/boot_sector.h"
 #include "internal/platform/xylem_bt_audio.h"
+#include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_radio.h"
 #include <sys/mount.h>
 #endif
@@ -719,6 +720,8 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     jw_mlp1_xylem_init();
     ctx->capabilities.wifi = jw_xylem_radio_present();
     ctx->capabilities.bluetooth = jw_xylem_radio_present();
+    /* The panel's rates are the OS's (xylem_display.h). */
+    ctx->capabilities.refresh_rate = jw_xylem_display_offered();
 #endif
     return 0;
 }
@@ -1536,6 +1539,7 @@ static int jw__mlp1_set_boot_splash(jw_platform_context *ctx, bool enabled) {
    the MLP1; 110 is the highest rate that logged zero VOP errors, so 100 sits
    inside the clean range (120 logs one POST_BUF_EMPTY at the modeset only). */
 #define JW_MLP1_PANEL_PX_PER_FRAME 782842.0
+#ifndef JW_OS_XYLEM   /* xylem's rates are the OS's (xylem_display.h) */
 static void jw__mlp1_weston_mode_line(int hz, char *buf, size_t n) {
     double clk = (JW_MLP1_PANEL_PX_PER_FRAME * (double)hz) / 1.0e6;
     snprintf(buf, n,
@@ -1597,6 +1601,7 @@ static int jw__mlp1_write_weston_override(int hz) {
     }
     return 0;
 }
+#endif
 
 /* ── Color temperature (DRM CRTC gamma LUT) ─────────────────────────────
    The RK3566 VOP2 exposes a per-CRTC GAMMA_LUT (1024 entries here). We found no
@@ -1792,6 +1797,7 @@ static int jw__mlp1_get_color_temp(void) {
     return s_mlp1_color_temp_k;
 }
 
+#ifndef JW_OS_XYLEM
 static int jw__mlp1_set_refresh_rate(int hz) {
     s_mlp1_target_refresh_hz = hz;
     /* Persist the panel modeline regardless, so the internal screen uses this
@@ -1824,6 +1830,7 @@ static int jw__mlp1_set_refresh_rate(int hz) {
         "kill -9 $(pgrep -x jawaka-launcher) $(pgrep -x jawaka-osd) 2>/dev/null");
     return 0;
 }
+#endif
 
 /* ── HDMI output ──────────────────────────────────────────────────────────
    The vendor-patched Weston DRM backend exposes env knobs + a live command file
@@ -3584,9 +3591,13 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
         return;
     }
 #ifdef JW_OS_XYLEM
-    /* Supplies by type (rk817-battery, rk817-charger). No ADB, boot splash,
-       refresh-rate, colour-temperature or HDMI state: all unknown. */
+    /* Supplies by type (rk817-battery, rk817-charger). The refresh rate the
+       OS started Weston at, where it offers a choice. No ADB, boot splash,
+       colour-temperature or HDMI state: all unknown. */
     jw_mlp1_xylem_get_power_status(out);
+    if (ctx && ctx->capabilities.refresh_rate) {
+        out->refresh_rate_hz = jw_xylem_display_rate();
+    }
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
     if (jw_xylem_radio_present()) {
@@ -4121,6 +4132,25 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
     }
 
     if (action == JW_PLATFORM_ACTION_SET_REFRESH_RATE) {
+#ifdef JW_OS_XYLEM
+        /* Only a rate the OS offers: it knows the panel's modes, and the
+           kernel takes any mode it is given. */
+        if (!jw_xylem_display_offered()) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (jw_xylem_display_set(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   "refresh rate change failed");
+            return;
+        }
+        jw_log_info("display: refresh rate -> %d Hz", value);
+        char msg[32];
+        snprintf(msg, sizeof(msg), "switching to %d Hz", value);
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
+        return;
+#else
         /* Clamp to the panel's verified range; <=60 removes the override. */
         int hz = value;
         if (hz < 60) hz = 60;
@@ -4135,6 +4165,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         snprintf(msg, sizeof(msg), "switching to %d Hz", hz);
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
         return;
+#endif
     }
 
     if (action == JW_PLATFORM_ACTION_SET_COLOR_TEMP) {
@@ -5055,9 +5086,9 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_name = JW_LEAF_DEVICE_NAME,
 #ifdef JW_OS_XYLEM
         /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
-           image's radio script: init says. ADB, the boot splash, the
-           refresh-rate override, colour temperature and HDMI output were
-           stock-only (see jw_mlp1_xylem_action_unsupported). */
+           image's radio script, the refresh rate on its display script: init
+           says. ADB, the boot splash, colour temperature and HDMI output
+           were stock-only (see jw_mlp1_xylem_action_unsupported). */
         .capabilities = {
             .battery = true,
             .charging = true,
