@@ -1,5 +1,6 @@
 #include "internal/platform/power_request.h"
 #include "cJSON.h"
+#include "internal/core/app_settings.h"
 #include "internal/core/log.h"
 #include "internal/db/db.h"
 #include "internal/launcher/game_folders.h"
@@ -526,6 +527,9 @@ typedef struct {
     char retroarch_audio_reinit_reason[64];
     bool pending_app;
     char pending_app_pak_dir[PATH_MAX];
+#ifdef JW_OS_XYLEM
+    bool pending_app_settings;
+#endif
     bool daemon_only;
     bool shutdown_requested;
     bool power_transition_requested;
@@ -6562,16 +6566,10 @@ static void jw__publish_retroarch_source_dirs(const jw_storage_source *source,
     setenv("STATES_PATH", source->states_path, 1);
 }
 
-static int jw__path_is_within(const char *path, const char *root) {
-    if (!path || !root) {
-        return 0;
-    }
-    size_t root_len = strlen(root);
-    return strncmp(path, root, root_len) == 0 &&
-           (path[root_len] == '\0' || path[root_len] == '/');
-}
-
 static int jw__resolve_app_launch_path(jw_daemon_state *state, const char *pak_dir,
+#ifdef JW_OS_XYLEM
+                                       bool settings,
+#endif
                                        char *pak_abs, size_t pak_abs_size,
                                        char *launch_abs, size_t launch_abs_size,
                                        const char **out_error) {
@@ -6629,6 +6627,15 @@ static int jw__resolve_app_launch_path(jw_daemon_state *state, const char *pak_d
     }
 
     char launch_candidate[PATH_MAX];
+#ifdef JW_OS_XYLEM
+    if (settings) {
+        if (!jw__resolve_app_settings(resolved_pak, launch_candidate)) {
+            jw_log_warn("invalid or missing app settings entry in %s", resolved_pak);
+            if (out_error) *out_error = JW_UI("launch failed");
+            return -1;
+        }
+    } else
+#endif
     if (snprintf(launch_candidate, sizeof(launch_candidate), "%s/launch.sh", resolved_pak) >= (int)sizeof(launch_candidate)) {
         if (out_error) *out_error = JW_UI("app launch path too long");
         return -1;
@@ -8077,6 +8084,9 @@ static int jw__request_switch_game(jw_daemon_state *state, const char *system,
 }
 
 static int jw__request_launch_app(jw_daemon_state *state, const char *pak_dir,
+#ifdef JW_OS_XYLEM
+                                  bool settings,
+#endif
                                   const char **out_error) {
     if (jw_delete_job_busy(state->delete_job)) {
         if (out_error) *out_error = JW_UI("ROM deletion in progress");
@@ -8094,12 +8104,19 @@ static int jw__request_launch_app(jw_daemon_state *state, const char *pak_dir,
     }
     char pak_abs[PATH_MAX];
     char launch_abs[PATH_MAX];
-    if (jw__resolve_app_launch_path(state, pak_dir, pak_abs, sizeof(pak_abs),
+    if (jw__resolve_app_launch_path(state, pak_dir,
+#ifdef JW_OS_XYLEM
+                                    settings,
+#endif
+                                    pak_abs, sizeof(pak_abs),
                                     launch_abs, sizeof(launch_abs), out_error) != 0) {
         return -1;
     }
 
     snprintf(state->pending_app_pak_dir, sizeof(state->pending_app_pak_dir), "%s", pak_dir);
+#ifdef JW_OS_XYLEM
+    state->pending_app_settings = settings;
+#endif
     state->pending_app = true;
 
     if (state->child_pid <= 0) {
@@ -10362,6 +10379,9 @@ static int jw__spawn_app(jw_daemon_state *state) {
     char pak_abs[PATH_MAX];
     char launch_abs[PATH_MAX];
     if (jw__resolve_app_launch_path(state, state->pending_app_pak_dir,
+#ifdef JW_OS_XYLEM
+                                    state->pending_app_settings,
+#endif
                                     pak_abs, sizeof(pak_abs),
                                     launch_abs, sizeof(launch_abs),
                                     &error_message) != 0) {
@@ -15995,8 +16015,28 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
     if (strcmp(type->valuestring, "launch-app") == 0) {
         cJSON *pak_dir = cJSON_GetObjectItemCaseSensitive(root, "pak_dir");
         const char *error_message = NULL;
+#ifdef JW_OS_XYLEM
+        const cJSON *entry = cJSON_GetObjectItemCaseSensitive(root, "entry");
+        bool settings = false;
+        if (entry) {
+            if (!cJSON_IsString(entry) || !entry->valuestring ||
+                jw__app_json_has_escaped_nul(body, body_len)) {
+                cJSON_Delete(root);
+                return jw__reply_error(client, "launch-app failed");
+            }
+            settings = strcmp(entry->valuestring, "settings") == 0;
+            if (!settings && strcmp(entry->valuestring, "launch") != 0) {
+                cJSON_Delete(root);
+                return jw__reply_error(client, "launch-app failed");
+            }
+        }
+#endif
         if (!cJSON_IsString(pak_dir) || !pak_dir->valuestring ||
-            jw__request_launch_app(state, pak_dir->valuestring, &error_message) != 0) {
+            jw__request_launch_app(state, pak_dir->valuestring,
+#ifdef JW_OS_XYLEM
+                                    settings,
+#endif
+                                    &error_message) != 0) {
             cJSON_Delete(root);
             return jw__reply_error(client, error_message ? error_message : "launch-app failed");
         }

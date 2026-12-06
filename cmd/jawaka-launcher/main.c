@@ -4,6 +4,9 @@
 #include "catastrophe_widgets.h"
 
 #include "cJSON.h"
+#ifdef JW_OS_XYLEM
+#include "internal/core/app_settings.h"
+#endif
 #include "internal/core/scraped_text.h"
 #include "internal/core/autodemo.h"
 #include "internal/core/env.h"
@@ -1486,6 +1489,10 @@ static void jw__draw_footer(const jw_launcher_state *state,
     }
     cat_draw_footer(items, count);
 }
+
+#ifdef JW_OS_XYLEM
+static const char *jw__app_x_hint(const jw_launcher_state *state, int cursor);
+#endif
 
 /* Per-screen footer for the settings UI (shared by the menu's Settings tab). The
    default (settings home + simple pages) is Tab + Select; B at home backs out via
@@ -4104,7 +4111,11 @@ static void jw__render_tabbed(const jw_launcher_state *state) {
     } else {
         cat_footer_item footer[] = {
             { CAT_BTN_L1,   "Tab",      false, JW_HINT_DEVICE(";/t", "L1/R1") },
-            { CAT_BTN_X,    state->current_tab == JW_TAB_GAMES ? "Options" : "Search",
+            { CAT_BTN_X,
+#ifdef JW_OS_XYLEM
+                            state->current_tab == JW_TAB_APPS ? jw__app_x_hint(state, state->list.cursor) :
+#endif
+                            state->current_tab == JW_TAB_GAMES ? "Options" : "Search",
                                             false, JW_HINT("X") },
             { CAT_BTN_A,    "Select",   true,  JW_HINT("A") },
         };
@@ -6011,6 +6022,15 @@ static void jw__render_coverflow(jw_launcher_state *state) {
            Up/Down channel switch. */
         jw_cf_draw_channel_hint();
     }
+#ifdef JW_OS_XYLEM
+    if (!state->tools_open && !state->cf.cube.active &&
+        !jw_settings_ui_is_open(&state->settings) && state->current_tab == JW_TAB_APPS) {
+        cat_footer_item footer[] = {
+            { CAT_BTN_X, jw__app_x_hint(state, state->list.cursor), false, JW_HINT("X") },
+        };
+        jw__draw_footer(state, footer, 1);
+    }
+#endif
     jw__present();
 }
 
@@ -6584,7 +6604,11 @@ static void jw__render_app_browser(const jw_launcher_state *state) {
     }
 
     cat_footer_item footer[] = {
+#ifdef JW_OS_XYLEM
+        { CAT_BTN_X,  jw__app_x_hint(state, state->app_list.cursor), false, JW_HINT("X") },
+#else
         { CAT_BTN_X,  "Search",   false, JW_HINT("X") },
+#endif
         { CAT_BTN_B,  "Back",     true,  JW_HINT("B") },
         { CAT_BTN_A,  "Launch",   true,  JW_HINT("A") },
     };
@@ -8423,13 +8447,22 @@ typedef struct {
     char description[600];
     char author[64];
     int  generation;      /* an update rewrites pak.json in place */
+#ifdef JW_OS_XYLEM
+    bool has_settings;
+#endif
 } jw_pak_info;
 
 static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
                             const jw_pak_info **out) {
     static jw_pak_info memo;
     *out = &memo;
-    if (idx < 0 || idx >= state->app_count) { memo.dir[0] = '\0'; return; }
+    if (idx < 0 || idx >= state->app_count) {
+        memo.dir[0] = '\0';
+#ifdef JW_OS_XYLEM
+        memo.has_settings = false;
+#endif
+        return;
+    }
 
     const jw_app_entry *app = &state->apps[idx];
     if (memo.dir[0] && strcmp(memo.dir, app->pak_dir) == 0 &&
@@ -8441,10 +8474,18 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     memo.generation = state->library_generation;
     memo.description[0] = '\0';
     memo.author[0] = '\0';
+#ifdef JW_OS_XYLEM
+    memo.has_settings = false;
+#endif
 
     /* pak_dir is stored relative to the card root, the same as a cover path. */
     char dir[PATH_MAX];
     if (jw__resolve_sdcard_path(state, app->pak_dir, dir, sizeof(dir)) != 0) return;
+#ifdef JW_OS_XYLEM
+    char resolved_pak[PATH_MAX];
+    if (!realpath(dir, resolved_pak)) return;
+    cJSON *root = jw__read_app_manifest(resolved_pak);
+#else
     char path[PATH_MAX];
     int n = snprintf(path, sizeof(path), "%s/pak.json", dir);
     if (n <= 0 || (size_t)n >= sizeof(path)) return;
@@ -8457,7 +8498,12 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     buf[len] = '\0';
 
     cJSON *root = cJSON_ParseWithLength(buf, len);
+#endif
     if (!root) return;
+#ifdef JW_OS_XYLEM
+    char resolved_entry[PATH_MAX];
+    memo.has_settings = jw__resolve_app_settings_entry(resolved_pak, root, resolved_entry);
+#endif
     cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "description");
     if (cJSON_IsString(v) && v->valuestring)
         snprintf(memo.description, sizeof(memo.description), "%s", v->valuestring);
@@ -8470,6 +8516,18 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     jw_clean_scraped_text(memo.author);
 }
 
+#ifdef JW_OS_XYLEM
+static bool jw__app_has_settings(const jw_launcher_state *state, int cursor) {
+    const jw_pak_info *info;
+    jw__ga_pak_info(state, cursor, &info);
+    return info->has_settings;
+}
+
+static const char *jw__app_x_hint(const jw_launcher_state *state, int cursor) {
+    return jw__app_has_settings(state, cursor) ? "Settings" : "Search";
+}
+#endif
+
 static void jw__render_grid_apps(jw_launcher_state *state) {
     cat_clear_screen();
     ap_theme *theme = cat_get_theme();
@@ -8478,6 +8536,9 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
 
     jw_grid_games_style style;
     jw__grid_view_style(state, &style);
+#ifdef JW_OS_XYLEM
+    style.bottom_inset = jw__footer_height(state);
+#endif
 
     /* The same rule the games page follows: only facts we actually have, and
        only the ones a glance can use. A pak that declares neither shows no
@@ -8525,6 +8586,14 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
     jw__grid_status(state, status_pct, status_y);
     theme->hint = saved_hint;
 
+#ifdef JW_OS_XYLEM
+    cat_footer_item footer[] = {
+        { CAT_BTN_X, jw__app_x_hint(state, state->app_list.cursor), false, JW_HINT("X") },
+        { CAT_BTN_B, "Back",   true, JW_HINT("B") },
+        { CAT_BTN_A, "Launch", true, JW_HINT("A") },
+    };
+    jw__draw_footer(state, footer, 3);
+#endif
     jw__present();
 }
 
@@ -11255,9 +11324,15 @@ static void jw__bios_localize_launch_status(char *buf, size_t size) {
     }
 }
 
+#ifdef JW_OS_XYLEM
+static int jw__launch_app_entry_request(const char *socket_path, const char *name,
+                                        const char *pak_dir, const char *entry,
+                                        jw_launcher_state *state, bool *running) {
+#else
 static int jw__launch_app_request(const char *socket_path, const char *name,
                                   const char *pak_dir, jw_launcher_state *state,
                                   bool *running) {
+#endif
     if (!pak_dir || !pak_dir[0]) {
         jw__launch_notice(state, "No app selected");
         return -1;
@@ -11275,7 +11350,11 @@ static int jw__launch_app_request(const char *socket_path, const char *name,
     /* The reply goes to the notice, not the passive line: a launch that never
        happened must not leave "Launching..." on the list views. */
     char reply[sizeof(state->status)] = "";
+#ifdef JW_OS_XYLEM
+    if (jw_ipc_launch_app_entry(socket_path, pak_dir, entry, reply, sizeof(reply)) != 0) {
+#else
     if (jw_ipc_launch_app(socket_path, pak_dir, reply, sizeof(reply)) != 0) {
+#endif
         jw__bios_localize_launch_status(reply, sizeof(reply));
         snprintf(state->status, sizeof(state->status), "%s", previous_status);
         jw__launch_notice(state, reply);
@@ -11289,8 +11368,19 @@ static int jw__launch_app_request(const char *socket_path, const char *name,
     return 0;
 }
 
+#ifdef JW_OS_XYLEM
+static int jw__launch_app_request(const char *socket_path, const char *name,
+                                  const char *pak_dir, jw_launcher_state *state,
+                                  bool *running) {
+    return jw__launch_app_entry_request(socket_path, name, pak_dir, NULL, state, running);
+}
+
+static int jw__launch_app_entry_at(const char *socket_path, jw_launcher_state *state,
+                                   int cursor, const char *entry, bool *running) {
+#else
 static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
                              int cursor, bool *running) {
+#endif
     if (state->app_count <= 0 || cursor < 0 || cursor >= state->app_count) {
         jw__launch_notice(state, "No app selected");
         return -1;
@@ -11304,8 +11394,19 @@ static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
         jw__launch_notice(state, notice);
         return -1;
     }
+#ifdef JW_OS_XYLEM
+    return jw__launch_app_entry_request(socket_path, app->name, app->pak_dir, entry, state, running);
+#else
     return jw__launch_app_request(socket_path, app->name, app->pak_dir, state, running);
+#endif
 }
+
+#ifdef JW_OS_XYLEM
+static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
+                             int cursor, bool *running) {
+    return jw__launch_app_entry_at(socket_path, state, cursor, NULL, running);
+}
+#endif
 
 /* Saves and states for this game land on its own card. If that card cannot
    be written, say so before launching and let the user choose. Advisory: the
@@ -13773,6 +13874,12 @@ static void jw__handle_input_inner(const char *socket_path, const char *db_path,
 
     if (state->apps_open) {
         if (button == CAT_BTN_X) {
+#ifdef JW_OS_XYLEM
+            if (jw__app_has_settings(state, state->app_list.cursor)) {
+                jw__launch_app_entry_at(socket_path, state, state->app_list.cursor, "settings", running);
+                return;
+            }
+#endif
             jw__open_search(db_path, state);
             return;
         }
@@ -13850,6 +13957,13 @@ static void jw__handle_input_inner(const char *socket_path, const char *db_path,
     }
 
     if (button == CAT_BTN_X) {
+#ifdef JW_OS_XYLEM
+        if ((layout == CAT_LAUNCHER_TABBED || layout == CAT_LAUNCHER_COVERFLOW) &&
+            state->current_tab == JW_TAB_APPS && jw__app_has_settings(state, state->list.cursor)) {
+            jw__launch_app_entry_at(socket_path, state, state->list.cursor, "settings", running);
+            return;
+        }
+#endif
         /* Cover Flow: X opens the inline search overlay (no per-item Options menu,
            no blocking system keyboard). */
         if (cat_get_stylesheet()->launcher.layout == CAT_LAUNCHER_COVERFLOW) {
