@@ -1,0 +1,20 @@
+name: Playtime
+
+# A game's playtime counts only the time it was on screen (Leaf#114): sleep
+# stops the monotonic clock, and screen-off standby (charging, sleep held off)
+# comes off each session's total.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  native-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make playtime-test
