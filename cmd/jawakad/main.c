@@ -48,6 +48,7 @@
 #include "internal/power/power_hold_save.h"
 #include "internal/power/power_hold_save_io.h"
 #include "internal/power/power_hard_cut.h"
+#include "internal/power/playtime.h"
 #include "internal/power/suspend_inhibit.h"
 #include "internal/retroarch/command.h"
 #include "internal/catalog/effective.h"
@@ -188,7 +189,8 @@ typedef struct {
     bool active;
     pid_t pid;
     int game_id;
-    time_t started_at;
+    time_t started_at;   /* wall clock, for the switcher marker's mtime check only */
+    jw_playtime_session playtime;   /* what counts as play: time on screen */
     char system[64];
     char rom_path[PATH_MAX];
     char db_rom_path[PATH_MAX];
@@ -547,6 +549,7 @@ typedef struct {
                                              the button (power-hold save). */
     jw_standby_reason standby_reason;     /* screen-off standby state, or NONE when lit */
     long long standby_entered_ms;         /* monotonic ms for wake-input detection */
+    jw_playtime_dark screen_dark;         /* screen-off time, which isn't playtime (Leaf#114) */
     bool      autosleep_charging_logged;  /* log the charging hold once per standby */
     bool      autosleep_screen_inhibit_logged; /* log the screen-lease hold once per hold */
     bool      autosleep_screen_inhibit_held;   /* a screen lease was held on the last tick */
@@ -5589,6 +5592,7 @@ static void jw__retroarch_session_start(jw_daemon_state *state, pid_t pid,
     session->pid = pid;
     session->game_id = game_id;
     session->started_at = time(NULL);
+    jw_playtime_session_start(&session->playtime, &state->screen_dark, jw__monotonic_ms());
     snprintf(session->system, sizeof(session->system), "%s", system ? system : "");
     snprintf(session->rom_path, sizeof(session->rom_path), "%s", rom_path ? rom_path : "");
     snprintf(session->db_rom_path, sizeof(session->db_rom_path), "%s",
@@ -5620,16 +5624,17 @@ static void jw__retroarch_session_start(jw_daemon_state *state, pid_t pid,
     jw__power_hold_save_remove_orphans(session);
 }
 
-static long jw__retroarch_session_runtime_s(const jw_retroarch_session *session) {
-    if (!session || session->started_at <= 0) {
+/* Playtime is the time the game was on screen (Leaf#114): monotonic time,
+   which stands still while the device sleeps, less screen-off standby (the
+   game runs on, dark, while charging or while sleep is held off). A change
+   of the wall clock mid-session doesn't count either. */
+static long jw__retroarch_session_runtime_s(const jw_daemon_state *state,
+                                            const jw_retroarch_session *session) {
+    if (!state || !session) {
         return 0;
     }
-
-    time_t ended_at = time(NULL);
-    if (ended_at == (time_t)-1 || ended_at < session->started_at) {
-        return 0;
-    }
-    return (long)(ended_at - session->started_at);
+    return jw_playtime_session_seconds(&session->playtime, &state->screen_dark,
+                                       jw__monotonic_ms());
 }
 
 static void jw__retroarch_session_record_play(jw_daemon_state *state,
@@ -5642,8 +5647,10 @@ static void jw__retroarch_session_record_play(jw_daemon_state *state,
 
     if (jw_db_record_play_by_id(state->db_path, session->game_id,
                                 (int)runtime_s) == 0) {
-        jw_log_info("recorded play game_id=%d duration_s=%ld",
-                    session->game_id, runtime_s);
+        long long screen_off_ms = jw_playtime_session_dark_ms(
+            &session->playtime, &state->screen_dark, jw__monotonic_ms());
+        jw_log_info("recorded play game_id=%d duration_s=%ld screen_off_s=%lld",
+                    session->game_id, runtime_s, screen_off_ms / 1000);
     } else {
         jw_log_warn("could not record play for game_id=%d", session->game_id);
     }
@@ -5711,7 +5718,7 @@ static void jw__consume_standalone_switcher_marker(jw_daemon_state *state, pid_t
         return;
     }
 
-    if (jw__retroarch_session_runtime_s(session) <= 0 && state->db_path) {
+    if (jw__retroarch_session_runtime_s(state, session) <= 0 && state->db_path) {
         if (session->game_id > 0) {
             jw_db_record_play_by_id(state->db_path, session->game_id, 0);
         }
@@ -5741,11 +5748,12 @@ static void jw__retroarch_session_retarget(jw_daemon_state *state,
     }
 
     jw_retroarch_session *session = &state->retroarch_session;
-    long runtime_s = jw__retroarch_session_runtime_s(session);
+    long runtime_s = jw__retroarch_session_runtime_s(state, session);
     jw__retroarch_session_record_play(state, session, runtime_s);
     int resident_switches = session->resident_switches + 1;
 
     session->started_at = time(NULL);
+    jw_playtime_session_start(&session->playtime, &state->screen_dark, jw__monotonic_ms());
     session->game_id = game_id;
     snprintf(session->system, sizeof(session->system), "%s", system ? system : "");
     snprintf(session->rom_path, sizeof(session->rom_path), "%s", rom_path ? rom_path : "");
@@ -5957,7 +5965,7 @@ static void jw__retroarch_session_finish(jw_daemon_state *state, pid_t pid, int 
         return;
     }
 
-    long runtime_s = jw__retroarch_session_runtime_s(session);
+    long runtime_s = jw__retroarch_session_runtime_s(state, session);
     if (session->pid != pid) {
         jw_log_warn("RetroArch session pid mismatch tracked=%d exited=%d",
                     (int)session->pid, (int)pid);
@@ -6064,6 +6072,7 @@ static void jw__standalone_session_start(jw_daemon_state *state, pid_t pid,
     session->pid = pid;
     session->game_id = game_id;
     session->started_at = time(NULL);
+    jw_playtime_session_start(&session->playtime, &state->screen_dark, jw__monotonic_ms());
     snprintf(session->system, sizeof(session->system), "%s", system ? system : "");
     snprintf(session->rom_path, sizeof(session->rom_path), "%s", rom_path ? rom_path : "");
     snprintf(session->db_rom_path, sizeof(session->db_rom_path), "%s",
@@ -6143,7 +6152,7 @@ static void jw__standalone_session_finish(jw_daemon_state *state, pid_t pid, int
         return;
     }
 
-    long runtime_s = jw__retroarch_session_runtime_s(session);
+    long runtime_s = jw__retroarch_session_runtime_s(state, session);
     if (session->pid != pid) {
         jw_log_warn("standalone emulator session pid mismatch tracked=%d exited=%d",
                     (int)session->pid, (int)pid);
@@ -11697,6 +11706,10 @@ static void jw__screen_set(jw_daemon_state *state, bool on) {
                                on ? JW_PLATFORM_ACTION_SCREEN_ON
                                   : JW_PLATFORM_ACTION_SCREEN_OFF,
                                0, &result);
+    /* Every standby and sleep passes through here. Counted whatever the
+       platform answered: input is swallowed while it's meant to be dark, so
+       nobody is playing then either. */
+    jw_playtime_screen(&state->screen_dark, on, jw__monotonic_ms());
 }
 
 static bool jw__standby_active(const jw_daemon_state *state) {
