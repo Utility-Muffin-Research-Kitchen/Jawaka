@@ -142,15 +142,18 @@ typedef enum {
 
 /* Display & Sound page */
 #ifdef JW_OS_XYLEM
-/* xylem has none of the panel's gamma, refresh-rate switching or HDMI yet, so
-   their rows, and Black Frame Insertion with the refresh rate it needs, are
-   left off rather than shown "Unavailable". Guarded rather than given unused
-   indices, so code that still reaches for one stops compiling. */
+/* xylem has neither the panel's gamma nor HDMI yet, so their rows are left
+   off rather than shown "Unavailable". Guarded rather than given unused
+   indices, so code that still reaches for one stops compiling. The refresh
+   rate is the OS's (xylem_display.h): its row, and Black Frame Insertion
+   with it, read "Unavailable" on a board whose OS offers no choice. */
 #define JW_DISPLAY_BRIGHTNESS   0
-#define JW_DISPLAY_VOLUME       1
-#define JW_DISPLAY_OUTPUT       2
-#define JW_DISPLAY_TEST_SOUND   3
-#define JW_DISPLAY_ROW_COUNT    4
+#define JW_DISPLAY_REFRESH_RATE 1
+#define JW_DISPLAY_BFI          2
+#define JW_DISPLAY_VOLUME       3
+#define JW_DISPLAY_OUTPUT       4
+#define JW_DISPLAY_TEST_SOUND   5
+#define JW_DISPLAY_ROW_COUNT    6
 #else
 #define JW_DISPLAY_BRIGHTNESS   0
 #define JW_DISPLAY_COLOR_TEMP   1   /* grouped with Brightness: both retune the panel image */

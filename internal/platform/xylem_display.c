@@ -1,0 +1,191 @@
+/* The OS's display script; see xylem_display.h. */
+#define _GNU_SOURCE   /* pipe2 */
+
+#include "internal/platform/xylem_display.h"
+
+#include "internal/core/log.h"
+#include "internal/platform/weston_initd.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+extern char **environ;
+
+#define JW_XYLEM_DISPLAY_BIN        "/usr/sbin/xylem-display"
+#define JW_XYLEM_DISPLAY_RATE_FILE  "/run/xylem/display-rate"
+#define JW_XYLEM_DISPLAY_ASK_MS     2000
+#define JW_XYLEM_DISPLAY_MAX_RATES  8
+
+static bool s_display_asked;
+static int s_display_rates[JW_XYLEM_DISPLAY_MAX_RATES];
+static int s_display_rate_count;
+
+static const char *jw__display_bin(void) {
+    const char *path = getenv("LEAF_XYLEM_DISPLAY");
+    return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_BIN;
+}
+
+static const char *jw__display_rate_file(void) {
+    const char *path = getenv("LEAF_XYLEM_DISPLAY_RATE");
+    return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_RATE_FILE;
+}
+
+static long long jw__display_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
+}
+
+/* `xylem-display rates`' line into buf; false when the script is missing,
+   fails or takes longer than JW_XYLEM_DISPLAY_ASK_MS. */
+static bool jw__display_ask_rates(char *buf, size_t size) {
+    const char *bin = jw__display_bin();
+    if (access(bin, X_OK) != 0) {
+        return false;
+    }
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) != 0) {
+        return false;
+    }
+    char *argv[] = { (char *)"xylem-display", (char *)"rates", NULL };
+    posix_spawn_file_actions_t fa;
+    if (posix_spawn_file_actions_init(&fa) != 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return false;
+    }
+    posix_spawn_file_actions_adddup2(&fa, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    pid_t pid = -1;
+    int rc = posix_spawn(&pid, bin, &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(fds[1]);
+    if (rc != 0) {
+        close(fds[0]);
+        return false;
+    }
+
+    size_t used = 0;
+    long long deadline = jw__display_now_ms() + JW_XYLEM_DISPLAY_ASK_MS;
+    bool timed_out = false;
+    for (;;) {
+        long long left = deadline - jw__display_now_ms();
+        if (left <= 0) {
+            timed_out = true;
+            break;
+        }
+        struct pollfd p = { .fd = fds[0], .events = POLLIN };
+        int ready = poll(&p, 1, (int)left);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready <= 0) {
+            timed_out = ready == 0;
+            break;
+        }
+        char chunk[128];
+        ssize_t got = read(fds[0], chunk, sizeof(chunk));
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            break;
+        }
+        size_t take = (size_t)got < size - 1 - used ? (size_t)got : size - 1 - used;
+        memcpy(buf + used, chunk, take);
+        used += take;
+    }
+    buf[used] = '\0';
+    close(fds[0]);
+    if (timed_out) {
+        (void)kill(pid, SIGKILL);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return !timed_out && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static void jw__display_load(void) {
+    if (s_display_asked) {
+        return;
+    }
+    s_display_asked = true;
+    char line[256];
+    if (!jw__display_ask_rates(line, sizeof(line))) {
+        return;
+    }
+    char *p = line;
+    while (*p && s_display_rate_count < JW_XYLEM_DISPLAY_MAX_RATES) {
+        char *end = NULL;
+        long hz = strtol(p, &end, 10);
+        if (end == p) {
+            break;
+        }
+        if (hz > 0 && hz <= 1000) {
+            s_display_rates[s_display_rate_count++] = (int)hz;
+        }
+        p = end;
+    }
+    if (s_display_rate_count >= 2) {
+        jw_log_info("display: the OS offers refresh rates %s", line);
+    }
+}
+
+bool jw_xylem_display_offered(void) {
+    jw__display_load();
+    return s_display_rate_count >= 2;
+}
+
+bool jw_xylem_display_offers(int hz) {
+    if (!jw_xylem_display_offered()) {
+        return false;
+    }
+    for (int i = 0; i < s_display_rate_count; i++) {
+        if (s_display_rates[i] == hz) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int jw_xylem_display_rate(void) {
+    FILE *fp = fopen(jw__display_rate_file(), "re");
+    if (!fp) {
+        return -1;
+    }
+    int hz = -1;
+    if (fscanf(fp, "%d", &hz) != 1 || hz <= 0) {
+        hz = -1;
+    }
+    fclose(fp);
+    return hz;
+}
+
+int jw_xylem_display_set(int hz) {
+    if (!jw_xylem_display_offers(hz)) {
+        return -1;
+    }
+    /* The launcher goes whatever the script answered: once it has started,
+       Weston may have been restarted even if it then failed. */
+    char command[512];
+    int n = snprintf(command, sizeof(command),
+                     "'%s' rate %d; kill -9 $(pidof jawaka-launcher) 2>/dev/null; exit 0",
+                     jw__display_bin(), hz);
+    if (n < 0 || (size_t)n >= sizeof(command) || strchr(jw__display_bin(), '\'')) {
+        return -1;
+    }
+    return jw_weston_initd_spawn_detached(command);
+}
