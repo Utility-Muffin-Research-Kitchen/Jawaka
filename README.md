@@ -371,6 +371,20 @@ its `hold` command for the full lifetime of a journaled cross-card package
 move, so an automatic or explicit suspend cannot interrupt an active copy or
 publication phase.
 
+### Xylem app packages in Pak Rat
+
+On xylem, an app's package or `pak.json` may name `<board>-xylem` as its
+platform as well as `<board>`. Such a package is for xylem only: stock builds
+match the board's own id exactly, so they never list, install or show it. It
+still installs to `Apps/<board>/`, and an `apps[]` package for `<board>-xylem`
+needs the same ungated safe floor as any other. When an app has packages for
+both `<board>` and `<board>-xylem`, xylem takes the `-xylem` one only.
+
+Apps that need stock LoongOS (the stock PortMaster manager, Video From Hell)
+are not listed or installed on xylem, and the library hides a copy already on
+the card: by its `pak.json` `id`, the store id Pak Rat installed it under, or,
+for the stock PortMaster, its name with a plain `<board>` platform.
+
 ### Package replacement barrier
 
 The daemon advertises `package-quiesce-v1` for PKG-1 callers such as Leaf's

@@ -2,6 +2,7 @@
 
 #include "cJSON.h"
 #include "internal/platform/leaf_version.h"
+#include "internal/platform/platform_target.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -166,6 +167,13 @@ static int jw__fill_package(const cJSON *app, const cJSON *package,
                         sizeof(out->runtime_manifest_path), "pak.json") != 0) {
         return -1;
     }
+#ifdef JW_OS_XYLEM
+    /* Catalog targeting is OS-specific; the filesystem namespace is not. */
+    if (!theme && jw_platform_xylem_target(out->platform)) {
+        out->platform[strlen(out->platform) -
+                      (sizeof(JW_XYLEM_PLATFORM_SUFFIX) - 1)] = '\0';
+    }
+#endif
     if (snprintf(out->install_path, sizeof(out->install_path), "%s/%s",
                  theme ? JW_PAKRAT_THEMES_DIR : out->platform,
                  out->install_name) >=
@@ -460,17 +468,18 @@ static int jw__catalog_root_valid(const cJSON *root) {
 }
 
 #ifdef JW_OS_XYLEM
-/* Apps the store leaves out on xylem: they need stock LoongOS's vendor media
-   stack (Rockchip's MPP), which xylem doesn't have. Video From Hell decodes
-   through it. Left out of the listing and of installs; an installed copy is
-   not touched. */
-static const char *const kXylemLeftOut[] = {
-    "org.umrk.videofromhell",
-};
-
-static int jw__xylem_leaves_out(const char *id) {
-    for (size_t i = 0; i < sizeof(kXylemLeftOut) / sizeof(kXylemLeftOut[0]); i++) {
-        if (strcmp(id, kXylemLeftOut[i]) == 0) {
+/* An app may carry a package for the board and one for <board>-xylem; xylem
+   takes the -xylem one and passes over the other. */
+static int jw__xylem_twin_hides(const cJSON *packages, const char *pkg_platform,
+                                const char *platform) {
+    if (jw_platform_xylem_target(pkg_platform)) {
+        return 0;
+    }
+    const cJSON *package = NULL;
+    cJSON_ArrayForEach(package, packages) {
+        const char *other = jw__json_string(package, "platform");
+        if (cJSON_IsObject(package) && jw_platform_xylem_target(other) &&
+            jw_platform_target_matches(other, platform)) {
             return 1;
         }
     }
@@ -539,7 +548,7 @@ int jw_pakrat_catalog_parse_and_select(
                 return -1;
             }
 #ifdef JW_OS_XYLEM
-            if (jw__xylem_leaves_out(app_id)) {
+            if (jw_xylem_leaves_out(app_id)) {
                 continue;
             }
 #endif
@@ -584,9 +593,14 @@ int jw_pakrat_catalog_parse_and_select(
                     cJSON_Delete(root);
                     return -1;
                 }
-                if (strcmp(pkg_platform, platform) != 0) {
+                if (!jw_platform_target_matches(pkg_platform, platform)) {
                     continue;
                 }
+#ifdef JW_OS_XYLEM
+                if (jw__xylem_twin_hides(packages, pkg_platform, platform)) {
+                    continue;
+                }
+#endif
                 if (*out_count >= max_count) {
                     cJSON_Delete(root);
                     return -1;
@@ -656,6 +670,11 @@ int jw_pakrat_catalog_find_exact(
         if (strcmp(jw__json_string(app, "id"), store_id) != 0) {
             continue;
         }
+#ifdef JW_OS_XYLEM
+        if (jw_xylem_leaves_out(store_id)) {
+            continue;
+        }
+#endif
         if (lane_list[l] == themes) {
             int found = jw__find_in_history(app, app, JW_PAKRAT_LANE_THEMES,
                                             requested_version, out);
@@ -674,9 +693,17 @@ int jw_pakrat_catalog_find_exact(
         const cJSON *package = NULL;
         cJSON_ArrayForEach(package, packages) {
             if (!cJSON_IsObject(package) ||
-                strcmp(jw__json_string(package, "platform"), platform) != 0) {
+                !jw_platform_target_matches(jw__json_string(package, "platform"),
+                                            platform)) {
                 continue;
             }
+#ifdef JW_OS_XYLEM
+            if (jw__xylem_twin_hides(packages,
+                                     jw__json_string(package, "platform"),
+                                     platform)) {
+                continue;
+            }
+#endif
             int found = jw__find_in_history(
                 app, package,
                 lane_list[l] == apps ? JW_PAKRAT_LANE_APPS
