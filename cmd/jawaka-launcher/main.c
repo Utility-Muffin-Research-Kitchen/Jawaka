@@ -14767,6 +14767,13 @@ int main(void) {
     /* Install before anything can signal us — SIGUSR1's default disposition is to
        terminate the process. */
     signal(SIGUSR1, jw__screenshot_flash_handler);
+    /* SDL's joystick init opens and closes every /dev/input node to probe it,
+       and on the MLP1 kernel each close() of an evdev fd waits 12-70 ms: ~235 ms
+       after every game, which used to land right after the first frame, so a
+       press in that window waited. Start it on a helper now, alongside the
+       daemon hello and the language load below; cat_init() waits for whatever
+       is left. Nothing between here and cat_init() may call SDL. */
+    cat_prepare_input();
     long long process_start_ms = jw__monotonic_ms();
     char *socket_path = jw_socket_path();
     char *db_path     = jw_db_path();
@@ -14810,8 +14817,10 @@ int main(void) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.window_title       = "Jawaka Launcher";
     cfg.disable_background = true;
-    /* The joystick scan costs ~200ms on MLP1; run it after the first frame is
-       on screen (below, right after frontend-ready) instead of before it. */
+    /* What cat_prepare_input() left (opening the pads it found, the idle wake
+       set) is a few ms; it still runs after the first frame, below, so with
+       CAT_INPUT_PREPARE=0 the whole joystick scan stays out of the first
+       frame as before. */
     cfg.defer_input_init   = true;
 
     long long cat_start_ms = jw__monotonic_ms();
