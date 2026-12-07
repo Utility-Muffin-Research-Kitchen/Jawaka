@@ -30,13 +30,31 @@
    JW_COVER_FAIL_ATTEMPTS times. Replacing the file, or a library rescan
    (jw_cover_loader_forget_failures), lets it load again.
 
+   Delivered decodes (jw_cover_loader_deliver) are for art whose thumbnail does
+   not help: system and app icons are whole files at their own size, and a page
+   tile that already has its thumbnail only needs the decode moved off the
+   render thread. The worker hands the surface back through the handback ring
+   whatever happens to the thumbnail. An urgent delivery is art on screen now:
+   it runs after the priority slot and before the pre-warm ring, so it never
+   waits behind a backlog of cold covers. A warm delivery queues in the pre-warm
+   ring like any pre-warm. The render thread collects a delivered surface by
+   path (jw_cover_loader_poll) or, for art nobody is drawing yet, oldest first
+   (jw_cover_loader_drain), and keeps drawing frames while
+   jw_cover_loader_delivering says work is outstanding.
+
    Surfaces are opaque here; the launcher supplies decode/free callbacks, which
    keeps the scheduling testable without SDL. */
 
 #define JW_COVER_QUEUE_MAX 48          /* pre-warm backlog cap (ring buffer) */
-/* Handbacks are only produced when the thumbnail cache cannot be written, and a
-   page drains them every frame, so this need only cover one frame's worth of
-   arrivals. Small on purpose: each entry holds a decoded surface. */
+/* On-screen deliveries waiting for the worker. Sized for the densest Grid page
+   (24 tiles) with room to spare; a full ring refuses new entries and the
+   caller asks again next frame, so the oldest on-screen requests go first. */
+#define JW_COVER_URGENT_MAX 32
+/* Handbacks hold decoded surfaces until the render thread collects them, which
+   it does every frame, so this need only cover a frame's worth of arrivals.
+   Small on purpose: each entry holds a decoded surface. The worker does not
+   start a delivered decode while every slot is full, so delivered work waits
+   for the render thread rather than being dropped. */
 #define JW_COVER_HANDBACK_MAX 4
 
 #define JW_COVER_FAIL_MAX        64     /* failed files remembered (ring) */
@@ -94,16 +112,27 @@ typedef struct {
     int             req_max;          /* longest edge wanted, px */
     bool            has_req;
 
-    /* Low-priority pre-warm queue (FIFO ring of covers to build ahead of time). */
+    /* On-screen deliveries (FIFO ring), served before the pre-warm queue. */
+    char            u_path[JW_COVER_URGENT_MAX][PATH_MAX];
+    char            u_thumb[JW_COVER_URGENT_MAX][PATH_MAX];
+    int             u_max[JW_COVER_URGENT_MAX];
+    int             u_head;
+    int             u_count;
+
+    /* Low-priority pre-warm queue (FIFO ring of covers to build ahead of time).
+       An entry whose path is empty was moved to the urgent ring and is
+       skipped. */
     char            q_path[JW_COVER_QUEUE_MAX][PATH_MAX];
     char            q_thumb[JW_COVER_QUEUE_MAX][PATH_MAX];
     int             q_max[JW_COVER_QUEUE_MAX];
+    bool            q_deliver[JW_COVER_QUEUE_MAX];   /* hand the surface back */
     int             q_head;
     int             q_count;
 
     /* The decode the worker is running now, so a caller asking for it again
        every frame does not queue a second decode behind it. */
     char            inflight_path[PATH_MAX];
+    bool            inflight_deliver;        /* hand its surface back */
 
     /* Result: worker -> main (only the priority request is delivered this way). */
     char            done_path[PATH_MAX];
@@ -148,6 +177,30 @@ jw_cover_status jw_cover_loader_poll(jw_cover_loader *L, const char *path, void 
    failed art that is not due a retry. No-op when the queue is full. */
 void jw_cover_loader_enqueue(jw_cover_loader *L, const char *path,
                              const char *thumb, int max_dim);
+
+/* Queue `path` for a decode whose surface comes back to the render thread
+   (through jw_cover_loader_poll or jw_cover_loader_drain). `urgent` puts it
+   ahead of the pre-warm queue, moving it there if it was already queued; a
+   warm request queues behind the pre-warm backlog. An in-flight pre-warm of the
+   same path is upgraded to hand its surface back. Skips failed art that is not
+   due a retry, and is a no-op while the path is already on its way or its
+   ring is full. */
+void jw_cover_loader_deliver(jw_cover_loader *L, const char *path,
+                             const char *thumb, int max_dim, bool urgent);
+
+/* True while `path` is the priority request, in flight, or queued. A caller
+   that sees it pending draws nothing for it and asks again next frame rather
+   than decoding it itself. */
+bool jw_cover_loader_is_pending(jw_cover_loader *L, const char *path);
+
+/* Take the oldest handed-back surface, whoever asked for it, copying its path
+   into `path`. False when there is none. */
+bool jw_cover_loader_drain(jw_cover_loader *L, char *path, size_t path_size,
+                           void **out);
+
+/* True while delivered work is queued, in flight, or waiting to be collected:
+   the render thread should keep drawing frames until it is not. */
+bool jw_cover_loader_delivering(jw_cover_loader *L);
 
 /* For the synchronous fallback: whether `path` failed and should not be decoded
    now, and recording a failed synchronous decode. */
