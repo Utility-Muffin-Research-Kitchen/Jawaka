@@ -1,6 +1,7 @@
 #include "internal/launcher/game_switcher.h"
 #include "internal/i18n/i18n.h"
 #include "internal/core/title.h"
+#include "internal/launcher/cover_art.h"
 
 #include "internal/retroarch/states.h"
 #include "internal/storage/sources.h"
@@ -9,7 +10,9 @@
 #include "catastrophe_widgets.h"   /* cat_ui_feedback_emit */
 
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,46 +65,42 @@ static bool jw__switcher_set_thumb(jw_game_entry *entry, const char *thumb) {
     return true;
 }
 
-static bool jw__switcher_find_thumb_in_index(jw_state_thumb_index *idx,
-                                             jw_game_entry *entry) {
-    if (!idx || !entry) {
-        return false;
-    }
-    char thumb[PATH_MAX];
-    if (!jw_state_thumb_index_find(idx, entry->rom_path, thumb, sizeof(thumb))) {
-        return false;
-    }
-    return jw__switcher_set_thumb(entry, thumb);
-}
+/* rom_path and image_path are the same size in jw_game_entry. */
+#define JW__SWITCHER_PATH_LEN sizeof(((jw_game_entry *)0)->image_path)
 
-void jw_game_switcher_resolve_thumbnails(jw_game_switcher *sw) {
-    if (!sw || sw->count <= 0) {
-        return;
-    }
-
-    jw_storage_source_list sources;
-    bool have_sources = jw_storage_sources_resolve(sw->sdcard_root, &sources) == 0;
+/* Find a savestate thumbnail for each of `count` ROM paths, writing it to
+   thumb[i] or leaving it empty. Searches the States/ root of the ROM's own
+   source first, then every other one. Touches no environment and no switcher
+   state, so it can run on a background thread. */
+static void jw__switcher_find_thumbs(const jw_storage_source_list *sources,
+                                     const char *states_dir, int count,
+                                     const char (*rom)[JW__SWITCHER_PATH_LEN],
+                                     char (*thumb)[JW__SWITCHER_PATH_LEN]) {
     jw_switcher_thumb_source thumbs[JW_STORAGE_MAX_SOURCES + 1];
     int thumb_count = 0;
 
-    if (have_sources) {
-        for (int i = 0; i < sources.count && thumb_count < JW_STORAGE_MAX_SOURCES; i++) {
-            if (!sources.sources[i].states_path[0]) {
+    for (int i = 0; i < count; i++) {
+        thumb[i][0] = '\0';
+    }
+
+    if (sources) {
+        for (int i = 0; i < sources->count && thumb_count < JW_STORAGE_MAX_SOURCES; i++) {
+            if (!sources->sources[i].states_path[0]) {
                 continue;
             }
             jw_state_thumb_index *idx =
-                jw_state_thumb_index_build(sources.sources[i].states_path);
+                jw_state_thumb_index_build(sources->sources[i].states_path);
             if (!idx) {
                 continue;
             }
-            thumbs[thumb_count].source = &sources.sources[i];
+            thumbs[thumb_count].source = &sources->sources[i];
             thumbs[thumb_count].index = idx;
             thumb_count++;
         }
     }
 
-    if (thumb_count == 0 && sw->states_dir[0]) {
-        jw_state_thumb_index *idx = jw_state_thumb_index_build(sw->states_dir);
+    if (thumb_count == 0 && states_dir && states_dir[0]) {
+        jw_state_thumb_index *idx = jw_state_thumb_index_build(states_dir);
         if (idx) {
             thumbs[thumb_count].source = NULL;
             thumbs[thumb_count].index = idx;
@@ -113,36 +112,225 @@ void jw_game_switcher_resolve_thumbnails(jw_game_switcher *sw) {
         return;
     }
 
-    for (int i = 0; i < sw->count; i++) {
-        jw_game_entry *entry = &sw->entries[i];
-        bool found = false;
+    for (int i = 0; i < count; i++) {
+        char found[PATH_MAX];
+        bool hit = false;
 
-        if (have_sources) {
+        if (sources) {
             const jw_storage_source *entry_source =
-                jw_storage_sources_find_for_path(&sources, entry->rom_path);
+                jw_storage_sources_find_for_path(sources, rom[i]);
             if (entry_source) {
                 for (int t = 0; t < thumb_count; t++) {
                     if (thumbs[t].source != entry_source) {
                         continue;
                     }
-                    found = jw__switcher_find_thumb_in_index(thumbs[t].index, entry);
+                    hit = jw_state_thumb_index_find(thumbs[t].index, rom[i],
+                                                    found, sizeof(found));
                     break;
                 }
             }
         }
 
-        if (!found) {
-            for (int t = 0; t < thumb_count; t++) {
-                if (jw__switcher_find_thumb_in_index(thumbs[t].index, entry)) {
-                    break;
-                }
-            }
+        for (int t = 0; !hit && t < thumb_count; t++) {
+            hit = jw_state_thumb_index_find(thumbs[t].index, rom[i],
+                                            found, sizeof(found));
+        }
+
+        /* A path that does not fit is no thumbnail, as before. */
+        if (hit && strlen(found) < JW__SWITCHER_PATH_LEN) {
+            memcpy(thumb[i], found, strlen(found) + 1);
         }
     }
 
     for (int t = 0; t < thumb_count; t++) {
         jw_state_thumb_index_free(thumbs[t].index);
     }
+}
+
+/* Give every entry whose ROM is `rom` the thumbnail. By path rather than by
+   index: a background result can land after a removal or a reload. */
+static void jw__switcher_apply_thumb(jw_game_switcher *sw, const char *rom,
+                                     const char *thumb) {
+    if (!thumb[0]) {
+        return;
+    }
+    for (int i = 0; i < sw->count; i++) {
+        if (strcmp(sw->entries[i].rom_path, rom) == 0) {
+            jw__switcher_set_thumb(&sw->entries[i], thumb);
+        }
+    }
+}
+
+void jw_game_switcher_resolve_thumbnails(jw_game_switcher *sw) {
+    if (!sw || sw->count <= 0) {
+        return;
+    }
+
+    /* ~450 KB: on the heap, not the stack. */
+    jw_storage_source_list *sources = malloc(sizeof(*sources));
+    if (sources && jw_storage_sources_resolve(sw->sdcard_root, sources) != 0) {
+        free(sources);
+        sources = NULL;
+    }
+    char (*rom)[JW__SWITCHER_PATH_LEN] = malloc((size_t)sw->count * sizeof(*rom));
+    char (*thumb)[JW__SWITCHER_PATH_LEN] = malloc((size_t)sw->count * sizeof(*thumb));
+    if (rom && thumb) {
+        for (int i = 0; i < sw->count; i++) {
+            memcpy(rom[i], sw->entries[i].rom_path, JW__SWITCHER_PATH_LEN);
+        }
+        jw__switcher_find_thumbs(sources, sw->states_dir, sw->count,
+                                 (const char (*)[JW__SWITCHER_PATH_LEN])rom, thumb);
+        for (int i = 0; i < sw->count; i++) {
+            jw__switcher_apply_thumb(sw, rom[i], thumb[i]);
+        }
+    }
+    free(thumb);
+    free(rom);
+    free(sources);
+}
+
+/* ── Save-state thumbnails off the render thread ─────────────────────────────
+   Walking the States/ folders is a readdir and a stat per file, plus a
+   realpath per recent game, all on the card. The job carries its own copies
+   of everything it reads, and is shared between the switcher and its thread
+   by a reference count: whichever lets go last frees it, so closing the
+   switcher never waits for the walk. */
+typedef struct jw_switcher_thumb_job {
+    pthread_mutex_t lock;
+    pthread_cond_t  cond;
+    int             refs;
+    bool            done;
+    jw_storage_source_list *sources;   /* the thread's; NULL when unresolved or done */
+    char            states_dir[PATH_MAX];
+    int             count;
+    char            rom[JW_GAME_SWITCHER_MAX][JW__SWITCHER_PATH_LEN];
+    char            thumb[JW_GAME_SWITCHER_MAX][JW__SWITCHER_PATH_LEN];
+} jw_switcher_thumb_job;
+
+static void jw__thumb_job_unref(jw_switcher_thumb_job *job) {
+    pthread_mutex_lock(&job->lock);
+    int left = --job->refs;
+    pthread_mutex_unlock(&job->lock);
+    if (left > 0) {
+        return;
+    }
+    free(job->sources);
+    pthread_cond_destroy(&job->cond);
+    pthread_mutex_destroy(&job->lock);
+    free(job);
+}
+
+static void *jw__thumb_job_run(void *arg) {
+    jw_switcher_thumb_job *job = arg;
+    jw__switcher_find_thumbs(job->sources, job->states_dir, job->count,
+                             (const char (*)[JW__SWITCHER_PATH_LEN])job->rom,
+                             job->thumb);
+    /* ~450 KB: not kept for a switcher that is closed before it collects. */
+    free(job->sources);
+    job->sources = NULL;
+    pthread_mutex_lock(&job->lock);
+    job->done = true;
+    pthread_cond_broadcast(&job->cond);
+    pthread_mutex_unlock(&job->lock);
+    jw__thumb_job_unref(job);
+    return NULL;
+}
+
+static bool jw__thumb_job_done(jw_switcher_thumb_job *job) {
+    pthread_mutex_lock(&job->lock);
+    bool done = job->done;
+    pthread_mutex_unlock(&job->lock);
+    return done;
+}
+
+/* Wait up to wait_ms (forever when negative) for the lookup; when it has
+   finished, apply it and let go of the job. True when nothing is pending.
+   A bounded wait sleeps in 1 ms steps on SDL's monotonic clock rather than
+   a timed condition wait, whose deadline is wall-clock time. */
+static bool jw__switcher_thumbs_wait(jw_game_switcher *sw, int wait_ms) {
+    jw_switcher_thumb_job *job = sw->thumb_job;
+    if (!job) {
+        return true;
+    }
+    bool done;
+    if (wait_ms < 0) {
+        pthread_mutex_lock(&job->lock);
+        while (!job->done) {
+            pthread_cond_wait(&job->cond, &job->lock);
+        }
+        pthread_mutex_unlock(&job->lock);
+        done = true;
+    } else {
+        uint32_t start = SDL_GetTicks();
+        while (!(done = jw__thumb_job_done(job)) &&
+               SDL_GetTicks() - start < (uint32_t)wait_ms) {
+            SDL_Delay(1);
+        }
+    }
+    if (!done) {
+        return false;
+    }
+    for (int i = 0; i < job->count; i++) {
+        jw__switcher_apply_thumb(sw, job->rom[i], job->thumb[i]);
+    }
+    jw_game_switcher_release(sw);
+    return true;
+}
+
+void jw_game_switcher_resolve_thumbnails_async(jw_game_switcher *sw) {
+    if (!sw) {
+        return;
+    }
+    jw_game_switcher_release(sw);
+    if (sw->count <= 0) {
+        return;
+    }
+
+    jw_switcher_thumb_job *job = calloc(1, sizeof(*job));
+    if (!job) {
+        jw_game_switcher_resolve_thumbnails(sw);
+        return;
+    }
+    /* The environment is read here, on the thread that may change it. */
+    job->sources = malloc(sizeof(*job->sources));
+    if (job->sources && jw_storage_sources_resolve(sw->sdcard_root, job->sources) != 0) {
+        free(job->sources);
+        job->sources = NULL;
+    }
+    snprintf(job->states_dir, sizeof(job->states_dir), "%s", sw->states_dir);
+    job->count = sw->count;
+    for (int i = 0; i < sw->count; i++) {
+        memcpy(job->rom[i], sw->entries[i].rom_path, JW__SWITCHER_PATH_LEN);
+    }
+    pthread_mutex_init(&job->lock, NULL);
+    pthread_cond_init(&job->cond, NULL);
+    job->refs = 2;                     /* the switcher and the thread */
+
+    pthread_attr_t attr;
+    pthread_t thread;
+    bool started = pthread_attr_init(&attr) == 0;
+    if (started) {
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        started = pthread_create(&thread, &attr, jw__thumb_job_run, job) == 0;
+        pthread_attr_destroy(&attr);
+    }
+    if (!started) {
+        jw__thumb_job_run(job);        /* here instead; drops the thread's reference */
+    }
+    sw->thumb_job = job;
+    jw__switcher_thumbs_wait(sw, JW_SWITCHER_THUMBS_WAIT_MS);
+}
+
+bool jw_game_switcher_thumbnails_pending(jw_game_switcher *sw) {
+    return sw && !jw__switcher_thumbs_wait(sw, 0);
+}
+
+void jw_game_switcher_release(jw_game_switcher *sw) {
+    if (!sw || !sw->thumb_job) {
+        return;
+    }
+    jw__thumb_job_unref(sw->thumb_job);
+    sw->thumb_job = NULL;
 }
 
 int jw_game_switcher_load(jw_game_switcher *sw, const char *db_path) {
@@ -400,36 +588,140 @@ bool jw_game_switcher_remove_selected(jw_game_switcher *sw) {
 
 /* ── Rendering ─────────────────────────────────────────────────────────── */
 
-static SDL_Texture *jw__switcher_cover(const jw_game_switcher *sw,
-                                       const jw_game_entry *entry,
-                                       int *out_w, int *out_h) {
+void jw_game_switcher_set_art_loader(jw_game_switcher *sw, jw_cover_loader *loader) {
+    if (sw) {
+        sw->art_loader = loader;
+    }
+}
+
+/* The absolute path of an entry's art, or false when it has none. */
+static bool jw__switcher_art_path(const jw_game_switcher *sw,
+                                  const jw_game_entry *entry,
+                                  char *out, size_t out_size) {
     if (!entry || !entry->image_path[0]) {
+        return false;
+    }
+    int n = entry->image_path[0] == '/'
+        ? snprintf(out, out_size, "%s", entry->image_path)
+        : snprintf(out, out_size, "%s/%s", sw->sdcard_root, entry->image_path);
+    return n > 0 && (size_t)n < out_size;
+}
+
+/* Upload a decoded surface, cache it under `key` and free the surface. */
+static SDL_Texture *jw__switcher_upload(const char *key, SDL_Surface *surf,
+                                        int *out_w, int *out_h) {
+    if (!surf) {
         return NULL;
     }
-    /* Sized to hold sdcard_root + '/' + image_path without truncation. */
-    char abs[PATH_MAX + sizeof(entry->image_path) + 1];
-    if (entry->image_path[0] == '/') {
-        snprintf(abs, sizeof(abs), "%s", entry->image_path);
-    } else {
-        snprintf(abs, sizeof(abs), "%s/%s", sw->sdcard_root, entry->image_path);
-    }
-
-    int w = 0, h = 0;
-    SDL_Texture *tex = cat_cache_get(abs, &w, &h);
+    int w = surf->w, h = surf->h;
+    SDL_Texture *tex = cat_texture_from_surface(surf);
+    SDL_FreeSurface(surf);
     if (!tex) {
-        tex = cat_load_image(abs);
-        if (!tex) {
-            return NULL;
-        }
-        if (SDL_QueryTexture(tex, NULL, NULL, &w, &h) != 0 || w <= 0 || h <= 0) {
-            SDL_DestroyTexture(tex);
-            return NULL;
-        }
-        cat_cache_put(abs, tex, w, h);
+        return NULL;
     }
+    cat_cache_put(key, tex, w, h);
     if (out_w) *out_w = w;
     if (out_h) *out_h = h;
     return tex;
+}
+
+/* Once a render, before the tiles: move what the worker handed back into the
+   texture cache, whoever asked (the tiles just off screen are never polled by
+   path), and keep frames coming while more is on its way. Art that is already
+   cached is dropped rather than replacing the texture. */
+static void jw__switcher_collect_art(jw_game_switcher *sw) {
+    jw_cover_loader *loader = sw->art_loader;
+    if (!loader || !loader->started) {
+        return;
+    }
+    char path[PATH_MAX];
+    void *ready = NULL;
+    for (int i = 0; i < JW_COVER_HANDBACK_MAX &&
+                    jw_cover_loader_drain(loader, path, sizeof(path), &ready); i++) {
+        if (cat_cache_get(path, NULL, NULL)) {
+            SDL_FreeSurface((SDL_Surface *)ready);
+            continue;
+        }
+        jw__switcher_upload(path, (SDL_Surface *)ready, NULL, NULL);
+    }
+    if (jw_cover_loader_delivering(loader)) {
+        cat_request_frame_in(40);
+    }
+}
+
+/* A tile's art: the texture when it is cached or arrives now, else NULL and
+   the tile draws the placeholder. *pending says it is on its way, so the
+   caller keeps frames coming.
+
+   On screen, an existing thumbnail may be decoded here while the render's
+   budget lasts (JW_SWITCHER_SYNC_DECODES_PER_FRAME, or every one on an
+   inline frame); everything else, and a tile just off screen (`on_screen`
+   false), goes to the worker, which decodes the thumbnail or, the first time,
+   the full art and writes the thumbnail, and hands the surface back. Art that
+   failed is not decoded again here: the loader only lets a spaced retry
+   through, and an exhausted failure stays the placeholder. */
+static SDL_Texture *jw__switcher_tile_art(jw_game_switcher *sw, const char *abs,
+                                          bool on_screen, int *out_w, int *out_h,
+                                          bool *pending) {
+    *pending = false;
+    SDL_Texture *tex = cat_cache_get(abs, out_w, out_h);
+    if (tex) {
+        return tex;
+    }
+    jw_cover_loader *loader = sw->art_loader;
+    if (!loader) {
+        return NULL;
+    }
+
+    /* Failed and not due a retry: the placeholder, without waking a worker. */
+    if (jw_cover_loader_is_failed(loader, abs)) {
+        return NULL;
+    }
+
+    char thumb[PATH_MAX];
+    const char *tp = jw_cover_thumb_path(abs, thumb, sizeof(thumb)) ? thumb : NULL;
+    bool budget = sw->art_inline_frame ||
+                  sw->art_sync_decodes < JW_SWITCHER_SYNC_DECODES_PER_FRAME;
+
+    if (!jw_cover_loader_ensure(loader)) {
+        /* No worker thread: decode here, one a render, and remember what
+           fails. */
+        if (!on_screen) {
+            return NULL;
+        }
+        if (!budget) {
+            *pending = true;
+            return NULL;
+        }
+        sw->art_sync_decodes++;
+        SDL_Surface *surf = cat_decode_thumbnail_surface(abs, tp, JW_COVER_THUMB_MAX);
+        if (!surf) {
+            jw_cover_loader_record_failure(loader, abs);
+            return NULL;
+        }
+        return jw__switcher_upload(abs, surf, out_w, out_h);
+    }
+
+    void *ready = NULL;
+    jw_cover_status status = jw_cover_loader_poll(loader, abs, &ready);
+    if (status == JW_COVER_READY) {
+        return jw__switcher_upload(abs, (SDL_Surface *)ready, out_w, out_h);
+    }
+    bool failed = status == JW_COVER_FAILED;
+    if (!failed && on_screen && budget && tp &&
+        !jw_cover_loader_is_pending(loader, abs) && cat_thumbnail_is_cached(abs, tp)) {
+        sw->art_sync_decodes++;
+        tex = jw__switcher_upload(abs, IMG_Load(tp), out_w, out_h);
+        if (tex) {
+            return tex;
+        }
+        /* A corrupt thumbnail: the worker decodes the art and rewrites it. */
+    }
+    /* A no-op while it is already on its way (an on-screen request moves a
+       queued off-screen one ahead), and for failed art only a due retry. */
+    jw_cover_loader_deliver(loader, abs, tp, JW_COVER_THUMB_MAX, on_screen);
+    *pending = !failed;
+    return NULL;
 }
 
 static void jw__switcher_draw_image_fit(SDL_Texture *tex, int tex_w, int tex_h,
@@ -472,9 +764,11 @@ static void jw__switcher_draw_tex_fill(SDL_Texture *tex, int x, int y, int box,
 }
 
 /* One carousel tile: cover art when available, otherwise a neutral placeholder
-   card with the system code centered so missing art still reads as a game. */
+   card with the system code centered so missing art still reads as a game.
+   Art still on its way draws the same placeholder. */
 static void jw__switcher_draw_tile(const jw_game_switcher *sw,
                                    const jw_game_entry *entry,
+                                   SDL_Texture *tex, int tw, int th,
                                    int cx, int cy, int size, uint8_t alpha,
                                    bool is_current) {
     ap_theme *theme = cat_get_theme();
@@ -489,8 +783,6 @@ static void jw__switcher_draw_tile(const jw_game_switcher *sw,
         return;
     }
 
-    int tw = 0, th = 0;
-    SDL_Texture *tex = jw__switcher_cover(sw, entry, &tw, &th);
     if (tex) {
         jw__switcher_draw_image_fit(tex, tw, th, x, y, box, box, alpha);
         return;
@@ -513,6 +805,55 @@ static void jw__switcher_draw_tile(const jw_game_switcher *sw,
         cat_draw_text(small, entry->system, x + (box - code_w) / 2,
                       py + ph / 2 - TTF_FontHeight(small) / 2, tc);
     }
+}
+
+/* Slots -3..+3 around the cursor cover the window (centre +/- 2 tiles) for
+   any slide offset in [-1, 1]. */
+#define JW__SWITCHER_SLOTS 7
+
+typedef struct {
+    int          idx;        /* entry, or -1 when the slot is past an end */
+    float        dist;       /* screen distance from the centre, in tiles */
+    SDL_Texture *tex;
+    int          tw, th;
+} jw__switcher_slot;
+
+/* Ask for every slot's art, nearest the centre first, so the render's inline
+   decode goes to the selection and the worker takes the rest in the order
+   they are seen. Slots past the window are asked for too, off screen, so a
+   step reveals a tile that is already there. Nothing is asked for while the
+   save-state lookup is out: the art it picks may not be the cover. */
+static bool jw__switcher_request_art(jw_game_switcher *sw, jw__switcher_slot *slots) {
+    bool lookup = jw_game_switcher_thumbnails_pending(sw);
+    bool pending = lookup;
+    int order[JW__SWITCHER_SLOTS];
+    for (int i = 0; i < JW__SWITCHER_SLOTS; i++) {
+        order[i] = i;
+    }
+    for (int i = 1; i < JW__SWITCHER_SLOTS; i++) {   /* insertion sort by distance */
+        int k = order[i], j = i - 1;
+        while (j >= 0 && fabsf(slots[order[j]].dist) > fabsf(slots[k].dist)) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = k;
+    }
+    for (int i = 0; !lookup && i < JW__SWITCHER_SLOTS; i++) {
+        jw__switcher_slot *slot = &slots[order[i]];
+        if (slot->idx < 0 || (slot->idx == sw->current_index && sw->current_tex)) {
+            continue;
+        }
+        char abs[PATH_MAX];
+        if (!jw__switcher_art_path(sw, &sw->entries[slot->idx], abs, sizeof(abs))) {
+            continue;
+        }
+        bool on_screen = fabsf(slot->dist) <= 2.0f;
+        bool waiting = false;
+        slot->tex = jw__switcher_tile_art(sw, abs, on_screen, &slot->tw, &slot->th,
+                                          &waiting);
+        pending = pending || (waiting && on_screen);
+    }
+    return pending;
 }
 
 void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
@@ -568,18 +909,38 @@ void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
 
     /* Walk slots around the cursor. The window is center +/- 2 tiles; slots
        -3..+3 cover it for any voff in [-1, 1]. Each slot maps to a logical entry
-       by wrapping (infinite ring) or is skipped past the ends (clamp). Sides
-       first, center last so the active tile overlaps its neighbors. */
+       by wrapping (infinite ring) or is skipped past the ends (clamp). */
+    jw__switcher_slot slots[JW__SWITCHER_SLOTS];
+    for (int s = 0; s < JW__SWITCHER_SLOTS; s++) {
+        int k = s - 3;
+        int idx = sw->cursor + k;
+        if (loops) {
+            idx = (idx % sw->count + sw->count) % sw->count;
+        } else if (idx < 0 || idx >= sw->count) {
+            idx = -1;
+        }
+        slots[s] = (jw__switcher_slot){ .idx = idx, .dist = (float)k - voff };
+    }
+
+    /* Art first, then the draw: on an inline frame the save-state lookup is
+       waited for, since nothing is drawn for a while after it. */
+    if (sw->art_inline_frame) {
+        jw__switcher_thumbs_wait(sw, -1);
+    }
+    sw->art_sync_decodes = 0;
+    jw__switcher_collect_art(sw);
+    if (jw__switcher_request_art(sw, slots)) {
+        cat_request_frame_in(40);      /* look again until the art is there */
+    }
+
+    /* Sides first, center last so the active tile overlaps its neighbors. */
     for (int pass = 0; pass < 2; pass++) {
-        for (int k = -3; k <= 3; k++) {
-            int idx = sw->cursor + k;
-            if (loops) {
-                idx = (idx % sw->count + sw->count) % sw->count;
-            } else if (idx < 0 || idx >= sw->count) {
+        for (int s = 0; s < JW__SWITCHER_SLOTS; s++) {
+            const jw__switcher_slot *slot = &slots[s];
+            if (slot->idx < 0) {
                 continue;
             }
-
-            float dist = (float)k - voff;
+            float dist = slot->dist;
             float adist = fabsf(dist);
             if (adist > 2.0f) {
                 continue;
@@ -592,8 +953,9 @@ void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
             int size_px = (int)((1.0f - c) * (float)side_size + c * (float)center_size);
             uint8_t alpha = (uint8_t)((1.0f - c) * 110.0f + c * 255.0f);
             int cx = cx0 + (int)(dist * (float)spacing);
-            jw__switcher_draw_tile(sw, &sw->entries[idx], cx, cy, size_px, alpha,
-                                   idx == sw->current_index);
+            jw__switcher_draw_tile(sw, &sw->entries[slot->idx], slot->tex,
+                                   slot->tw, slot->th, cx, cy, size_px, alpha,
+                                   slot->idx == sw->current_index);
         }
     }
 
