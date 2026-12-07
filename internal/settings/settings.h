@@ -550,6 +550,17 @@ typedef struct {
 void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
                          const char *initial_theme_name,
                          const char *socket_path);
+/* jw_settings_ui_init() in two halves. _read sets the defaults and reads the
+   persisted settings and the RetroArch account from the DB: no SDL and no
+   Catastrophe state, so the launcher runs it before cat_init(), while SDL's
+   joystick init runs on cat_prepare_input()'s helper. _finish takes the
+   layout from the applied stylesheet and applies what _read found to the live
+   theme, so it needs Catastrophe. _init is _read then _finish. One _read may
+   be pending at a time, finished on the same ui. */
+void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
+                              const char *initial_theme_name,
+                              const char *socket_path);
+void jw_settings_ui_init_finish(jw_settings_ui *ui);
 void jw_settings_ui_enter(jw_settings_ui *ui);
 /* Open directly on a specific screen (and prime its state) instead of the home
    list. Used by jawaka-menu's System popup to host About / System Update. */

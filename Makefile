@@ -1726,6 +1726,12 @@ launch-notice-ui-test: | $(BUILD)/bin check-catastrophe check-sdl
 		internal/launcher/launch_notice_ui_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/launch-notice-ui-test
 
+.PHONY: startup-reads-test
+startup-reads-test: | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/startup-reads-test \
+		internal/launcher/startup_reads_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/startup-reads-test
+
 .PHONY: i18n-ui-test
 i18n-ui-test: | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/i18n-ui-test \
@@ -2172,6 +2178,7 @@ help:
 	@echo "  make launch-core-pin-ipc-smoke  Verify a pending launch never changes its selected core"
 	@echo "  make launch-notice-test      Validate launch-notice set/expiry policy"
 	@echo "  make launch-notice-ui-test   Validate notice rendering and expiry wakes"
+	@echo "  make startup-reads-test      Check the launcher's reads before cat_init"
 	@echo "  make art-path-test         Validate box-art lookup order and extension casing"
 	@echo "  make scrape-art-test       Validate missing-art checks against JPEG and fallback art"
 	@echo "  make cover-failure-test    Validate launcher handling of undecodable cover art"
