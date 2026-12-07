@@ -9,6 +9,8 @@
 #include "internal/core/title.h"
 #include "internal/db/db.h"
 #include "internal/ipc/ipc_client.h"
+#include "internal/launcher/cover_art.h"
+#include "internal/launcher/cover_loader.h"
 #include "internal/launcher/game_switcher.h"
 #include "internal/platform/cat_services.h"
 #include "internal/platform/paths.h"
@@ -2869,11 +2871,31 @@ static void jw__ingame_load_status_bar(const char *db_path, jw_ingame_state *sta
 #endif
 }
 
-static void jw__ingame_show_switcher(const char *socket_path, const char *db_path,
-                                     jw_ingame_state *state) {
-    state->status[0] = '\0';
-    jw__ingame_refresh(socket_path, state);
+/* The switcher's tiles decode on this loader's worker, with the launcher's
+   decode and thumbnail cache (internal/launcher/cover_art.c), so a cover the
+   launcher has thumbnailed is a small file here. The menu stays resident for
+   the whole game and parks hidden between reveals: the worker starts with the
+   first tile a reveal asks for and is joined when the menu hides
+   (jw__ingame_park), so nothing queued decodes while the game runs. Failed
+   art is remembered across reveals. */
+static jw_cover_loader g_menu_covers;
+static bool g_menu_covers_ready;
 
+static jw_cover_loader *jw__menu_covers(void) {
+    if (!g_menu_covers_ready) {
+        jw_cover_loader_ops ops;
+        jw_cover_art_ops(&ops);
+        jw_cover_loader_init(&g_menu_covers, &ops);
+        g_menu_covers_ready = true;
+    }
+    return &g_menu_covers;
+}
+
+/* Load the carousel for a reveal: Recents, the running game, the switcher's
+   art loader, and the save-state thumbnail lookup (in the background). The
+   caller drops the lookup with jw_game_switcher_release when it is done. */
+static void jw__ingame_switcher_prepare(const char *db_path, jw_ingame_state *state,
+                                        jw_game_switcher *switcher) {
     char *sd_root = jw_sdcard_root();
     /* States/ root for savestate thumbnails: the daemon hands us a source-aware
        JAWAKA_INGAME_STATEDIR; fall back to STATES_PATH, then <sdcard>/States. */
@@ -2891,17 +2913,26 @@ static void jw__ingame_show_switcher(const char *socket_path, const char *db_pat
         }
     }
 
-    jw_game_switcher switcher;
-    jw_game_switcher_reset(&switcher, true, sd_root ? sd_root : "", states);
+    jw_game_switcher_reset(switcher, true, sd_root ? sd_root : "", states);
+    jw_game_switcher_set_art_loader(switcher, jw__menu_covers());
     /* The resident menu reloads here on every reveal, including visibility. */
-    jw_game_switcher_load(&switcher, db_path);
+    jw_game_switcher_load(switcher, db_path);
     if (state->session.active && state->session.rom_path[0]) {
-        jw_game_switcher_set_current(&switcher, db_path, state->session.system,
+        jw_game_switcher_set_current(switcher, db_path, state->session.system,
                                      state->session.rom_path,
                                      state->game_title, NULL);
     }
-    jw_game_switcher_resolve_thumbnails(&switcher);
+    jw_game_switcher_resolve_thumbnails_async(switcher);
     free(sd_root);
+}
+
+static void jw__ingame_show_switcher(const char *socket_path, const char *db_path,
+                                     jw_ingame_state *state) {
+    state->status[0] = '\0';
+    jw__ingame_refresh(socket_path, state);
+
+    jw_game_switcher switcher;
+    jw__ingame_switcher_prepare(db_path, state, &switcher);
 
     /* Grab the paused frame before mapping so the game shows behind the
        carousel from the first visible frame (mirrors the in-game menu). */
@@ -2926,6 +2957,18 @@ static void jw__ingame_show_switcher(const char *socket_path, const char *db_pat
         }
         jw__render_ingame_switcher(state, &switcher);
     }
+    jw_game_switcher_release(&switcher);
+}
+
+/* Hide back to standby after a reveal of either surface. The window goes
+   first, so an in-flight tile decode finishes off screen; then the art worker
+   is joined with its queue dropped, so nothing decodes while the game runs.
+   It starts again with the next reveal's first tile. */
+static void jw__ingame_park(jw_ingame_state *state) {
+    jw__menu_clear_hide();
+    cat_hide_window();
+    jw_cover_loader_shutdown(jw__menu_covers());
+    jw__ingame_free_imagery(state); /* don't hold textures while parked */
 }
 
 static int jw__run_ingame_menu(const char *socket_path, const char *db_path,
@@ -3055,9 +3098,7 @@ static int jw__run_ingame_menu(const char *socket_path, const char *db_path,
         /* Leave reason: running=false (Continue/Save/Load/Reset/Quit, daemon
            already resumed) or g_hide_requested (Menu toggle closed, daemon
            already resumed). Either way just hide back to standby. */
-        jw__menu_clear_hide();
-        cat_hide_window();
-        jw__ingame_free_imagery(&state); /* don't hold textures while parked */
+        jw__ingame_park(&state);
         first_show = false;
     }
 

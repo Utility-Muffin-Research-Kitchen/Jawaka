@@ -19,6 +19,7 @@
 #include "internal/ipc/delete_client.h"
 #include "internal/launcher/console_colors.h"
 #include "internal/launcher/coverflow.h"
+#include "internal/launcher/cover_art.h"
 #include "internal/launcher/cover_loader.h"
 #include "internal/launcher/grid.h"
 #include "internal/launcher/grid_games.h"
@@ -4682,42 +4683,11 @@ static bool jw__copy_path(char *out, size_t out_size, const char *path) {
    navigation stutters. Load covers through a persistent downscaled thumbnail cache
    instead: the first view of a cover decodes the full image once and writes a small
    thumbnail under the launcher state dir; every later view decodes that tiny
-   thumbnail (~15ms), so the real art shows immediately and scrolling stays snappy. */
-#define JW_COVER_THUMB_MAX 384
-
-/* Resolve (once) the cover-thumbnail cache dir: $UMRK_INTERNAL_DATA_PATH/thumbs
-   (jw_state_dir creates the state dir). Returns "" if it can't be prepared, in
-   which case covers still load downscaled — just without on-disk persistence. */
-static const char *jw__cover_thumb_dir(void) {
-    static char dir[PATH_MAX] = "";
-    static bool resolved = false;
-    if (!resolved) {
-        resolved = true;
-        char *state = jw_state_dir();         /* creates the dir; caller frees */
-        if (state && state[0]) {
-            int n = snprintf(dir, sizeof(dir), "%s/thumbs", state);
-            if (n > 0 && n < (int)sizeof(dir)) {
-                mkdir(dir, 0775);             /* parent (state dir) already exists */
-            } else {
-                dir[0] = '\0';
-            }
-        }
-        free(state);
-    }
-    return dir;
-}
-
+   thumbnail (~15ms), so the real art shows immediately and scrolling stays snappy.
+   The cache's directory, naming and size (JW_COVER_THUMB_MAX) live in
+   internal/launcher/cover_art.c, shared with the in-game menu's switcher. */
 static bool jw__cover_thumb_path(const char *cover_abs, char *out, size_t out_size) {
-    const char *dir = jw__cover_thumb_dir();
-    if (!dir[0]) return false;
-    /* FNV-1a hash of the absolute cover path -> stable, collision-resistant name. */
-    uint64_t h = 1469598103934665603ULL;
-    for (const unsigned char *p = (const unsigned char *)cover_abs; *p; ++p) {
-        h ^= (uint64_t)*p;
-        h *= 1099511628211ULL;
-    }
-    int n = snprintf(out, out_size, "%s/%016llx.png", dir, (unsigned long long)h);
-    return n > 0 && n < (int)out_size;
+    return jw_cover_thumb_path(cover_abs, out, out_size);
 }
 
 /* Immutable catalog identity also separates same-path/same-mtime artwork
@@ -4731,42 +4701,16 @@ static bool jw__catalog_thumb_path(const jw_launcher_state *state, const char *p
 
 /* ---- Background cover decoder ----------------------------------------------
    The worker, its priority slot, pre-warm ring, handbacks, and failed-decode
-   bookkeeping live in internal/launcher/cover_loader.c. The launcher supplies
-   the SDL/Catastrophe decode and a clock. */
-static void *jw__cover_decode(const char *path, const char *thumb, int max_dim,
-                              void *userdata) {
-    (void)userdata;
-    return cat_decode_thumbnail_surface(path, thumb, max_dim);
-}
-
-static void jw__cover_free_surface(void *surface, void *userdata) {
-    (void)userdata;
-    SDL_FreeSurface((SDL_Surface *)surface);
-}
-
-static bool jw__cover_is_persisted(const char *path, const char *thumb, void *userdata) {
-    (void)userdata;
-    return cat_thumbnail_is_cached(path, thumb);
-}
-
-static uint32_t jw__cover_now_ms(void *userdata) {
-    (void)userdata;
-    return SDL_GetTicks();
-}
-
+   bookkeeping live in internal/launcher/cover_loader.c; the SDL/Catastrophe
+   decode and the clock it runs with in internal/launcher/cover_art.c. */
 static jw_cover_loader jw__cover_loader;
 static bool jw__cover_loader_ready;
 
 /* The shared cover loader, set up on first use (main thread only). */
 static jw_cover_loader *jw__covers(void) {
     if (!jw__cover_loader_ready) {
-        const jw_cover_loader_ops ops = {
-            .decode = jw__cover_decode,
-            .free_surface = jw__cover_free_surface,
-            .is_persisted = jw__cover_is_persisted,
-            .now_ms = jw__cover_now_ms,
-            .default_max_dim = JW_COVER_THUMB_MAX,
-        };
+        jw_cover_loader_ops ops;
+        jw_cover_art_ops(&ops);
         jw_cover_loader_init(&jw__cover_loader, &ops);
         jw__cover_loader_ready = true;
     }
@@ -7883,6 +7827,9 @@ static void jw__render_switcher(jw_launcher_state *state) {
     bool hints = jw_settings_show_hints(&state->settings);
     SDL_Rect content = cat_get_content_rect(true, hints, false);
     int margin = CAT_S(12);
+    /* Opened straight from a game, the switcher is the first frame, and input
+       init follows it with nothing drawn: it draws whole, as every view does. */
+    state->switcher.art_inline_frame = jw__art_inline_frame;
     jw_game_switcher_render(&state->switcher,
                             content.x + margin, content.y,
                             content.w - margin * 2, content.h);
@@ -12723,9 +12670,13 @@ static void jw__open_switcher(const char *db_path, jw_launcher_state *state) {
         snprintf(states_buf, sizeof(states_buf), "%s/States", state->sdcard_root);
         states = states_buf;
     }
+    /* A lookup still running from an earlier open frees itself. */
+    jw_game_switcher_release(&state->switcher);
     jw_game_switcher_reset(&state->switcher, false, state->sdcard_root, states);
+    /* Tiles decode on the launcher's cover worker, through its thumbnails. */
+    jw_game_switcher_set_art_loader(&state->switcher, jw__covers());
     jw_game_switcher_load(&state->switcher, db_path);
-    jw_game_switcher_resolve_thumbnails(&state->switcher);
+    jw_game_switcher_resolve_thumbnails_async(&state->switcher);
     state->switcher_open = true;
     state->status[0] = '\0';
 }
