@@ -470,6 +470,7 @@ UI_SRCS := \
 	internal/launcher/bios.c \
 	internal/launcher/console_colors.c \
 	internal/launcher/coverflow.c \
+	internal/launcher/cover_art.c \
 	internal/launcher/cover_loader.c \
 	internal/launcher/grid.c \
 	internal/launcher/grid_games.c \
