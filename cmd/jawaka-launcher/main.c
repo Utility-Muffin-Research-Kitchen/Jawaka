@@ -4789,6 +4789,14 @@ static int  jw__cover_inline_decodes_this_frame;
 #define JW_PAGE_SYNC_DECODES_PER_FRAME 1
 static int  jw__page_sync_decodes_this_frame;
 
+/* Set while the launcher draws its first frame. Input init runs right after
+   it on this thread (310-420 ms on a stock MLP1) and no frame is drawn until
+   it ends, so art left pending on the first frame would stay blank that long
+   after every game. Nothing can be waiting on a press before input exists,
+   so the first frame decodes its on-screen icons and tiles inline, as the
+   launcher always did; every later frame leaves them to the worker. */
+static bool jw__art_inline_frame;
+
 /* Upload a decoded surface, cache it under `key` and free the surface. */
 static SDL_Texture *jw__cache_surface(const char *key, SDL_Surface *surf,
                                       int *out_w, int *out_h) {
@@ -5039,7 +5047,7 @@ static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
     const char *tp = thumb_override ? thumb_override :
         (jw__cover_thumb_path(path, thumb, sizeof(thumb)) ? thumb : NULL);
     if (tp && cat_thumbnail_is_cached(path, tp)) {
-        if (!queued && (!worker ||
+        if (!queued && (!worker || jw__art_inline_frame ||
             jw__page_sync_decodes_this_frame < JW_PAGE_SYNC_DECODES_PER_FRAME)) {
             jw__page_sync_decodes_this_frame++;
             SDL_Surface *surf = IMG_Load(tp);
@@ -5197,6 +5205,8 @@ static SDL_Texture *jw__load_icon_file(const char *path, bool warm,
     if (jw__img_miss_recent(hash, now)) return NULL;
 
     jw_cover_loader *loader = jw__covers();
+    if (!warm && jw__art_inline_frame)          /* the first frame draws whole */
+        return jw__load_cached_image(path, out_w, out_h);
     if (!jw_cover_loader_ensure(loader))
         return warm ? NULL : jw__load_cached_image(path, out_w, out_h);
 
@@ -15069,7 +15079,9 @@ int main(void) {
 
     long long first_frame_start_ms = jw__monotonic_ms();
     cat_request_frame();
+    jw__art_inline_frame = true;
     jw__render_launcher(&state);
+    jw__art_inline_frame = false;
     long long first_frame_done_ms = jw__monotonic_ms();
 
     /* First frame is on screen; initialize input before any platform readiness

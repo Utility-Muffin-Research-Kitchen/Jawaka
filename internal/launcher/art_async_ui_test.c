@@ -5,8 +5,9 @@
    most JW_PAGE_SYNC_DECODES_PER_FRAME thumbnails a frame and the rest arrive
    from the worker; the list pre-warm queues nearest the cursor first and
    fills one page either side; and the Grid pre-warm runs again only when its
-   window moves or what it queued is gone. Same TU as the launcher, so the
-   loaders under test are the ones it draws with. */
+   window moves or what it queued is gone. The first frame, drawn before input
+   exists, still decodes its on-screen art inline. Same TU as the launcher, so
+   the loaders under test are the ones it draws with. */
 #define main jw_launcher_main
 #include "cmd/jawaka-launcher/main.c"
 #undef main
@@ -209,8 +210,39 @@ static void test_page_sync_cap(void) {
         assert(jw__page_sync_decodes_this_frame <= JW_PAGE_SYNC_DECODES_PER_FRAME);
     }
     assert(ready == N);
-    printf("PASS page cap: %d of %d tiles decoded inline in the first frame, the rest in %d frames\n",
+    printf("PASS page cap: %d of %d tiles decoded inline in the frame that shows the page, the rest in %d frames\n",
            sync, N, frames);
+}
+
+static void test_first_frame_draws_whole(jw_launcher_state *state) {
+    char icon[PATH_MAX], tile[3][PATH_MAX];
+    bundled_icon(icon, sizeof(icon), "FIRST"); aa_png(icon, 160);
+    for (int i = 0; i < 3; i++) {
+        snprintf(tile[i], sizeof(tile[i]), "%s/tiles/first-%d.png", g_root, i);
+        aa_png(tile[i], 300);
+    }
+    int w = 0, h = 0;
+    bool pending = false, failed = false;
+    /* Build the tiles' thumbnails, as a previous run would have. */
+    for (int round = 0; round < 400; round++) {
+        int ready = 0;
+        aa_frame();
+        for (int i = 0; i < 3; i++)
+            if (jw__load_page_image_status(tile[i], JW_GRID_TILE_MAX, &w, &h, NULL, &failed)) ready++;
+        if (ready == 3) break;
+        SDL_Delay(5);
+    }
+    aa_settle();
+    jw__drop_textures();
+
+    jw__art_inline_frame = true;
+    aa_frame();
+    SDL_Texture *t = jw__load_system_icon_status(state, "FIRST", false, &w, &h, &pending);
+    assert(t && !pending && w == 160);
+    for (int i = 0; i < 3; i++)
+        assert(jw__load_page_image_status(tile[i], JW_GRID_TILE_MAX, &w, &h, NULL, &failed));
+    jw__art_inline_frame = false;
+    puts("PASS first frame: on-screen icons and tiles decode inline before input exists");
 }
 
 static void test_list_prewarm(jw_launcher_state *state) {
@@ -329,6 +361,7 @@ int main(void) {
     test_icons_off_the_render_thread(state);
     test_icon_fallbacks(state);
     test_page_sync_cap();
+    test_first_frame_draws_whole(state);
     test_list_prewarm(state);
     test_grid_prewarm_guard(state);
 
