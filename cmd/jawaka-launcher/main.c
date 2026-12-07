@@ -550,6 +550,15 @@ static jw_game_entry *jw__browse_selected_game(const jw_launcher_state *state) {
 static void jw__draw_system_preview(const jw_launcher_state *state,
                                     int px, int py, int pw, int ph,
                                     const char *system_code, int game_count);
+/* Icon pre-warm for the system and app lists, defined with the icon loaders:
+   which list `count` and the list state walk. */
+typedef enum {
+    JW_ICON_WARM_SYSTEMS,            /* state->systems (Tabs: Games) */
+    JW_ICON_WARM_FLAT,               /* state->flat_items (Vertical) */
+    JW_ICON_WARM_APPS,               /* state->apps */
+} jw_icon_warm_kind;
+static void jw__warm_icons(const jw_launcher_state *state, jw_icon_warm_kind kind,
+                           int count, const cat_list_state *ls);
 
 /* Fire a semantic UI haptic (see internal/ipc jw_ipc_rumble). Fire-and-forget:
    the daemon owns the vocabulary (single/double/triple tick) and the
@@ -584,9 +593,21 @@ static void jw__ui_feedback(cat_ui_feedback what, void *user) {
     }
 }
 
+/* Bumped whenever the system-icon memos or the whole texture cache are
+   dropped. The art pre-warm sweeps skip a window they have already queued, so
+   they compare these to queue it again when what they queued is gone. */
+static unsigned jw__icon_memo_gen;
+static unsigned jw__tex_epoch;
+
 static void jw__system_icon_memo_clear(jw_launcher_state *state) {
     if (!state) return;
     memset(state->system_icon_memos, 0, sizeof(state->system_icon_memos));
+    jw__icon_memo_gen++;
+}
+
+static void jw__drop_textures(void) {
+    cat_cache_clear();
+    jw__tex_epoch++;
 }
 
 /* ─── Home-tab visibility (hide + reorder) ────────────────────────────────── */
@@ -1752,7 +1773,7 @@ static void jw__adopt_art_catalog(jw_launcher_state *state, const jw_ra_catalog 
         return;
     jw_cover_loader_shutdown(jw__covers());
     jw_cover_loader_forget_failures(jw__covers());
-    cat_cache_clear();
+    jw__drop_textures();
     snprintf(state->art_catalog_identity, sizeof(state->art_catalog_identity), "%s", identity);
     state->art_catalog_present = catalog != NULL;
     state->art_catalog_adopted = true;
@@ -2479,7 +2500,7 @@ static void jw__poll_library_generation(const char *socket_path,
            is path-keyed. The on-disk thumbnail is mtime-checked on reload, so
            covers rebuild from fresh sources; untouched covers re-decode their
            small thumbnails (~15ms each) at worst. */
-        cat_cache_clear();
+        jw__drop_textures();
         /* A rescan is also how the user retries art that failed to decode. */
         jw_cover_loader_forget_failures(jw__covers());
         jw__format_library_counts(state->status, sizeof(state->status),
@@ -3467,6 +3488,7 @@ static void jw__render_games(const jw_launcher_state *state,
         const jw_system_entry *sys = &state->systems[state->list.cursor];
         jw__draw_system_preview(state, image.x, image.y, image.w, image.h,
                                 sys->name, sys->game_count);
+        jw__warm_icons(state, JW_ICON_WARM_SYSTEMS, state->system_count, &state->list);
     } else {
         cat_draw_rounded_rect(image.x, image.y, image.w, image.h, CAT_S(8),
             cat_hex_to_color("#ffffff18"));
@@ -3499,6 +3521,7 @@ static void jw__render_apps(const jw_launcher_state *state,
     if (state->app_count > 0 && state->list.cursor < state->app_count) {
         jw__draw_app_detail(state, &state->apps[state->list.cursor],
                             image.x, image.y, image.w, image.h);
+        jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->list);
     } else {
         cat_draw_rounded_rect(image.x, image.y, image.w, image.h, CAT_S(8),
             cat_hex_to_color("#ffffff18"));
@@ -4236,6 +4259,7 @@ static void jw__render_vertical(const jw_launcher_state *state) {
 
     /* Right: preview panel */
     jw__render_vertical_preview(state, prev_x, content_y, prev_w - margin, content_h);
+    jw__warm_icons(state, JW_ICON_WARM_FLAT, state->flat_count, &state->list);
 
     /* Status line at bottom-left */
     int status_y = content_y + content_h - TTF_FontHeight(small);
@@ -6114,6 +6138,98 @@ static void jw__draw_app_detail(const jw_launcher_state *state,
     }
 }
 
+/* ─── Icon pre-warm for the system and app lists ─────────────────────────────
+   The launcher is a new process after every game, so every icon is a first
+   decode again. The preview pane shows one icon, but the next presses go to
+   its neighbours: decode the visible rows and a page either side, nearest the
+   cursor first, so those presses find their icons in the texture cache. The
+   worker decodes; the render thread only resolves which file each entry draws
+   (string building, plus an access() for a candidate it has not seen yet), for
+   at most JW_ICON_WARM_PER_FRAME entries that need it a frame. The first frame
+   after a game starts the sweep, so the worker fills it in while input init
+   runs. The sweep restarts from the cursor when the cursor or the page moves,
+   or when what it queued is gone (a texture-cache drop or new icon memos). */
+#define JW_ICON_WARM_PER_FRAME 2     /* entries a frame that need a lookup */
+#define JW_ICON_WARM_VISIT_MAX 16    /* entries a frame, cached ones included */
+
+static struct {
+    jw_icon_warm_kind kind;
+    int count, cursor, top, rows;
+    unsigned tex_epoch, memo_gen;
+    int step;                        /* next step of the nearest-first walk */
+    bool valid;
+} s_icon_warm;
+
+/* Queue one entry's icon. True when it needed a lookup or a decode, false
+   when it was already in the texture cache or draws no icon. */
+static bool jw__warm_icon_at(const jw_launcher_state *state,
+                             jw_icon_warm_kind kind, int idx) {
+    bool pending = false;
+    const char *code = NULL;
+    if (kind == JW_ICON_WARM_SYSTEMS) {
+        code = state->systems[idx].name;
+    } else if (kind == JW_ICON_WARM_FLAT) {
+        const jw_flat_item *it = &state->flat_items[idx];
+        if (it->kind != JW_FLAT_SYSTEM) return false;   /* drawn as text */
+        code = state->systems[it->system_idx].name;
+    } else {
+        char icon_abs[PATH_MAX];
+        if (jw__resolve_app_icon_path(state, &state->apps[idx], icon_abs,
+                                      sizeof(icon_abs)) == 0) {
+            if (jw__load_icon_file(icon_abs, true, NULL, NULL, &pending)) return false;
+            if (pending) return true;
+        }
+        code = "_apps";                                 /* no icon: the Leaf badge */
+    }
+    if (!code || !code[0]) return false;
+    return !jw__load_system_icon_status(state, code, true, NULL, NULL, &pending);
+}
+
+static void jw__warm_icons(const jw_launcher_state *state, jw_icon_warm_kind kind,
+                           int count, const cat_list_state *ls) {
+    if (!state || !ls || count <= 0) return;
+    int rows   = ls->visible_rows > 0 ? ls->visible_rows : 1;
+    int cursor = ls->cursor < 0 ? 0 : ls->cursor >= count ? count - 1 : ls->cursor;
+    int top    = ls->scroll_offset;
+    if (!s_icon_warm.valid || s_icon_warm.kind != kind ||
+        s_icon_warm.count != count || s_icon_warm.cursor != cursor ||
+        s_icon_warm.top != top || s_icon_warm.rows != rows ||
+        s_icon_warm.tex_epoch != jw__tex_epoch ||
+        s_icon_warm.memo_gen != jw__icon_memo_gen) {
+        s_icon_warm.valid = true;
+        s_icon_warm.kind = kind;
+        s_icon_warm.count = count;
+        s_icon_warm.cursor = cursor;
+        s_icon_warm.top = top;
+        s_icon_warm.rows = rows;
+        s_icon_warm.tex_epoch = jw__tex_epoch;
+        s_icon_warm.memo_gen = jw__icon_memo_gen;
+        s_icon_warm.step = 0;
+    }
+
+    /* The visible rows and a page either side, always including the cursor. */
+    int lo = top - rows, hi = top + 2 * rows - 1;
+    if (lo < 0) lo = 0;
+    if (hi > count - 1) hi = count - 1;
+    if (cursor < lo) lo = cursor;
+    if (cursor > hi) hi = cursor;
+    int reach = cursor - lo > hi - cursor ? cursor - lo : hi - cursor;
+    int steps = 2 * reach + 1;
+
+    /* Nearest first: the cursor, then +1, -1, +2, -2, ... */
+    int work = 0, visited = 0;
+    while (s_icon_warm.step < steps && work < JW_ICON_WARM_PER_FRAME &&
+           visited < JW_ICON_WARM_VISIT_MAX) {
+        int k   = (s_icon_warm.step + 1) / 2;
+        int idx = (s_icon_warm.step & 1) ? cursor + k : cursor - k;
+        s_icon_warm.step++;
+        if (idx < lo || idx > hi) continue;
+        visited++;
+        if (jw__warm_icon_at(state, kind, idx)) work++;
+    }
+    if (s_icon_warm.step < steps) cat_request_frame_in(40);
+}
+
 /* ─── Coverflow: shared album-card carousel ──────────────────────────────────
  * The carousel driver (jw_cf_draw_cards), the per-section metrics table
  * (jw_cf_layouts[]), and the icon-callback typedef (jw_cf_icon_fn) live in
@@ -6749,6 +6865,7 @@ static void jw__render_app_browser(const jw_launcher_state *state) {
     if (state->app_count > 0 && state->app_list.cursor < state->app_count) {
         jw__draw_app_detail(state, &state->apps[state->app_list.cursor],
                             detail_x, content_y, detail_w, content_h);
+        jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->app_list);
     } else {
         cat_draw_rounded_rect(detail_x, content_y, detail_w, content_h, CAT_S(8),
             cat_hex_to_color("#ffffff10"));
@@ -8678,6 +8795,7 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
                        meta, meta_n, synopsis,
                        NULL, 0, 0, false,
                        T("Apps"), top_bar, &style);
+    jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->app_list);
 
     cat_draw_color saved_hint = theme->hint;
     if (state->grid_wallpaper[0])
@@ -8689,28 +8807,60 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
     jw__present();
 }
 
-/* Build the thumbnails for this page and the next before the cursor gets there,
-   so scrolling arrives on art that jw__load_page_image_status can pick up inline. Only
-   ever queues what is genuinely missing; a warm page enqueues nothing. */
+/* Decode the pages either side of the one on screen before the cursor gets
+   there, so a row scroll or page turn arrives on tiles already in the texture
+   cache. The page on screen needs no help: its tiles ask for themselves as they
+   are drawn. The worker decodes the thumbnail when there is one and the source
+   otherwise, so this touches no file on the render thread.
+
+   It used to run on every frame, stat()ing the next page's thumbnails 60 times
+   a second while anything animated. Like the browse sweep it now runs only when
+   the window moves, or when what it queued is gone (a texture-cache drop or a
+   change of icon set). */
+static struct {
+    int first, per_page, count;
+    unsigned tex_epoch, memo_gen;
+    bool valid;
+} s_grid_warm;
+
+static void jw__grid_prewarm_tile(jw_launcher_state *state, int i) {
+    const jw_flat_item *it = &state->flat_items[i];
+    if (it->kind == JW_FLAT_APPS) {
+        bool pending = false;
+        jw__load_system_icon_status(state, "_apps", true, NULL, NULL, &pending);
+        return;
+    }
+    if (it->kind != JW_FLAT_SYSTEM) return;
+    const char *path = jw__grid_system_icon_path(state, it->system_idx);
+    if (!path || !path[0]) return;
+    if (cat_cache_get(path, NULL, NULL)) return;               /* already decoded */
+    char thumb[PATH_MAX];
+    const char *tp = jw__catalog_thumb_path(state, path, thumb, sizeof(thumb)) ? thumb : NULL;
+    jw_cover_loader_deliver(jw__covers(), path, tp, JW_GRID_TILE_MAX, false);
+}
+
 static void jw__grid_prewarm_icons(jw_launcher_state *state) {
     if (state->flat_count <= 0) return;
     int per_page = state->grid.cols * state->grid.rows;
     if (per_page <= 0) return;
     int first = state->grid.scroll_row * state->grid.cols;
-    int last  = first + per_page * 2;          /* this page and the next */
     if (first < 0) first = 0;
-    if (last > state->flat_count - 1) last = state->flat_count - 1;
-    for (int i = first; i <= last; ++i) {
-        const jw_flat_item *it = &state->flat_items[i];
-        if (it->kind != JW_FLAT_SYSTEM) continue;
-        const char *path = jw__grid_system_icon_path(state, it->system_idx);
-        if (!path || !path[0]) continue;
-        if (cat_cache_get(path, NULL, NULL)) continue;          /* already decoded */
-        char thumb[PATH_MAX];
-        const char *tp = jw__catalog_thumb_path(state, path, thumb, sizeof(thumb)) ? thumb : NULL;
-        if (tp && cat_thumbnail_is_cached(path, tp)) continue;  /* already built */
-        jw_cover_loader_enqueue(jw__covers(), path, tp, JW_GRID_TILE_MAX);
-    }
+    if (s_grid_warm.valid && s_grid_warm.first == first &&
+        s_grid_warm.per_page == per_page && s_grid_warm.count == state->flat_count &&
+        s_grid_warm.tex_epoch == jw__tex_epoch && s_grid_warm.memo_gen == jw__icon_memo_gen)
+        return;                                    /* window unchanged */
+    /* The next page first: it is where the d-pad usually goes. */
+    for (int i = first + per_page; i < first + per_page * 2 && i < state->flat_count; ++i)
+        jw__grid_prewarm_tile(state, i);
+    for (int i = first - per_page; i < first; ++i)
+        if (i >= 0) jw__grid_prewarm_tile(state, i);
+    /* Read after the sweep: resolving a tile's path can itself drop stale memos. */
+    s_grid_warm.valid = true;
+    s_grid_warm.first = first;
+    s_grid_warm.per_page = per_page;
+    s_grid_warm.count = state->flat_count;
+    s_grid_warm.tex_epoch = jw__tex_epoch;
+    s_grid_warm.memo_gen = jw__icon_memo_gen;
 }
 
 static void jw__render_grid(jw_launcher_state *state) {
@@ -10375,7 +10525,7 @@ static void jw__apply_pakrat_theme_outcome(jw_launcher_state *state,
     jw_settings_ui_set_themes_root(&state->settings, state->sdcard_root);
     jw_cover_loader_shutdown(jw__covers());
     jw_cover_loader_forget_failures(jw__covers());
-    cat_cache_clear();
+    jw__drop_textures();
     memset(jw__img_miss, 0, sizeof(jw__img_miss));
     s_wallpaper_refused[0] = '\0';
     state->art_epoch++;
