@@ -2842,7 +2842,8 @@ static jw_cover_loader *jw__menu_covers(void) {
 }
 
 /* Load the carousel for a reveal: Recents, the running game, the switcher's
-   art loader, and the save-state thumbnails. */
+   art loader, and the save-state thumbnail lookup (in the background). The
+   caller drops the lookup with jw_game_switcher_release when it is done. */
 static void jw__ingame_switcher_prepare(const char *db_path, jw_ingame_state *state,
                                         jw_game_switcher *switcher) {
     char *sd_root = jw_sdcard_root();
@@ -2871,7 +2872,7 @@ static void jw__ingame_switcher_prepare(const char *db_path, jw_ingame_state *st
                                      state->session.rom_path,
                                      state->game_title, NULL);
     }
-    jw_game_switcher_resolve_thumbnails(switcher);
+    jw_game_switcher_resolve_thumbnails_async(switcher);
     free(sd_root);
 }
 
@@ -2906,6 +2907,7 @@ static void jw__ingame_show_switcher(const char *socket_path, const char *db_pat
         }
         jw__render_ingame_switcher(state, &switcher);
     }
+    jw_game_switcher_release(&switcher);
 }
 
 /* Hide back to standby after a reveal of either surface. The window goes

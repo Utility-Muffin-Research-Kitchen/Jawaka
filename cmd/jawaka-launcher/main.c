@@ -12573,11 +12573,13 @@ static void jw__open_switcher(const char *db_path, jw_launcher_state *state) {
         snprintf(states_buf, sizeof(states_buf), "%s/States", state->sdcard_root);
         states = states_buf;
     }
+    /* A lookup still running from an earlier open frees itself. */
+    jw_game_switcher_release(&state->switcher);
     jw_game_switcher_reset(&state->switcher, false, state->sdcard_root, states);
     /* Tiles decode on the launcher's cover worker, through its thumbnails. */
     jw_game_switcher_set_art_loader(&state->switcher, jw__covers());
     jw_game_switcher_load(&state->switcher, db_path);
-    jw_game_switcher_resolve_thumbnails(&state->switcher);
+    jw_game_switcher_resolve_thumbnails_async(&state->switcher);
     state->switcher_open = true;
     state->status[0] = '\0';
 }

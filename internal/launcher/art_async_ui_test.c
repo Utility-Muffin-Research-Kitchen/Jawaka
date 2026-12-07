@@ -421,6 +421,7 @@ static void test_switcher_view(jw_launcher_state *state) {
     assert(ready == N);
     g_defer_present = false;
     state->switcher_open = false;
+    jw_game_switcher_release(sw);
     printf("PASS switcher: launcher thumbnails reused, first frame whole, then 1 inline and "
            "the rest in %d frames\n", frames);
 }

@@ -201,6 +201,8 @@ static void test_switcher_art(const char *root) {
     jw_game_switcher sw;
     jw__ingame_switcher_prepare(db_path, &state, &sw);
     assert(sw.count == N && sw.art_loader == L);
+    for (int i = 0; i < 200 && jw_game_switcher_thumbnails_pending(&sw); i++) SDL_Delay(2);
+    assert(!jw_game_switcher_thumbnails_pending(&sw));
 
     /* The first frame: the selection decodes from its thumbnail here, at
        thumbnail size; every other tile goes to the worker, the one just off
@@ -230,6 +232,7 @@ static void test_switcher_art(const char *root) {
            "from the worker in %d frames\n", N, frames);
 
     /* Hide, then reveal with the art still cached: no decode, no thread. */
+    jw_game_switcher_release(&sw);
     jw__ingame_park(&state);
     assert(!L->started && L->u_count == 0 && L->q_count == 0 && L->hb_count == 0);
     jw__ingame_switcher_prepare(db_path, &state, &sw);
@@ -239,11 +242,13 @@ static void test_switcher_art(const char *root) {
 
     /* Hide with work queued and in flight: the worker is joined and its queue
        and handbacks dropped. The next reveal starts it again. */
+    jw_game_switcher_release(&sw);
     jw__ingame_park(&state);
     cat_cache_clear();
     jw__ingame_switcher_prepare(db_path, &state, &sw);
     test_render(&sw);
     assert(L->started);
+    jw_game_switcher_release(&sw);
     jw__ingame_park(&state);
     assert(!L->started && L->u_count == 0 && L->q_count == 0 && L->hb_count == 0 &&
            L->inflight_path[0] == '\0' && !L->has_done);
@@ -251,6 +256,7 @@ static void test_switcher_art(const char *root) {
     jw__ingame_switcher_prepare(db_path, &state, &sw);
     test_render_until_art(&sw, abs, N);
     assert(L->started);
+    jw_game_switcher_release(&sw);
     jw__ingame_park(&state);
     assert(!L->started);
     puts("PASS switcher art: the menu's worker stops on hide and starts again on reveal");
@@ -288,6 +294,34 @@ static void test_switcher_art(const char *root) {
     assert(test_counted_count() == 1 && !L->started);
     puts("PASS switcher art: undecodable art is decoded once, not every frame");
 
+    /* Save-state thumbnails are found off the render thread and replace the
+       cover. */
+    snprintf(dir, sizeof(dir), "%s/States/Gambatte", root);
+    test_mkdirs(dir);
+    char state_png[PATH_MAX];
+    snprintf(state_png, sizeof(state_png), "%s/G2.state.auto.png", dir);
+    test_png(state_png, 320, 240);
+    cat_cache_clear();
+    jw__ingame_switcher_prepare(db_path, &state, &sw);
+    for (int i = 0; i < 500 && jw_game_switcher_thumbnails_pending(&sw); i++) SDL_Delay(2);
+    assert(!jw_game_switcher_thumbnails_pending(&sw) && !sw.thumb_job);
+    int g2 = -1;
+    for (int i = 0; i < sw.count; i++)
+        if (strcmp(sw.entries[i].rom_path, rom[2]) == 0) g2 = i;
+    assert(g2 >= 0 && strcmp(sw.entries[g2].image_path, state_png) == 0);
+    char wanted[N][PATH_MAX];
+    for (int i = 0; i < N; i++)
+        snprintf(wanted[i], sizeof(wanted[i]), "%s", i == 2 ? state_png : abs[i]);
+    test_render_until_art(&sw, wanted, N);
+    assert(cat_cache_get(state_png, &w, &h) && w == 320 && h == 240);
+    jw_game_switcher_release(&sw);
+
+    /* A lookup dropped before it lands frees itself. */
+    jw__ingame_switcher_prepare(db_path, &state, &sw);
+    jw_game_switcher_release(&sw);
+    assert(!sw.thumb_job);
+    jw__ingame_park(&state);
+    puts("PASS switcher art: save-state thumbnails found in the background");
 }
 
 int main(void) {

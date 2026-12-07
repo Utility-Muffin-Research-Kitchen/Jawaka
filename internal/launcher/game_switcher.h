@@ -18,6 +18,13 @@
    while the other tiles arrive from the worker over the next frames. */
 #define JW_SWITCHER_SYNC_DECODES_PER_FRAME 1
 
+/* How long opening waits for the save-state thumbnail lookup before drawing
+   without it (jw_game_switcher_resolve_thumbnails_async). Long enough for a
+   States/ folder the kernel has cached; a cold card is not waited for. */
+#define JW_SWITCHER_THUMBS_WAIT_MS 30
+
+struct jw_switcher_thumb_job;
+
 /* Shared recents/resume carousel used by both the launcher (Select opens a
    dedicated switcher view) and the in-game overlay (Menu + Select pauses the
    game and overlays the same carousel). The module owns the entry list,
@@ -52,15 +59,19 @@ typedef struct {
     jw_cover_loader *art_loader;
     /* Set by a caller whose next render is followed by a long stretch with
        no frames (the launcher's first frame, before input init): that render
-       decodes every on-screen thumbnail inline, so the screen is not left half
-       drawn. */
+       waits for the save-state lookup and decodes every on-screen thumbnail
+       inline, so the screen is not left half drawn. */
     bool          art_inline_frame;
     int           art_sync_decodes;  /* inline thumbnail decodes this render */
+    /* The save-state thumbnail lookup running in the background, or NULL. */
+    struct jw_switcher_thumb_job *thumb_job;
 } jw_game_switcher;
 
 /* Reset to an empty carousel. in_game selects the overlay footer/behavior;
    sdcard_root resolves relative cover-art paths; states_dir (may be NULL/empty)
-   is the RetroArch States/ root searched for savestate thumbnails. */
+   is the RetroArch States/ root searched for savestate thumbnails. Reset does
+   not read the old contents, so a lookup still running from an earlier open
+   must be dropped first (jw_game_switcher_release). */
 void jw_game_switcher_reset(jw_game_switcher *sw, bool in_game,
                             const char *sdcard_root, const char *states_dir);
 
@@ -96,8 +107,26 @@ void jw_game_switcher_set_current_texture(jw_game_switcher *sw,
 /* Prefer a savestate thumbnail over the cover for any entry that has one. Uses
    the resolved storage sources when available so recents from secondary cards
    search their own States/ root first. Call after load (and set_current) so
-   every entry is considered. */
+   every entry is considered. Walks the States/ folders on the calling
+   thread. */
 void jw_game_switcher_resolve_thumbnails(jw_game_switcher *sw);
+
+/* The same lookup on a background thread: the storage sources are resolved
+   here (they read the environment), the States/ folders are walked off the
+   render thread. Waits up to JW_SWITCHER_THUMBS_WAIT_MS for it; until it
+   lands, tiles draw the placeholder rather than a cover that a save-state
+   still would replace a moment later. Each render checks for the result and
+   applies it by ROM path, so a removal or reload in the meantime is fine.
+   Falls back to the synchronous lookup when no thread can be started. */
+void jw_game_switcher_resolve_thumbnails_async(jw_game_switcher *sw);
+
+/* True while the background lookup has not been applied yet. Applies it when
+   it has finished. */
+bool jw_game_switcher_thumbnails_pending(jw_game_switcher *sw);
+
+/* Drop the background lookup without waiting for it: it frees itself when it
+   finishes. Call before the switcher's memory goes away or is reset. */
+void jw_game_switcher_release(jw_game_switcher *sw);
 
 /* Decode tile art on `loader`'s worker (borrowed; the caller owns its
    lifetime and shuts it down). Each render uploads what the worker handed
@@ -132,7 +161,7 @@ bool jw_game_switcher_remove_selected(jw_game_switcher *sw);
 /* Draw the carousel (cover art + title + system) within the content rect.
    Renders a quiet centered empty state when there are no entries, and requests
    an animation frame while a slide is in flight, and frames every 40 ms while
-   art is on its way. */
+   art or the save-state lookup is on its way. */
 void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h);
 
 #endif /* JW_LAUNCHER_GAME_SWITCHER_H */
