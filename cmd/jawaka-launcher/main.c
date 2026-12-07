@@ -7820,6 +7820,9 @@ static void jw__render_switcher(jw_launcher_state *state) {
     bool hints = jw_settings_show_hints(&state->settings);
     SDL_Rect content = cat_get_content_rect(true, hints, false);
     int margin = CAT_S(12);
+    /* Opened straight from a game, the switcher is the first frame, and input
+       init follows it with nothing drawn: it draws whole, as every view does. */
+    state->switcher.art_inline_frame = jw__art_inline_frame;
     jw_game_switcher_render(&state->switcher,
                             content.x + margin, content.y,
                             content.w - margin * 2, content.h);
@@ -12571,6 +12574,8 @@ static void jw__open_switcher(const char *db_path, jw_launcher_state *state) {
         states = states_buf;
     }
     jw_game_switcher_reset(&state->switcher, false, state->sdcard_root, states);
+    /* Tiles decode on the launcher's cover worker, through its thumbnails. */
+    jw_game_switcher_set_art_loader(&state->switcher, jw__covers());
     jw_game_switcher_load(&state->switcher, db_path);
     jw_game_switcher_resolve_thumbnails(&state->switcher);
     state->switcher_open = true;

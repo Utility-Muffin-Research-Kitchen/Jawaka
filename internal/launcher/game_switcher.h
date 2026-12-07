@@ -2,6 +2,7 @@
 #define JW_LAUNCHER_GAME_SWITCHER_H
 
 #include "internal/db/db.h"
+#include "internal/launcher/cover_loader.h"
 
 #include <limits.h>
 #include <stdbool.h>
@@ -10,6 +11,12 @@
 /* JW_MAX_RECENTS (64, defined in the launcher) plus one slot for the in-game
    current-game injection that may not have reached Recents yet. */
 #define JW_GAME_SWITCHER_MAX 65
+
+/* Tile art thumbnails a render may decode on the render thread, the rule the
+   launcher's pages follow (JW_PAGE_SYNC_DECODES_PER_FRAME): enough that the
+   first frame of an open shows the selected tile when its thumbnail exists,
+   while the other tiles arrive from the worker over the next frames. */
+#define JW_SWITCHER_SYNC_DECODES_PER_FRAME 1
 
 /* Shared recents/resume carousel used by both the launcher (Select opens a
    dedicated switcher view) and the in-game overlay (Menu + Select pauses the
@@ -39,6 +46,16 @@ typedef struct {
     float         anim_from_offset;
     uint32_t      anim_start_ms;
     bool          anim_active;
+    /* Tile art decodes on this loader's worker (borrowed; see
+       jw_game_switcher_set_art_loader). NULL draws every tile as a
+       placeholder. */
+    jw_cover_loader *art_loader;
+    /* Set by a caller whose next render is followed by a long stretch with
+       no frames (the launcher's first frame, before input init): that render
+       decodes every on-screen thumbnail inline, so the screen is not left half
+       drawn. */
+    bool          art_inline_frame;
+    int           art_sync_decodes;  /* inline thumbnail decodes this render */
 } jw_game_switcher;
 
 /* Reset to an empty carousel. in_game selects the overlay footer/behavior;
@@ -82,6 +99,17 @@ void jw_game_switcher_set_current_texture(jw_game_switcher *sw,
    every entry is considered. */
 void jw_game_switcher_resolve_thumbnails(jw_game_switcher *sw);
 
+/* Decode tile art on `loader`'s worker (borrowed; the caller owns its
+   lifetime and shuts it down). Each render uploads what the worker handed
+   back, decodes at most JW_SWITCHER_SYNC_DECODES_PER_FRAME existing
+   thumbnails itself, queues the rest (and the tiles just off screen), and
+   draws the placeholder for a tile still on its way. Art is decoded at
+   JW_COVER_THUMB_MAX through the launcher's thumbnail cache, so covers the
+   launcher has already thumbnailed are small files here. Art that fails to
+   decode is remembered by the loader and not tried again every frame. Set
+   after every reset. */
+void jw_game_switcher_set_art_loader(jw_game_switcher *sw, jw_cover_loader *loader);
+
 /* Move the selection by delta (callers pass +/-1), animating a single-tile
    slide. With 5+ entries the carousel is an infinite ring: stepping past either
    end wraps seamlessly to the other in the press direction. Below that the seam
@@ -103,7 +131,8 @@ bool jw_game_switcher_remove_selected(jw_game_switcher *sw);
 
 /* Draw the carousel (cover art + title + system) within the content rect.
    Renders a quiet centered empty state when there are no entries, and requests
-   an animation frame while a slide is in flight. */
+   an animation frame while a slide is in flight, and frames every 40 ms while
+   art is on its way. */
 void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h);
 
 #endif /* JW_LAUNCHER_GAME_SWITCHER_H */

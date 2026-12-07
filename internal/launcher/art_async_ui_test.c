@@ -6,8 +6,9 @@
    from the worker; the list pre-warm queues nearest the cursor first and
    fills one page either side; and the Grid pre-warm runs again only when its
    window moves or what it queued is gone. The first frame, drawn before input
-   exists, still decodes its on-screen art inline. Same TU as the launcher, so
-   the loaders under test are the ones it draws with. */
+   exists, still decodes its on-screen art inline. The Select switcher's tiles
+   go through the same loader and thumbnails. Same TU as the launcher, so the
+   loaders under test are the ones it draws with. */
 #define main jw_launcher_main
 #include "cmd/jawaka-launcher/main.c"
 #undef main
@@ -338,6 +339,92 @@ static void test_grid_prewarm_guard(jw_launcher_state *state) {
     puts("PASS grid pre-warm: pages either side, skipped while the window holds, again after a drop");
 }
 
+
+/* The Select switcher draws through the launcher's loader and thumbnails:
+   covers the launcher has thumbnailed are small files to it. Its first frame
+   after a game (before input init) decodes every on-screen tile inline;
+   later frames one, with the rest from the worker. */
+static void test_switcher_view(jw_launcher_state *state) {
+    enum { N = 6 };
+    char abs[N][PATH_MAX], dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s/switcher", g_root); aa_dirs(dir);
+    for (int i = 0; i < N; i++) {
+        snprintf(abs[i], sizeof(abs[i]), "%s/cover-%d.png", dir, i);
+        SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1000, 750, 32, SDL_PIXELFORMAT_RGBA32);
+        assert(s); SDL_FillRect(s, NULL, 0xff8040ff);
+        assert(!IMG_SavePNG(s, abs[i])); SDL_FreeSurface(s);
+    }
+    /* Browse them as the cover views do: each decodes once on the worker and
+       leaves its thumbnail behind. */
+    int w = 0, h = 0;
+    for (int i = 0; i < N; i++) {
+        bool pending = false;
+        SDL_Texture *t = NULL;
+        for (int round = 0; round < 400 && !t; round++) {
+            aa_frame();
+            t = jw__load_cover(state, abs[i], &w, &h, &pending);
+            if (!t) SDL_Delay(5);
+        }
+        assert(t && w == JW_COVER_THUMB_MAX);
+    }
+    aa_settle();
+    jw__drop_textures();
+
+    jw__open_switcher(NULL, state);
+    assert(state->switcher_open && state->switcher.art_loader == jw__covers());
+    jw_game_switcher *sw = &state->switcher;
+    sw->count = N;
+    for (int i = 0; i < N; i++) {
+        snprintf(sw->entries[i].system, sizeof(sw->entries[i].system), "GB");
+        snprintf(sw->entries[i].rom_path, sizeof(sw->entries[i].rom_path), "Roms/GB/C%d.gb", i);
+        snprintf(sw->entries[i].image_path, sizeof(sw->entries[i].image_path), "%s", abs[i]);
+    }
+
+    /* The first frame: the five on-screen tiles from their thumbnails here;
+       only the one past the window (entry 3, both ways round) goes to the
+       worker. */
+    g_defer_present = true;
+    jw__art_inline_frame = true;
+    aa_frame();
+    jw__render_switcher(state);
+    jw__art_inline_frame = false;
+    for (int i = 0; i < N; i++) {
+        if (i == 3) {
+            assert(!cat_cache_get(abs[i], NULL, NULL) && aa_on_its_way(abs[i]));
+        } else {
+            assert(cat_cache_get(abs[i], &w, &h) && w == JW_COVER_THUMB_MAX && h == 288);
+        }
+    }
+    aa_settle();
+
+    /* Any later frame: one inline, the rest from the worker. */
+    jw__drop_textures();
+    aa_frame();
+    jw__render_switcher(state);
+    assert(sw->art_sync_decodes == JW_SWITCHER_SYNC_DECODES_PER_FRAME);
+    int inline_count = 0;
+    for (int i = 0; i < N; i++) {
+        if (cat_cache_get(abs[i], NULL, NULL)) inline_count++;
+        else assert(aa_on_its_way(abs[i]));
+    }
+    assert(inline_count == 1 && cat_cache_get(abs[0], NULL, NULL));
+    int frames = 0, ready = 1;
+    while (ready < N && frames < 400) {
+        SDL_Delay(5);
+        aa_frame();
+        jw__render_switcher(state);
+        assert(sw->art_sync_decodes <= JW_SWITCHER_SYNC_DECODES_PER_FRAME);
+        frames++;
+        ready = 0;
+        for (int i = 0; i < N; i++) ready += cat_cache_get(abs[i], NULL, NULL) != NULL;
+    }
+    assert(ready == N);
+    g_defer_present = false;
+    state->switcher_open = false;
+    printf("PASS switcher: launcher thumbnails reused, first frame whole, then 1 inline and "
+           "the rest in %d frames\n", frames);
+}
+
 int main(void) {
     snprintf(g_root, sizeof(g_root), "/tmp/jw-art-async-XXXXXX"); assert(mkdtemp(g_root));
     char path[PATH_MAX], font[PATH_MAX];
@@ -364,6 +451,7 @@ int main(void) {
     test_first_frame_draws_whole(state);
     test_list_prewarm(state);
     test_grid_prewarm_guard(state);
+    test_switcher_view(state);
 
     jw_cover_loader_shutdown(jw__covers());
     free(state);

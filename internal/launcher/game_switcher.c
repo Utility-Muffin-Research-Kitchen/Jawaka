@@ -1,6 +1,7 @@
 #include "internal/launcher/game_switcher.h"
 #include "internal/i18n/i18n.h"
 #include "internal/core/title.h"
+#include "internal/launcher/cover_art.h"
 
 #include "internal/retroarch/states.h"
 #include "internal/storage/sources.h"
@@ -9,6 +10,7 @@
 #include "catastrophe_widgets.h"   /* cat_ui_feedback_emit */
 
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -400,36 +402,140 @@ bool jw_game_switcher_remove_selected(jw_game_switcher *sw) {
 
 /* ── Rendering ─────────────────────────────────────────────────────────── */
 
-static SDL_Texture *jw__switcher_cover(const jw_game_switcher *sw,
-                                       const jw_game_entry *entry,
-                                       int *out_w, int *out_h) {
+void jw_game_switcher_set_art_loader(jw_game_switcher *sw, jw_cover_loader *loader) {
+    if (sw) {
+        sw->art_loader = loader;
+    }
+}
+
+/* The absolute path of an entry's art, or false when it has none. */
+static bool jw__switcher_art_path(const jw_game_switcher *sw,
+                                  const jw_game_entry *entry,
+                                  char *out, size_t out_size) {
     if (!entry || !entry->image_path[0]) {
+        return false;
+    }
+    int n = entry->image_path[0] == '/'
+        ? snprintf(out, out_size, "%s", entry->image_path)
+        : snprintf(out, out_size, "%s/%s", sw->sdcard_root, entry->image_path);
+    return n > 0 && (size_t)n < out_size;
+}
+
+/* Upload a decoded surface, cache it under `key` and free the surface. */
+static SDL_Texture *jw__switcher_upload(const char *key, SDL_Surface *surf,
+                                        int *out_w, int *out_h) {
+    if (!surf) {
         return NULL;
     }
-    /* Sized to hold sdcard_root + '/' + image_path without truncation. */
-    char abs[PATH_MAX + sizeof(entry->image_path) + 1];
-    if (entry->image_path[0] == '/') {
-        snprintf(abs, sizeof(abs), "%s", entry->image_path);
-    } else {
-        snprintf(abs, sizeof(abs), "%s/%s", sw->sdcard_root, entry->image_path);
-    }
-
-    int w = 0, h = 0;
-    SDL_Texture *tex = cat_cache_get(abs, &w, &h);
+    int w = surf->w, h = surf->h;
+    SDL_Texture *tex = cat_texture_from_surface(surf);
+    SDL_FreeSurface(surf);
     if (!tex) {
-        tex = cat_load_image(abs);
-        if (!tex) {
-            return NULL;
-        }
-        if (SDL_QueryTexture(tex, NULL, NULL, &w, &h) != 0 || w <= 0 || h <= 0) {
-            SDL_DestroyTexture(tex);
-            return NULL;
-        }
-        cat_cache_put(abs, tex, w, h);
+        return NULL;
     }
+    cat_cache_put(key, tex, w, h);
     if (out_w) *out_w = w;
     if (out_h) *out_h = h;
     return tex;
+}
+
+/* Once a render, before the tiles: move what the worker handed back into the
+   texture cache, whoever asked (the tiles just off screen are never polled by
+   path), and keep frames coming while more is on its way. Art that is already
+   cached is dropped rather than replacing the texture. */
+static void jw__switcher_collect_art(jw_game_switcher *sw) {
+    jw_cover_loader *loader = sw->art_loader;
+    if (!loader || !loader->started) {
+        return;
+    }
+    char path[PATH_MAX];
+    void *ready = NULL;
+    for (int i = 0; i < JW_COVER_HANDBACK_MAX &&
+                    jw_cover_loader_drain(loader, path, sizeof(path), &ready); i++) {
+        if (cat_cache_get(path, NULL, NULL)) {
+            SDL_FreeSurface((SDL_Surface *)ready);
+            continue;
+        }
+        jw__switcher_upload(path, (SDL_Surface *)ready, NULL, NULL);
+    }
+    if (jw_cover_loader_delivering(loader)) {
+        cat_request_frame_in(40);
+    }
+}
+
+/* A tile's art: the texture when it is cached or arrives now, else NULL and
+   the tile draws the placeholder. *pending says it is on its way, so the
+   caller keeps frames coming.
+
+   On screen, an existing thumbnail may be decoded here while the render's
+   budget lasts (JW_SWITCHER_SYNC_DECODES_PER_FRAME, or every one on an
+   inline frame); everything else, and a tile just off screen (`on_screen`
+   false), goes to the worker, which decodes the thumbnail or, the first time,
+   the full art and writes the thumbnail, and hands the surface back. Art that
+   failed is not decoded again here: the loader only lets a spaced retry
+   through, and an exhausted failure stays the placeholder. */
+static SDL_Texture *jw__switcher_tile_art(jw_game_switcher *sw, const char *abs,
+                                          bool on_screen, int *out_w, int *out_h,
+                                          bool *pending) {
+    *pending = false;
+    SDL_Texture *tex = cat_cache_get(abs, out_w, out_h);
+    if (tex) {
+        return tex;
+    }
+    jw_cover_loader *loader = sw->art_loader;
+    if (!loader) {
+        return NULL;
+    }
+
+    /* Failed and not due a retry: the placeholder, without waking a worker. */
+    if (jw_cover_loader_is_failed(loader, abs)) {
+        return NULL;
+    }
+
+    char thumb[PATH_MAX];
+    const char *tp = jw_cover_thumb_path(abs, thumb, sizeof(thumb)) ? thumb : NULL;
+    bool budget = sw->art_inline_frame ||
+                  sw->art_sync_decodes < JW_SWITCHER_SYNC_DECODES_PER_FRAME;
+
+    if (!jw_cover_loader_ensure(loader)) {
+        /* No worker thread: decode here, one a render, and remember what
+           fails. */
+        if (!on_screen) {
+            return NULL;
+        }
+        if (!budget) {
+            *pending = true;
+            return NULL;
+        }
+        sw->art_sync_decodes++;
+        SDL_Surface *surf = cat_decode_thumbnail_surface(abs, tp, JW_COVER_THUMB_MAX);
+        if (!surf) {
+            jw_cover_loader_record_failure(loader, abs);
+            return NULL;
+        }
+        return jw__switcher_upload(abs, surf, out_w, out_h);
+    }
+
+    void *ready = NULL;
+    jw_cover_status status = jw_cover_loader_poll(loader, abs, &ready);
+    if (status == JW_COVER_READY) {
+        return jw__switcher_upload(abs, (SDL_Surface *)ready, out_w, out_h);
+    }
+    bool failed = status == JW_COVER_FAILED;
+    if (!failed && on_screen && budget && tp &&
+        !jw_cover_loader_is_pending(loader, abs) && cat_thumbnail_is_cached(abs, tp)) {
+        sw->art_sync_decodes++;
+        tex = jw__switcher_upload(abs, IMG_Load(tp), out_w, out_h);
+        if (tex) {
+            return tex;
+        }
+        /* A corrupt thumbnail: the worker decodes the art and rewrites it. */
+    }
+    /* A no-op while it is already on its way (an on-screen request moves a
+       queued off-screen one ahead), and for failed art only a due retry. */
+    jw_cover_loader_deliver(loader, abs, tp, JW_COVER_THUMB_MAX, on_screen);
+    *pending = !failed;
+    return NULL;
 }
 
 static void jw__switcher_draw_image_fit(SDL_Texture *tex, int tex_w, int tex_h,
@@ -472,9 +578,11 @@ static void jw__switcher_draw_tex_fill(SDL_Texture *tex, int x, int y, int box,
 }
 
 /* One carousel tile: cover art when available, otherwise a neutral placeholder
-   card with the system code centered so missing art still reads as a game. */
+   card with the system code centered so missing art still reads as a game.
+   Art still on its way draws the same placeholder. */
 static void jw__switcher_draw_tile(const jw_game_switcher *sw,
                                    const jw_game_entry *entry,
+                                   SDL_Texture *tex, int tw, int th,
                                    int cx, int cy, int size, uint8_t alpha,
                                    bool is_current) {
     ap_theme *theme = cat_get_theme();
@@ -489,8 +597,6 @@ static void jw__switcher_draw_tile(const jw_game_switcher *sw,
         return;
     }
 
-    int tw = 0, th = 0;
-    SDL_Texture *tex = jw__switcher_cover(sw, entry, &tw, &th);
     if (tex) {
         jw__switcher_draw_image_fit(tex, tw, th, x, y, box, box, alpha);
         return;
@@ -513,6 +619,53 @@ static void jw__switcher_draw_tile(const jw_game_switcher *sw,
         cat_draw_text(small, entry->system, x + (box - code_w) / 2,
                       py + ph / 2 - TTF_FontHeight(small) / 2, tc);
     }
+}
+
+/* Slots -3..+3 around the cursor cover the window (centre +/- 2 tiles) for
+   any slide offset in [-1, 1]. */
+#define JW__SWITCHER_SLOTS 7
+
+typedef struct {
+    int          idx;        /* entry, or -1 when the slot is past an end */
+    float        dist;       /* screen distance from the centre, in tiles */
+    SDL_Texture *tex;
+    int          tw, th;
+} jw__switcher_slot;
+
+/* Ask for every slot's art, nearest the centre first, so the render's inline
+   decode goes to the selection and the worker takes the rest in the order
+   they are seen. Slots past the window are asked for too, off screen, so a
+   step reveals a tile that is already there. */
+static bool jw__switcher_request_art(jw_game_switcher *sw, jw__switcher_slot *slots) {
+    bool pending = false;
+    int order[JW__SWITCHER_SLOTS];
+    for (int i = 0; i < JW__SWITCHER_SLOTS; i++) {
+        order[i] = i;
+    }
+    for (int i = 1; i < JW__SWITCHER_SLOTS; i++) {   /* insertion sort by distance */
+        int k = order[i], j = i - 1;
+        while (j >= 0 && fabsf(slots[order[j]].dist) > fabsf(slots[k].dist)) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = k;
+    }
+    for (int i = 0; i < JW__SWITCHER_SLOTS; i++) {
+        jw__switcher_slot *slot = &slots[order[i]];
+        if (slot->idx < 0 || (slot->idx == sw->current_index && sw->current_tex)) {
+            continue;
+        }
+        char abs[PATH_MAX];
+        if (!jw__switcher_art_path(sw, &sw->entries[slot->idx], abs, sizeof(abs))) {
+            continue;
+        }
+        bool on_screen = fabsf(slot->dist) <= 2.0f;
+        bool waiting = false;
+        slot->tex = jw__switcher_tile_art(sw, abs, on_screen, &slot->tw, &slot->th,
+                                          &waiting);
+        pending = pending || (waiting && on_screen);
+    }
+    return pending;
 }
 
 void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
@@ -568,18 +721,34 @@ void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
 
     /* Walk slots around the cursor. The window is center +/- 2 tiles; slots
        -3..+3 cover it for any voff in [-1, 1]. Each slot maps to a logical entry
-       by wrapping (infinite ring) or is skipped past the ends (clamp). Sides
-       first, center last so the active tile overlaps its neighbors. */
+       by wrapping (infinite ring) or is skipped past the ends (clamp). */
+    jw__switcher_slot slots[JW__SWITCHER_SLOTS];
+    for (int s = 0; s < JW__SWITCHER_SLOTS; s++) {
+        int k = s - 3;
+        int idx = sw->cursor + k;
+        if (loops) {
+            idx = (idx % sw->count + sw->count) % sw->count;
+        } else if (idx < 0 || idx >= sw->count) {
+            idx = -1;
+        }
+        slots[s] = (jw__switcher_slot){ .idx = idx, .dist = (float)k - voff };
+    }
+
+    /* Art first, then the draw. */
+    sw->art_sync_decodes = 0;
+    jw__switcher_collect_art(sw);
+    if (jw__switcher_request_art(sw, slots)) {
+        cat_request_frame_in(40);      /* look again until the art is there */
+    }
+
+    /* Sides first, center last so the active tile overlaps its neighbors. */
     for (int pass = 0; pass < 2; pass++) {
-        for (int k = -3; k <= 3; k++) {
-            int idx = sw->cursor + k;
-            if (loops) {
-                idx = (idx % sw->count + sw->count) % sw->count;
-            } else if (idx < 0 || idx >= sw->count) {
+        for (int s = 0; s < JW__SWITCHER_SLOTS; s++) {
+            const jw__switcher_slot *slot = &slots[s];
+            if (slot->idx < 0) {
                 continue;
             }
-
-            float dist = (float)k - voff;
+            float dist = slot->dist;
             float adist = fabsf(dist);
             if (adist > 2.0f) {
                 continue;
@@ -592,8 +761,9 @@ void jw_game_switcher_render(jw_game_switcher *sw, int x, int y, int w, int h) {
             int size_px = (int)((1.0f - c) * (float)side_size + c * (float)center_size);
             uint8_t alpha = (uint8_t)((1.0f - c) * 110.0f + c * 255.0f);
             int cx = cx0 + (int)(dist * (float)spacing);
-            jw__switcher_draw_tile(sw, &sw->entries[idx], cx, cy, size_px, alpha,
-                                   idx == sw->current_index);
+            jw__switcher_draw_tile(sw, &sw->entries[slot->idx], slot->tex,
+                                   slot->tw, slot->th, cx, cy, size_px, alpha,
+                                   slot->idx == sw->current_index);
         }
     }
 
