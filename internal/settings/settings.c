@@ -1588,9 +1588,222 @@ static bool jw__load_hidden_games(jw_settings_ui *ui) {
     return true;
 }
 
-void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
-                          const char *initial_theme_name,
-                          const char *socket_path) {
+/* The ui fields the persisted settings set; part of jw_settings_ui_init_read(),
+   so no SDL and no Catastrophe state. */
+static void jw__settings_read_values(jw_settings_ui *ui, const char *db_path,
+                                     char values[JW_SETTING_COUNT][JW_SETTINGS_VALUE_MAX],
+                                     const unsigned char found[JW_SETTING_COUNT]) {
+    if (jw__setting_has(values, found, JW_SETTING_PILL_SHAPE_INDEX)) {
+        int idx = atoi(values[JW_SETTING_PILL_SHAPE_INDEX]);
+        if (idx >= 0 && idx < JW_SETTINGS_PILL_SHAPE_COUNT)
+            ui->pill_shape_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_FONT_FAMILY_INDEX)) {
+        int idx = atoi(values[JW_SETTING_FONT_FAMILY_INDEX]);
+        if (idx >= 0 && idx < JW_APPEARANCE_FONT_FAMILY_COUNT)
+            ui->font_family_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_FONT_SIZE_INDEX)) {
+        int idx = atoi(values[JW_SETTING_FONT_SIZE_INDEX]);
+        if (idx >= 0 && idx < JW_SETTINGS_FONT_SIZE_COUNT)
+            ui->font_size_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_TAB_GLIDE))
+        ui->tab_glide = (strcmp(values[JW_SETTING_TAB_GLIDE], "0") != 0) ? 1 : 0;
+    if (jw__setting_has(values, found, JW_SETTING_ROUND_COVER_ART))
+        ui->round_cover_art = (strcmp(values[JW_SETTING_ROUND_COVER_ART], "0") != 0) ? 1 : 0;
+    {
+        char chan[16] = "";
+        if (jw_db_get_setting(db_path, "update_channel", chan, sizeof(chan)) == 0)
+            ui->update_channel_index = (strcmp(chan, "beta") == 0)
+                ? JW_UPDATE_CHANNEL_BETA_IDX : JW_UPDATE_CHANNEL_STABLE_IDX;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_HINTS))
+        ui->show_hints = (strcmp(values[JW_SETTING_SHOW_HINTS], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_CLOCK_STYLE_INDEX)) {
+        int idx = atoi(values[JW_SETTING_CLOCK_STYLE_INDEX]);
+        if (idx >= 0 && idx < JW_SETTINGS_CLOCK_STYLE_COUNT)
+            ui->clock_style_index = idx;
+    }
+    /* These three are 64-byte fields by design, and the value row is
+       now wide enough to hold a longer one, so say where the cut is
+       rather than leaving it to whichever buffer happens to be smaller. */
+    if (jw__setting_has(values, found, JW_SETTING_TIMEZONE))
+        snprintf(ui->timezone, sizeof(ui->timezone), "%.63s",
+                 values[JW_SETTING_TIMEZONE]);
+    if (jw__setting_has(values, found, JW_SETTING_SS_USER))
+        snprintf(ui->ss_username, sizeof(ui->ss_username), "%.63s",
+                 values[JW_SETTING_SS_USER]);
+    if (jw__setting_has(values, found, JW_SETTING_SS_VERIFIED))
+        ui->ss_verified = (strcmp(values[JW_SETTING_SS_VERIFIED], "1") == 0);
+    if (jw__setting_has(values, found, JW_SETTING_SS_MAXTHREADS))
+        ui->ss_max_threads = atoi(values[JW_SETTING_SS_MAXTHREADS]);
+    if (jw__setting_has(values, found, JW_SETTING_SS_REQUESTS_TODAY))
+        ui->ss_requests_today = atoi(values[JW_SETTING_SS_REQUESTS_TODAY]);
+    if (jw__setting_has(values, found, JW_SETTING_SS_MAX_REQUESTS))
+        ui->ss_max_requests = atoi(values[JW_SETTING_SS_MAX_REQUESTS]);
+    ui->scrape_artwork_included = jw__scrape_csv_to_order(
+        jw__setting_has(values, found, JW_SETTING_SCRAPE_ARTWORK_PRIO)
+            ? values[JW_SETTING_SCRAPE_ARTWORK_PRIO] : NULL,
+        jw_ss_media_types, jw_ss_media_types_count,
+        jw_ss_default_artwork_priority,
+        jw_ss_default_artwork_priority_count,
+        ui->scrape_artwork_order);
+    ui->scrape_region_included = jw__scrape_csv_to_order(
+        jw__setting_has(values, found, JW_SETTING_SCRAPE_REGION_PRIO)
+            ? values[JW_SETTING_SCRAPE_REGION_PRIO] : NULL,
+        jw_ss_regions, jw_ss_regions_count,
+        jw_ss_default_region_priority,
+        jw_ss_default_region_priority_count,
+        ui->scrape_region_order);
+    /* JW_SETTING_RA_USER is loaded through the account validator
+       below, never copied (and truncated) from the raw row. */
+    ui->ra_pass_unwritable =
+        (jw__setting_has(values, found, JW_SETTING_RA_PASS) &&
+         jw_retroarch_cfg_value_form(values[JW_SETTING_RA_PASS]) ==
+             JW_RA_CFG_UNWRITABLE) ||
+        (jw__setting_has(values, found, JW_SETTING_RA_USER) &&
+         jw_retroarch_cfg_value_form(values[JW_SETTING_RA_USER]) ==
+             JW_RA_CFG_UNWRITABLE);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_BATTERY))
+        ui->show_battery = (strcmp(values[JW_SETTING_SHOW_BATTERY], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_BATTERY_LEVEL))
+        ui->show_battery_level = (strcmp(values[JW_SETTING_SHOW_BATTERY_LEVEL], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_WIFI))
+        ui->show_wifi = (strcmp(values[JW_SETTING_SHOW_WIFI], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_BLUETOOTH))
+        ui->show_bluetooth = (strcmp(values[JW_SETTING_SHOW_BLUETOOTH], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_VOLUME))
+        ui->show_volume = (strcmp(values[JW_SETTING_SHOW_VOLUME], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_COLOR_SCHEME_INDEX)) {
+        int idx = atoi(values[JW_SETTING_COLOR_SCHEME_INDEX]);
+        if (idx >= 0 && idx < JW_COLOR_SCHEME_COUNT)
+            ui->color_scheme_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_STARTUP_TAB_INDEX)) {
+        int idx = atoi(values[JW_SETTING_STARTUP_TAB_INDEX]);
+        if (idx >= 0 && idx < JW_STARTUP_TAB_COUNT)
+            ui->startup_tab_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_SYSTEM_ICON_PACK_INDEX)) {
+        int idx = atoi(values[JW_SETTING_SYSTEM_ICON_PACK_INDEX]);
+        if (idx >= 0 && idx < JW_SYSTEM_ICON_PACK_COUNT)
+            ui->system_icon_pack_index = idx;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_USER_THEME))
+        snprintf(ui->user_theme_dir, sizeof(ui->user_theme_dir), "%s",
+                 values[JW_SETTING_USER_THEME]);
+    if (jw__setting_has(values, found, JW_SETTING_GRID_DENSITY_INDEX)) {
+        int idx = atoi(values[JW_SETTING_GRID_DENSITY_INDEX]);
+        if (idx >= 0 && idx < JW_GRID_DENSITY_COUNT)
+            ui->grid_density_index = idx;
+    }
+    jw__parse_home_tab_order(
+        jw__setting_has(values, found, JW_SETTING_HOME_TAB_ORDER)
+            ? values[JW_SETTING_HOME_TAB_ORDER] : NULL,
+        ui->home_tab_order, ui->home_tab_hidden, &ui->home_tab_visible);
+#ifdef PLATFORM_MLP1
+    {
+        /* Resolve through the shared model so a hand-edited or
+           half-written database lands on the same bindings the daemon
+           will pick: unparseable falls back to the default, and a
+           collision disables the lower-priority action. */
+        /* found[] directly, not jw__setting_has(): that helper treats
+           an empty value as absent, but the shortcut model draws the
+           line between "no row" (keep the default) and "a row that
+           says nothing readable" (disable). Going through the helper
+           would make Settings show a default where jawakad disables
+           the action -- the precise disagreement this shared model
+           exists to prevent. */
+        const char *shortcut_values[JW_INPUT_SHORTCUT_ACTION_COUNT];
+        shortcut_values[JW_INPUT_SHORTCUT_GAME_SWITCHER] =
+            found[JW_SETTING_SHORTCUT_SWITCHER]
+                ? values[JW_SETTING_SHORTCUT_SWITCHER] : NULL;
+        shortcut_values[JW_INPUT_SHORTCUT_SCREENSHOT] =
+            found[JW_SETTING_SHORTCUT_SCREENSHOT]
+                ? values[JW_SETTING_SHORTCUT_SCREENSHOT] : NULL;
+        shortcut_values[JW_INPUT_SHORTCUT_RECORDING] =
+            found[JW_SETTING_SHORTCUT_RECORDING]
+                ? values[JW_SETTING_SHORTCUT_RECORDING] : NULL;
+        (void)jw_input_shortcuts_resolve(shortcut_values, &ui->shortcuts,
+                                         NULL, NULL);
+    }
+#endif
+    /* Stored as seconds (what the daemon reads); map back to the label index. */
+    if (jw__setting_has(values, found, JW_SETTING_AUTO_SLEEP_SECONDS)) {
+        int seconds = atoi(values[JW_SETTING_AUTO_SLEEP_SECONDS]);
+        for (int i = 0; i < JW_AUTO_SLEEP_COUNT; i++) {
+            if (kAutoSleepSeconds[i] == seconds) { ui->auto_sleep_index = i; break; }
+        }
+    }
+    if (jw__setting_has(values, found, JW_SETTING_POWER_HARD_CUT_SECONDS))
+        ui->force_off_hold_index =
+            jw__force_off_hold_index(values[JW_SETTING_POWER_HARD_CUT_SECONDS]);
+    if (jw__setting_has(values, found, JW_SETTING_BOOT_SPLASH_ENABLED))
+        ui->boot_splash_enabled = (strcmp(values[JW_SETTING_BOOT_SPLASH_ENABLED], "0") != 0);
+    /* Opt-in: anything but "1" (missing, invalid) is Off, as in the daemon. */
+    if (jw__setting_has(values, found, JW_SETTING_SAVE_STATE_ON_POWER_HOLD))
+        ui->power_hold_save_enabled =
+            (strcmp(values[JW_SETTING_SAVE_STATE_ON_POWER_HOLD], "1") == 0);
+    if (jw__setting_has(values, found, JW_SETTING_RESUME_GAME_ON_BOOT))
+        ui->boot_resume_enabled =
+            (strcmp(values[JW_SETTING_RESUME_GAME_ON_BOOT], "1") == 0);
+    if (jw__setting_has(values, found, JW_SETTING_SHOW_FOLDERS))
+        ui->show_folders =
+            (strcmp(values[JW_SETTING_SHOW_FOLDERS], "1") == 0);
+    if (jw__setting_has(values, found, JW_SETTING_SCREENSHOTS_ENABLED))
+        ui->screenshots_enabled = (strcmp(values[JW_SETTING_SCREENSHOTS_ENABLED], "1") == 0);
+    if (jw__setting_has(values, found, JW_SETTING_RECORDING_ENABLED))
+        ui->recording_enabled = (strcmp(values[JW_SETTING_RECORDING_ENABLED], "1") == 0);
+    /* These two default ON, so an absent key must not read as off -- test
+       against "0" rather than for "1" the way the opt-in flags do. */
+    if (jw__setting_has(values, found, JW_SETTING_RECORDING_SPLIT))
+        ui->recording_split = (strcmp(values[JW_SETTING_RECORDING_SPLIT], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_RECORDING_KEEP_SRC))
+        ui->recording_keep_src = (strcmp(values[JW_SETTING_RECORDING_KEEP_SRC], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_REFRESH_RATE_HZ)) {
+        int hz = atoi(values[JW_SETTING_REFRESH_RATE_HZ]);
+        if (jw__is_panel_refresh_hz(hz)) ui->refresh_rate_hz = hz;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_COLOR_TEMP_K)) {
+        int k = atoi(values[JW_SETTING_COLOR_TEMP_K]);
+        if (k > 0) ui->color_temp_kelvin = jw_platform_clamp_color_temp_k(k);
+    }
+    if (jw__setting_has(values, found, JW_SETTING_BFI_ENABLED))
+        ui->bfi_enabled = (strcmp(values[JW_SETTING_BFI_ENABLED], "0") != 0);
+    if (jw__setting_has(values, found, JW_SETTING_HDMI_OUTPUT_MODE)) {
+        int m = atoi(values[JW_SETTING_HDMI_OUTPUT_MODE]);
+        if (m >= 0 && m <= 2) ui->hdmi_output_mode = m;
+    }
+    if (jw__setting_has(values, found, JW_SETTING_GAME_PERFORMANCE_PROFILE)) {
+        jw_platform_perf_profile profile;
+        if (jw_platform_parse_perf_profile(
+                values[JW_SETTING_GAME_PERFORMANCE_PROFILE], &profile)) {
+            ui->game_perf_profile = jw__game_perf_index_for_profile(profile);
+        }
+    }
+    if (jw__setting_has(values, found, JW_SETTING_PLATFORM_BRIGHTNESS_PERCENT))
+        ui->brightness_percent = jw_platform_clamp_brightness_percent(
+            atoi(values[JW_SETTING_PLATFORM_BRIGHTNESS_PERCENT]));
+    if (jw__setting_has(values, found, JW_SETTING_PLATFORM_VOLUME_PERCENT)) {
+        int volume = atoi(values[JW_SETTING_PLATFORM_VOLUME_PERCENT]);
+        if (volume < 0) volume = 0;
+        if (volume > 100) volume = 100;
+        ui->volume_percent = volume;
+        ui->audio_volumes[JW_PLATFORM_AUDIO_OUTPUT_SPEAKER] = volume;
+    }
+}
+
+/* The settings jw_settings_ui_init_read() read, until _finish applies them. */
+static struct {
+    const jw_settings_ui *ui;   /* NULL: nothing pending */
+    char values[JW_SETTING_COUNT][JW_SETTINGS_VALUE_MAX];
+    unsigned char found[JW_SETTING_COUNT];
+} jw__settings_pending;
+
+void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
+                               const char *initial_theme_name,
+                               const char *socket_path) {
     if (!ui) return;
     memset(ui, 0, sizeof(*ui));
     ui->open   = false;
@@ -1699,11 +1912,6 @@ void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
     ui->rumble_ui = false;        /* interface buzzes opt-in */
     ui->rumble_game = true;       /* in-game rumble default on */
     ui->rumble_strength = JW_RUMBLE_DEFAULT_STRENGTH;
-    {
-        cat_launcher_layout lay = cat_get_stylesheet()->launcher.layout;
-        ui->layout_mode = (lay == CAT_LAUNCHER_GRID) ? 2
-                        : (lay == CAT_LAUNCHER_COVERFLOW) ? 1 : 0;
-    }
     /* Absent key == Automatic, so a fresh install keeps the historical
        layout-driven artwork without a migration or a default row write. */
     ui->system_icon_pack_index = JW_SYSTEM_ICON_PACK_AUTO;
@@ -1742,219 +1950,42 @@ void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
 
     /* Restore persisted overrides. The index reads below keep the settings
        UI's own state in sync with the DB; the theme itself (all 7 colors,
-       pill shape, font size) is applied by the shared override helper. */
-    if (ui->db_path[0]) {
-        char values[JW_SETTING_COUNT][JW_SETTINGS_VALUE_MAX];
-        unsigned char found[JW_SETTING_COUNT];
-        if (jw__load_setting_values(db_path, values, found) == 0) {
-            if (jw__setting_has(values, found, JW_SETTING_PILL_SHAPE_INDEX)) {
-                int idx = atoi(values[JW_SETTING_PILL_SHAPE_INDEX]);
-                if (idx >= 0 && idx < JW_SETTINGS_PILL_SHAPE_COUNT)
-                    ui->pill_shape_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_FONT_FAMILY_INDEX)) {
-                int idx = atoi(values[JW_SETTING_FONT_FAMILY_INDEX]);
-                if (idx >= 0 && idx < JW_APPEARANCE_FONT_FAMILY_COUNT)
-                    ui->font_family_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_FONT_SIZE_INDEX)) {
-                int idx = atoi(values[JW_SETTING_FONT_SIZE_INDEX]);
-                if (idx >= 0 && idx < JW_SETTINGS_FONT_SIZE_COUNT)
-                    ui->font_size_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_TAB_GLIDE))
-                ui->tab_glide = (strcmp(values[JW_SETTING_TAB_GLIDE], "0") != 0) ? 1 : 0;
-            if (jw__setting_has(values, found, JW_SETTING_ROUND_COVER_ART))
-                ui->round_cover_art = (strcmp(values[JW_SETTING_ROUND_COVER_ART], "0") != 0) ? 1 : 0;
-            {
-                char chan[16] = "";
-                if (jw_db_get_setting(db_path, "update_channel", chan, sizeof(chan)) == 0)
-                    ui->update_channel_index = (strcmp(chan, "beta") == 0)
-                        ? JW_UPDATE_CHANNEL_BETA_IDX : JW_UPDATE_CHANNEL_STABLE_IDX;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_HINTS))
-                ui->show_hints = (strcmp(values[JW_SETTING_SHOW_HINTS], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_CLOCK_STYLE_INDEX)) {
-                int idx = atoi(values[JW_SETTING_CLOCK_STYLE_INDEX]);
-                if (idx >= 0 && idx < JW_SETTINGS_CLOCK_STYLE_COUNT)
-                    ui->clock_style_index = idx;
-            }
-            /* These three are 64-byte fields by design, and the value row is
-               now wide enough to hold a longer one, so say where the cut is
-               rather than leaving it to whichever buffer happens to be smaller. */
-            if (jw__setting_has(values, found, JW_SETTING_TIMEZONE))
-                snprintf(ui->timezone, sizeof(ui->timezone), "%.63s",
-                         values[JW_SETTING_TIMEZONE]);
-            if (jw__setting_has(values, found, JW_SETTING_SS_USER))
-                snprintf(ui->ss_username, sizeof(ui->ss_username), "%.63s",
-                         values[JW_SETTING_SS_USER]);
-            if (jw__setting_has(values, found, JW_SETTING_SS_VERIFIED))
-                ui->ss_verified = (strcmp(values[JW_SETTING_SS_VERIFIED], "1") == 0);
-            if (jw__setting_has(values, found, JW_SETTING_SS_MAXTHREADS))
-                ui->ss_max_threads = atoi(values[JW_SETTING_SS_MAXTHREADS]);
-            if (jw__setting_has(values, found, JW_SETTING_SS_REQUESTS_TODAY))
-                ui->ss_requests_today = atoi(values[JW_SETTING_SS_REQUESTS_TODAY]);
-            if (jw__setting_has(values, found, JW_SETTING_SS_MAX_REQUESTS))
-                ui->ss_max_requests = atoi(values[JW_SETTING_SS_MAX_REQUESTS]);
-            ui->scrape_artwork_included = jw__scrape_csv_to_order(
-                jw__setting_has(values, found, JW_SETTING_SCRAPE_ARTWORK_PRIO)
-                    ? values[JW_SETTING_SCRAPE_ARTWORK_PRIO] : NULL,
-                jw_ss_media_types, jw_ss_media_types_count,
-                jw_ss_default_artwork_priority,
-                jw_ss_default_artwork_priority_count,
-                ui->scrape_artwork_order);
-            ui->scrape_region_included = jw__scrape_csv_to_order(
-                jw__setting_has(values, found, JW_SETTING_SCRAPE_REGION_PRIO)
-                    ? values[JW_SETTING_SCRAPE_REGION_PRIO] : NULL,
-                jw_ss_regions, jw_ss_regions_count,
-                jw_ss_default_region_priority,
-                jw_ss_default_region_priority_count,
-                ui->scrape_region_order);
-            /* JW_SETTING_RA_USER is loaded through the account validator
-               below, never copied (and truncated) from the raw row. */
-            ui->ra_pass_unwritable =
-                (jw__setting_has(values, found, JW_SETTING_RA_PASS) &&
-                 jw_retroarch_cfg_value_form(values[JW_SETTING_RA_PASS]) ==
-                     JW_RA_CFG_UNWRITABLE) ||
-                (jw__setting_has(values, found, JW_SETTING_RA_USER) &&
-                 jw_retroarch_cfg_value_form(values[JW_SETTING_RA_USER]) ==
-                     JW_RA_CFG_UNWRITABLE);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_BATTERY))
-                ui->show_battery = (strcmp(values[JW_SETTING_SHOW_BATTERY], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_BATTERY_LEVEL))
-                ui->show_battery_level = (strcmp(values[JW_SETTING_SHOW_BATTERY_LEVEL], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_WIFI))
-                ui->show_wifi = (strcmp(values[JW_SETTING_SHOW_WIFI], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_BLUETOOTH))
-                ui->show_bluetooth = (strcmp(values[JW_SETTING_SHOW_BLUETOOTH], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_VOLUME))
-                ui->show_volume = (strcmp(values[JW_SETTING_SHOW_VOLUME], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_COLOR_SCHEME_INDEX)) {
-                int idx = atoi(values[JW_SETTING_COLOR_SCHEME_INDEX]);
-                if (idx >= 0 && idx < JW_COLOR_SCHEME_COUNT)
-                    ui->color_scheme_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_STARTUP_TAB_INDEX)) {
-                int idx = atoi(values[JW_SETTING_STARTUP_TAB_INDEX]);
-                if (idx >= 0 && idx < JW_STARTUP_TAB_COUNT)
-                    ui->startup_tab_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_SYSTEM_ICON_PACK_INDEX)) {
-                int idx = atoi(values[JW_SETTING_SYSTEM_ICON_PACK_INDEX]);
-                if (idx >= 0 && idx < JW_SYSTEM_ICON_PACK_COUNT)
-                    ui->system_icon_pack_index = idx;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_USER_THEME))
-                snprintf(ui->user_theme_dir, sizeof(ui->user_theme_dir), "%s",
-                         values[JW_SETTING_USER_THEME]);
-            if (jw__setting_has(values, found, JW_SETTING_GRID_DENSITY_INDEX)) {
-                int idx = atoi(values[JW_SETTING_GRID_DENSITY_INDEX]);
-                if (idx >= 0 && idx < JW_GRID_DENSITY_COUNT)
-                    ui->grid_density_index = idx;
-            }
-            jw__parse_home_tab_order(
-                jw__setting_has(values, found, JW_SETTING_HOME_TAB_ORDER)
-                    ? values[JW_SETTING_HOME_TAB_ORDER] : NULL,
-                ui->home_tab_order, ui->home_tab_hidden, &ui->home_tab_visible);
-#ifdef PLATFORM_MLP1
-            {
-                /* Resolve through the shared model so a hand-edited or
-                   half-written database lands on the same bindings the daemon
-                   will pick: unparseable falls back to the default, and a
-                   collision disables the lower-priority action. */
-                /* found[] directly, not jw__setting_has(): that helper treats
-                   an empty value as absent, but the shortcut model draws the
-                   line between "no row" (keep the default) and "a row that
-                   says nothing readable" (disable). Going through the helper
-                   would make Settings show a default where jawakad disables
-                   the action -- the precise disagreement this shared model
-                   exists to prevent. */
-                const char *shortcut_values[JW_INPUT_SHORTCUT_ACTION_COUNT];
-                shortcut_values[JW_INPUT_SHORTCUT_GAME_SWITCHER] =
-                    found[JW_SETTING_SHORTCUT_SWITCHER]
-                        ? values[JW_SETTING_SHORTCUT_SWITCHER] : NULL;
-                shortcut_values[JW_INPUT_SHORTCUT_SCREENSHOT] =
-                    found[JW_SETTING_SHORTCUT_SCREENSHOT]
-                        ? values[JW_SETTING_SHORTCUT_SCREENSHOT] : NULL;
-                shortcut_values[JW_INPUT_SHORTCUT_RECORDING] =
-                    found[JW_SETTING_SHORTCUT_RECORDING]
-                        ? values[JW_SETTING_SHORTCUT_RECORDING] : NULL;
-                (void)jw_input_shortcuts_resolve(shortcut_values, &ui->shortcuts,
-                                                 NULL, NULL);
-            }
-#endif
-            /* Stored as seconds (what the daemon reads); map back to the label index. */
-            if (jw__setting_has(values, found, JW_SETTING_AUTO_SLEEP_SECONDS)) {
-                int seconds = atoi(values[JW_SETTING_AUTO_SLEEP_SECONDS]);
-                for (int i = 0; i < JW_AUTO_SLEEP_COUNT; i++) {
-                    if (kAutoSleepSeconds[i] == seconds) { ui->auto_sleep_index = i; break; }
-                }
-            }
-            if (jw__setting_has(values, found, JW_SETTING_POWER_HARD_CUT_SECONDS))
-                ui->force_off_hold_index =
-                    jw__force_off_hold_index(values[JW_SETTING_POWER_HARD_CUT_SECONDS]);
-            if (jw__setting_has(values, found, JW_SETTING_BOOT_SPLASH_ENABLED))
-                ui->boot_splash_enabled = (strcmp(values[JW_SETTING_BOOT_SPLASH_ENABLED], "0") != 0);
-            /* Opt-in: anything but "1" (missing, invalid) is Off, as in the daemon. */
-            if (jw__setting_has(values, found, JW_SETTING_SAVE_STATE_ON_POWER_HOLD))
-                ui->power_hold_save_enabled =
-                    (strcmp(values[JW_SETTING_SAVE_STATE_ON_POWER_HOLD], "1") == 0);
-            if (jw__setting_has(values, found, JW_SETTING_RESUME_GAME_ON_BOOT))
-                ui->boot_resume_enabled =
-                    (strcmp(values[JW_SETTING_RESUME_GAME_ON_BOOT], "1") == 0);
-            if (jw__setting_has(values, found, JW_SETTING_SHOW_FOLDERS))
-                ui->show_folders =
-                    (strcmp(values[JW_SETTING_SHOW_FOLDERS], "1") == 0);
-            if (jw__setting_has(values, found, JW_SETTING_SCREENSHOTS_ENABLED))
-                ui->screenshots_enabled = (strcmp(values[JW_SETTING_SCREENSHOTS_ENABLED], "1") == 0);
-            if (jw__setting_has(values, found, JW_SETTING_RECORDING_ENABLED))
-                ui->recording_enabled = (strcmp(values[JW_SETTING_RECORDING_ENABLED], "1") == 0);
-            /* These two default ON, so an absent key must not read as off -- test
-               against "0" rather than for "1" the way the opt-in flags do. */
-            if (jw__setting_has(values, found, JW_SETTING_RECORDING_SPLIT))
-                ui->recording_split = (strcmp(values[JW_SETTING_RECORDING_SPLIT], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_RECORDING_KEEP_SRC))
-                ui->recording_keep_src = (strcmp(values[JW_SETTING_RECORDING_KEEP_SRC], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_REFRESH_RATE_HZ)) {
-                int hz = atoi(values[JW_SETTING_REFRESH_RATE_HZ]);
-                if (jw__is_panel_refresh_hz(hz)) ui->refresh_rate_hz = hz;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_COLOR_TEMP_K)) {
-                int k = atoi(values[JW_SETTING_COLOR_TEMP_K]);
-                if (k > 0) ui->color_temp_kelvin = jw_platform_clamp_color_temp_k(k);
-            }
-            if (jw__setting_has(values, found, JW_SETTING_BFI_ENABLED))
-                ui->bfi_enabled = (strcmp(values[JW_SETTING_BFI_ENABLED], "0") != 0);
-            if (jw__setting_has(values, found, JW_SETTING_HDMI_OUTPUT_MODE)) {
-                int m = atoi(values[JW_SETTING_HDMI_OUTPUT_MODE]);
-                if (m >= 0 && m <= 2) ui->hdmi_output_mode = m;
-            }
-            if (jw__setting_has(values, found, JW_SETTING_GAME_PERFORMANCE_PROFILE)) {
-                jw_platform_perf_profile profile;
-                if (jw_platform_parse_perf_profile(
-                        values[JW_SETTING_GAME_PERFORMANCE_PROFILE], &profile)) {
-                    ui->game_perf_profile = jw__game_perf_index_for_profile(profile);
-                }
-            }
-            if (jw__setting_has(values, found, JW_SETTING_PLATFORM_BRIGHTNESS_PERCENT))
-                ui->brightness_percent = jw_platform_clamp_brightness_percent(
-                    atoi(values[JW_SETTING_PLATFORM_BRIGHTNESS_PERCENT]));
-            if (jw__setting_has(values, found, JW_SETTING_PLATFORM_VOLUME_PERCENT)) {
-                int volume = atoi(values[JW_SETTING_PLATFORM_VOLUME_PERCENT]);
-                if (volume < 0) volume = 0;
-                if (volume > 100) volume = 100;
-                ui->volume_percent = volume;
-                ui->audio_volumes[JW_PLATFORM_AUDIO_OUTPUT_SPEAKER] = volume;
-            }
-
-            jw__apply_persisted_overrides_from_values(values, found);
-
-            /* Fresh install (no color ever persisted) → default to the Leaf scheme,
-               the project's identity theme. Returning users keep their colors. */
-            if (!jw__setting_has(values, found, JW_SETTING_ACCENT_COLOR))
-                jw__apply_color_scheme(ui, JW_COLOR_SCHEME_DEFAULT, NULL);
-        }
+       pill shape, font size) is applied by the shared override helper in
+       jw_settings_ui_init_finish(). */
+    jw__settings_pending.ui = NULL;
+    if (ui->db_path[0] &&
+        jw__load_setting_values(db_path, jw__settings_pending.values,
+                                jw__settings_pending.found) == 0) {
+        jw__settings_read_values(ui, db_path, jw__settings_pending.values,
+                                 jw__settings_pending.found);
+        jw__settings_pending.ui = ui;
     }
+}
+
+void jw_settings_ui_init_finish(jw_settings_ui *ui) {
+    if (!ui) return;
+    {
+        cat_launcher_layout lay = cat_get_stylesheet()->launcher.layout;
+        ui->layout_mode = (lay == CAT_LAUNCHER_GRID) ? 2
+                        : (lay == CAT_LAUNCHER_COVERFLOW) ? 1 : 0;
+    }
+    if (jw__settings_pending.ui != ui) return;
+    jw__settings_pending.ui = NULL;
+    jw__apply_persisted_overrides_from_values(jw__settings_pending.values,
+                                              jw__settings_pending.found);
+
+    /* Fresh install (no color ever persisted) → default to the Leaf scheme,
+       the project's identity theme. Returning users keep their colors. */
+    if (!jw__setting_has(jw__settings_pending.values, jw__settings_pending.found,
+                         JW_SETTING_ACCENT_COLOR))
+        jw__apply_color_scheme(ui, JW_COLOR_SCHEME_DEFAULT, NULL);
+}
+
+void jw_settings_ui_init(jw_settings_ui *ui, const char *db_path,
+                          const char *initial_theme_name,
+                          const char *socket_path) {
+    jw_settings_ui_init_read(ui, db_path, initial_theme_name, socket_path);
+    jw_settings_ui_init_finish(ui);
 }
 
 void jw_settings_ui_enter(jw_settings_ui *ui) {
