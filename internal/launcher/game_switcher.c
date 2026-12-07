@@ -200,7 +200,7 @@ typedef struct jw_switcher_thumb_job {
     pthread_cond_t  cond;
     int             refs;
     bool            done;
-    jw_storage_source_list *sources;   /* NULL when unresolved; the thread's */
+    jw_storage_source_list *sources;   /* the thread's; NULL when unresolved or done */
     char            states_dir[PATH_MAX];
     int             count;
     char            rom[JW_GAME_SWITCHER_MAX][JW__SWITCHER_PATH_LEN];
@@ -225,6 +225,9 @@ static void *jw__thumb_job_run(void *arg) {
     jw__switcher_find_thumbs(job->sources, job->states_dir, job->count,
                              (const char (*)[JW__SWITCHER_PATH_LEN])job->rom,
                              job->thumb);
+    /* ~450 KB: not kept for a switcher that is closed before it collects. */
+    free(job->sources);
+    job->sources = NULL;
     pthread_mutex_lock(&job->lock);
     job->done = true;
     pthread_cond_broadcast(&job->cond);
