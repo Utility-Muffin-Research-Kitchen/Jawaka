@@ -40,6 +40,7 @@ static long jw__read_long_file(const char *path) {
     return strtol(buf, NULL, 10);
 }
 
+#ifndef JW_OS_XYLEM
 /* Stock LoongOS version lives in /loong/loong_version as JSON:
    {"verInner":...,"verShow":"1.3.0.32"}. Extract verShow without a JSON dep. */
 static void jw__read_stock_version(char *out, size_t out_size) {
@@ -58,6 +59,45 @@ static void jw__read_stock_version(char *out, size_t out_size) {
     memcpy(out, p, len);
     out[len] = '\0';
 }
+#else
+/* One os-release value without its quotes: KEY="value", KEY='value' or
+   KEY=value; `text` starts after the '='. */
+static void jw__os_release_value(const char *text, char *out, size_t out_size) {
+    size_t len = strcspn(text, "\r\n");
+    while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) len--;
+    if (len >= 2 && (text[0] == '"' || text[0] == '\'') && text[len - 1] == text[0]) {
+        text++;
+        len -= 2;
+    }
+    if (len >= out_size) len = out_size - 1;
+    memcpy(out, text, len);
+    out[len] = '\0';
+}
+
+void jw_platform_os_release_version(const char *path, char *out, size_t out_size) {
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    FILE *f = path ? fopen(path, "r") : NULL;
+    if (!f) return;
+    char name[48] = "", version[48] = "", pretty[48] = "";
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "NAME=", 5) == 0)
+            jw__os_release_value(line + 5, name, sizeof(name));
+        else if (strncmp(line, "VERSION=", 8) == 0)
+            jw__os_release_value(line + 8, version, sizeof(version));
+        else if (strncmp(line, "PRETTY_NAME=", 12) == 0)
+            jw__os_release_value(line + 12, pretty, sizeof(pretty));
+    }
+    fclose(f);
+    char text[128];
+    if (name[0] && version[0])
+        snprintf(text, sizeof(text), "%s %s", name, version);
+    else
+        snprintf(text, sizeof(text), "%s", pretty[0] ? pretty : name);
+    snprintf(out, out_size, "%s", text);
+}
+#endif
 
 static void jw__read_meminfo(long *total_kb, long *avail_kb) {
     *total_kb = -1;
@@ -149,6 +189,34 @@ static void jw__read_ips(char *ipv4, size_t ipv4_size, char *ipv6, size_t ipv6_s
     freeifaddrs(ifaces);
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem's two networks, an address each: the USB cable's gadget (usb0, the
+   unit's fixed 10.NN.0.1) and Wi-Fi (wlan*). */
+static void jw__read_xylem_ips(char *usb, size_t usb_size, char *wifi, size_t wifi_size) {
+    usb[0] = '\0';
+    wifi[0] = '\0';
+    struct ifaddrs *ifaces = NULL;
+    if (getifaddrs(&ifaces) != 0) return;
+    for (struct ifaddrs *p = ifaces; p; p = p->ifa_next) {
+        if (!p->ifa_addr || !p->ifa_name || p->ifa_addr->sa_family != AF_INET) continue;
+        char *out = NULL;
+        size_t out_size = 0;
+        if (strcmp(p->ifa_name, "usb0") == 0) {
+            out = usb;
+            out_size = usb_size;
+        } else if (strncmp(p->ifa_name, "wlan", 4) == 0) {
+            out = wifi;
+            out_size = wifi_size;
+        }
+        if (!out || out[0]) continue;
+        struct sockaddr_in *addr = (struct sockaddr_in *)p->ifa_addr;
+        if (addr->sin_addr.s_addr == htonl(INADDR_ANY)) continue;
+        if (!inet_ntop(AF_INET, &addr->sin_addr, out, (socklen_t)out_size)) out[0] = '\0';
+    }
+    freeifaddrs(ifaces);
+}
+#endif
+
 /* DT memory shorthand → marketing name (e.g. "LP4X" → "LPDDR4X"). */
 static void jw__expand_ram_type(const char *token, char *out, size_t out_size) {
     if      (strcasecmp(token, "LP4X") == 0) snprintf(out, out_size, "LPDDR4X");
@@ -206,7 +274,15 @@ void jw_platform_system_info(const char *fs_path, jw_system_info *out) {
     out->cpu_temp_c = -1;
     out->uptime_s = -1;
 
+#ifdef JW_OS_XYLEM
+    /* xylem names itself in os-release; stock's version file isn't there. */
+    jw_platform_os_release_version("/etc/os-release", out->os_version, sizeof(out->os_version));
+    if (!out->os_version[0])
+        jw_platform_os_release_version("/usr/lib/os-release", out->os_version,
+                                       sizeof(out->os_version));
+#else
     jw__read_stock_version(out->os_version, sizeof(out->os_version));
+#endif
 
     struct utsname uts;
     if (uname(&uts) == 0)
@@ -228,6 +304,10 @@ void jw_platform_system_info(const char *fs_path, jw_system_info *out) {
 
     jw__read_ips(out->ipv4, sizeof(out->ipv4), out->ipv6, sizeof(out->ipv6));
     snprintf(out->ip, sizeof(out->ip), "%s", out->ipv4);
+#ifdef JW_OS_XYLEM
+    jw__read_xylem_ips(out->usb_ipv4, sizeof(out->usb_ipv4),
+                       out->wifi_ipv4, sizeof(out->wifi_ipv4));
+#endif
     jw__read_battery(&out->battery_percent, &out->charging);
 
     long milli = jw__read_long_file("/sys/class/thermal/thermal_zone0/temp");

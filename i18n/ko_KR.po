@@ -2342,6 +2342,10 @@ msgid "Home Tabs"
 msgstr "홈 탭"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "단축키"
 
@@ -3233,6 +3237,14 @@ msgstr "켜기"
 msgid "On (%d fps)"
 msgstr "켜기 (%d fps)"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "열기"
@@ -4108,6 +4120,10 @@ msgstr "SD 카드가 noexec로 마운트됨; 전환기 재마운트가 실패했
 #: internal/launcher/system_names.c
 msgid "SG-1000"
 msgstr "SG-1000"
+
+#: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
@@ -5336,6 +5352,10 @@ msgstr "미국 태평양"
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
 msgstr "미국"
+
+#: internal/settings/settings.c
+msgid "USB cable"
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "UTC"
