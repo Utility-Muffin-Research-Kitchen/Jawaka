@@ -52,3 +52,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
       - name: Verify wordmark and grid fallback with the real loader
         run: make -C Jawaka wordmark-test
+      - name: Verify icons and tiles decode off the render thread
+        run: make -C Jawaka art-async-ui-test cover-failure-test
