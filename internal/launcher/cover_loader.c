@@ -149,11 +149,69 @@ static void jw__cover_handback_clear(jw_cover_loader *L) {
     L->hb_count = 0;
 }
 
+/* Remove handback `i` (counted from the oldest) and return its surface,
+   sliding the older entries forward so the ring stays oldest-first and
+   eviction keeps meaning what it says. A slot is free again, so wake a worker
+   that is holding a delivered decode back. Caller holds the lock. */
+static void *jw__cover_handback_take(jw_cover_loader *L, int i) {
+    int at = (L->hb_head + i) % JW_COVER_HANDBACK_MAX;
+    void *surf = L->hb_surf[at];
+    L->hb_surf[at] = NULL;
+    for (int j = i; j > 0; --j) {
+        int dst = (L->hb_head + j) % JW_COVER_HANDBACK_MAX;
+        int src = (L->hb_head + j - 1) % JW_COVER_HANDBACK_MAX;
+        memcpy(L->hb_path[dst], L->hb_path[src], PATH_MAX);
+        L->hb_surf[dst] = L->hb_surf[src];
+    }
+    L->hb_surf[L->hb_head] = NULL;
+    L->hb_head = (L->hb_head + 1) % JW_COVER_HANDBACK_MAX;
+    L->hb_count--;
+    pthread_cond_signal(&L->cond);
+    return surf;
+}
+
+static bool jw__cover_handback_has(const jw_cover_loader *L, const char *path) {
+    for (int i = 0; i < L->hb_count; ++i) {
+        if (strcmp(L->hb_path[(L->hb_head + i) % JW_COVER_HANDBACK_MAX], path) == 0)
+            return true;
+    }
+    return false;
+}
+
+/* Index of `path` in the urgent ring, or -1. */
+static int jw__cover_urgent_find(const jw_cover_loader *L, const char *path) {
+    for (int i = 0; i < L->u_count; ++i) {
+        int idx = (L->u_head + i) % JW_COVER_URGENT_MAX;
+        if (strcmp(L->u_path[idx], path) == 0) return idx;
+    }
+    return -1;
+}
+
+/* Index of `path` in the pre-warm ring, or -1. */
+static int jw__cover_queue_find(const jw_cover_loader *L, const char *path) {
+    for (int i = 0; i < L->q_count; ++i) {
+        int idx = (L->q_head + i) % JW_COVER_QUEUE_MAX;
+        if (strcmp(L->q_path[idx], path) == 0) return idx;
+    }
+    return -1;
+}
+
+/* Whether the worker may start something now. A delivered decode is held back
+   while every handback slot is full: dropping its surface would waste the
+   decode, and the render thread empties the ring every frame. The priority
+   slot and thumbnail-only pre-warms never wait on it. Caller holds the lock. */
+static bool jw__cover_has_work(const jw_cover_loader *L) {
+    if (L->has_req) return true;
+    bool room = L->hb_count < JW_COVER_HANDBACK_MAX;
+    if (L->u_count > 0 && room) return true;
+    return L->q_count > 0 && (room || !L->q_deliver[L->q_head]);
+}
+
 static void *jw__cover_worker(void *arg) {
     jw_cover_loader *L = (jw_cover_loader *)arg;
     pthread_mutex_lock(&L->lock);
     for (;;) {
-        while (!L->stop && !L->has_req && L->q_count == 0) {
+        while (!L->stop && !jw__cover_has_work(L)) {
             pthread_cond_wait(&L->cond, &L->lock);
         }
         if (L->stop) break;
@@ -161,21 +219,36 @@ static void *jw__cover_worker(void *arg) {
         char path[PATH_MAX], thumb[PATH_MAX];
         int  max_dim;
         bool was_req;
+        bool deliver;
         if (L->has_req) {                          /* priority: cursor cover first */
             snprintf(path, sizeof(path), "%s", L->req_path);
             snprintf(thumb, sizeof(thumb), "%s", L->req_thumb);
             max_dim = L->req_max;
             L->has_req = false;
             was_req = true;
+            deliver = false;
+        } else if (L->u_count > 0 && L->hb_count < JW_COVER_HANDBACK_MAX) {
+            /* then art on screen now */
+            snprintf(path, sizeof(path), "%s", L->u_path[L->u_head]);
+            snprintf(thumb, sizeof(thumb), "%s", L->u_thumb[L->u_head]);
+            max_dim = L->u_max[L->u_head];
+            L->u_head = (L->u_head + 1) % JW_COVER_URGENT_MAX;
+            L->u_count--;
+            was_req = false;
+            deliver = true;
         } else {                                   /* else drain the pre-warm queue */
             snprintf(path, sizeof(path), "%s", L->q_path[L->q_head]);
             snprintf(thumb, sizeof(thumb), "%s", L->q_thumb[L->q_head]);
             max_dim = L->q_max[L->q_head];
+            deliver = L->q_deliver[L->q_head];
+            L->q_deliver[L->q_head] = false;
             L->q_head = (L->q_head + 1) % JW_COVER_QUEUE_MAX;
             L->q_count--;
             was_req = false;
+            if (!path[0]) continue;                /* moved to the urgent ring */
         }
         snprintf(L->inflight_path, sizeof(L->inflight_path), "%s", path);
+        L->inflight_deliver = deliver;
         pthread_mutex_unlock(&L->lock);
 
         if (max_dim <= 0) max_dim = L->ops.default_max_dim;
@@ -198,7 +271,9 @@ static void *jw__cover_worker(void *arg) {
                           L->ops.is_persisted(path, thumb, L->ops.userdata));
 
         pthread_mutex_lock(&L->lock);
+        deliver = L->inflight_deliver;             /* may have been upgraded */
         L->inflight_path[0] = '\0';
+        L->inflight_deliver = false;
         if (surf) {
             jw__failure_clear(L, path);
         } else {
@@ -215,11 +290,12 @@ static void *jw__cover_worker(void *arg) {
                 L->done_surf = surf;
                 L->has_done = true;
             }
-        } else if (surf && !persisted) {
-            /* Could not land on disk: hand it back so the page can draw it.
-               Never through the priority slot -- a cursor cover the user is
-               waiting on must not be displaced by a background pre-warm, and an
-               unclaimed pre-warm result must not be able to block later ones. */
+        } else if (surf && (deliver || !persisted)) {
+            /* Asked for, or could not land on disk: hand it back so the page
+               can draw it. Never through the priority slot -- a cursor cover
+               the user is waiting on must not be displaced by a background
+               decode, and an unclaimed result must not be able to block later
+               ones. */
             jw__cover_handback_put(L, path, surf);
         } else if (surf) {
             jw__cover_free(L, surf);               /* pre-warm: thumbnail is on disk now */
@@ -265,9 +341,13 @@ void jw_cover_loader_shutdown(jw_cover_loader *L) {
     jw__cover_handback_clear(L);
     L->has_done = false;
     L->has_req = false;
+    L->u_head = 0;
+    L->u_count = 0;
     L->q_head = 0;
     L->q_count = 0;
+    memset(L->q_deliver, 0, sizeof(L->q_deliver));
     L->inflight_path[0] = '\0';
+    L->inflight_deliver = false;
     L->stop = false;
     L->started = false;
     pthread_mutex_unlock(&L->lock);
@@ -318,19 +398,7 @@ jw_cover_status jw_cover_loader_poll(jw_cover_loader *L, const char *path, void 
     for (int i = 0; i < L->hb_count; ++i) {
         int idx = (L->hb_head + i) % JW_COVER_HANDBACK_MAX;
         if (strcmp(L->hb_path[idx], path) != 0) continue;
-        *out = L->hb_surf[idx];
-        L->hb_surf[idx] = NULL;
-        /* Close the gap by sliding the older entries forward, so the ring stays
-           oldest-first and eviction keeps meaning what it says. */
-        for (int j = i; j > 0; --j) {
-            int dst = (L->hb_head + j) % JW_COVER_HANDBACK_MAX;
-            int src = (L->hb_head + j - 1) % JW_COVER_HANDBACK_MAX;
-            memcpy(L->hb_path[dst], L->hb_path[src], PATH_MAX);
-            L->hb_surf[dst] = L->hb_surf[src];
-        }
-        L->hb_surf[L->hb_head] = NULL;
-        L->hb_head = (L->hb_head + 1) % JW_COVER_HANDBACK_MAX;
-        L->hb_count--;
+        *out = jw__cover_handback_take(L, i);
         status = JW_COVER_READY;
         break;
     }
@@ -350,20 +418,102 @@ void jw_cover_loader_enqueue(jw_cover_loader *L, const char *path,
     pthread_mutex_lock(&L->lock);
     bool dup = jw__failure_state(L, path) == JW__FAIL_WAIT ||
                (L->has_req && strcmp(L->req_path, path) == 0) ||
-               strcmp(L->inflight_path, path) == 0;
-    for (int i = 0; !dup && i < L->q_count; ++i) {
-        int idx = (L->q_head + i) % JW_COVER_QUEUE_MAX;
-        if (strcmp(L->q_path[idx], path) == 0) dup = true;
-    }
+               strcmp(L->inflight_path, path) == 0 ||
+               jw__cover_urgent_find(L, path) >= 0 ||
+               jw__cover_queue_find(L, path) >= 0 ||
+               jw__cover_handback_has(L, path);
     if (!dup && L->q_count < JW_COVER_QUEUE_MAX) {
         int tail = (L->q_head + L->q_count) % JW_COVER_QUEUE_MAX;
         snprintf(L->q_path[tail], PATH_MAX, "%s", path);
         snprintf(L->q_thumb[tail], PATH_MAX, "%s", thumb ? thumb : "");
         L->q_max[tail] = max_dim;
+        L->q_deliver[tail] = false;
         L->q_count++;
         pthread_cond_signal(&L->cond);
     }
     pthread_mutex_unlock(&L->lock);
+}
+
+void jw_cover_loader_deliver(jw_cover_loader *L, const char *path,
+                             const char *thumb, int max_dim, bool urgent) {
+    if (!path || !path[0] || !jw_cover_loader_ensure(L)) return;
+    pthread_mutex_lock(&L->lock);
+    if (jw__failure_state(L, path) == JW__FAIL_WAIT ||
+        (L->has_req && strcmp(L->req_path, path) == 0) ||
+        jw__cover_urgent_find(L, path) >= 0 ||
+        jw__cover_handback_has(L, path)) {
+        pthread_mutex_unlock(&L->lock);
+        return;                        /* already on its way, or not due a retry */
+    }
+    if (strcmp(L->inflight_path, path) == 0) {
+        L->inflight_deliver = true;    /* a running pre-warm hands its surface back */
+        pthread_mutex_unlock(&L->lock);
+        return;
+    }
+    int queued = jw__cover_queue_find(L, path);
+    if (queued >= 0 && (!urgent || L->u_count >= JW_COVER_URGENT_MAX)) {
+        L->q_deliver[queued] = true;   /* keeps its place in line */
+        pthread_mutex_unlock(&L->lock);
+        return;
+    }
+    if (urgent && L->u_count < JW_COVER_URGENT_MAX) {
+        if (queued >= 0) {             /* jump the pre-warm backlog */
+            L->q_path[queued][0] = '\0';
+            L->q_deliver[queued] = false;
+        }
+        int tail = (L->u_head + L->u_count) % JW_COVER_URGENT_MAX;
+        snprintf(L->u_path[tail], PATH_MAX, "%s", path);
+        snprintf(L->u_thumb[tail], PATH_MAX, "%s", thumb ? thumb : "");
+        L->u_max[tail] = max_dim;
+        L->u_count++;
+        pthread_cond_signal(&L->cond);
+    } else if (!urgent && L->q_count < JW_COVER_QUEUE_MAX) {
+        int tail = (L->q_head + L->q_count) % JW_COVER_QUEUE_MAX;
+        snprintf(L->q_path[tail], PATH_MAX, "%s", path);
+        snprintf(L->q_thumb[tail], PATH_MAX, "%s", thumb ? thumb : "");
+        L->q_max[tail] = max_dim;
+        L->q_deliver[tail] = true;
+        L->q_count++;
+        pthread_cond_signal(&L->cond);
+    }
+    pthread_mutex_unlock(&L->lock);
+}
+
+bool jw_cover_loader_is_pending(jw_cover_loader *L, const char *path) {
+    if (!L->started || !path || !path[0]) return false;
+    pthread_mutex_lock(&L->lock);
+    bool pending = (L->has_req && strcmp(L->req_path, path) == 0) ||
+                   strcmp(L->inflight_path, path) == 0 ||
+                   jw__cover_urgent_find(L, path) >= 0 ||
+                   jw__cover_queue_find(L, path) >= 0;
+    pthread_mutex_unlock(&L->lock);
+    return pending;
+}
+
+bool jw_cover_loader_drain(jw_cover_loader *L, char *path, size_t path_size,
+                           void **out) {
+    if (!L->started) return false;
+    bool got = false;
+    pthread_mutex_lock(&L->lock);
+    if (L->hb_count > 0) {
+        snprintf(path, path_size, "%s", L->hb_path[L->hb_head]);
+        *out = jw__cover_handback_take(L, 0);
+        got = true;
+    }
+    pthread_mutex_unlock(&L->lock);
+    return got;
+}
+
+bool jw_cover_loader_delivering(jw_cover_loader *L) {
+    if (!L->started) return false;
+    pthread_mutex_lock(&L->lock);
+    bool busy = L->u_count > 0 || L->hb_count > 0 ||
+                (L->inflight_path[0] && L->inflight_deliver);
+    for (int i = 0; !busy && i < L->q_count; ++i) {
+        if (L->q_deliver[(L->q_head + i) % JW_COVER_QUEUE_MAX]) busy = true;
+    }
+    pthread_mutex_unlock(&L->lock);
+    return busy;
 }
 
 bool jw_cover_loader_is_failed(jw_cover_loader *L, const char *path) {

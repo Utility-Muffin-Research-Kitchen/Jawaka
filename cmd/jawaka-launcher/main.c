@@ -553,6 +553,15 @@ static jw_game_entry *jw__browse_selected_game(const jw_launcher_state *state) {
 static void jw__draw_system_preview(const jw_launcher_state *state,
                                     int px, int py, int pw, int ph,
                                     const char *system_code, int game_count);
+/* Icon pre-warm for the system and app lists, defined with the icon loaders:
+   which list `count` and the list state walk. */
+typedef enum {
+    JW_ICON_WARM_SYSTEMS,            /* state->systems (Tabs: Games) */
+    JW_ICON_WARM_FLAT,               /* state->flat_items (Vertical) */
+    JW_ICON_WARM_APPS,               /* state->apps */
+} jw_icon_warm_kind;
+static void jw__warm_icons(const jw_launcher_state *state, jw_icon_warm_kind kind,
+                           int count, const cat_list_state *ls);
 
 /* Fire a semantic UI haptic (see internal/ipc jw_ipc_rumble). Fire-and-forget:
    the daemon owns the vocabulary (single/double/triple tick) and the
@@ -587,9 +596,21 @@ static void jw__ui_feedback(cat_ui_feedback what, void *user) {
     }
 }
 
+/* Bumped whenever the system-icon memos or the whole texture cache are
+   dropped. The art pre-warm sweeps skip a window they have already queued, so
+   they compare these to queue it again when what they queued is gone. */
+static unsigned jw__icon_memo_gen;
+static unsigned jw__tex_epoch;
+
 static void jw__system_icon_memo_clear(jw_launcher_state *state) {
     if (!state) return;
     memset(state->system_icon_memos, 0, sizeof(state->system_icon_memos));
+    jw__icon_memo_gen++;
+}
+
+static void jw__drop_textures(void) {
+    cat_cache_clear();
+    jw__tex_epoch++;
 }
 
 /* ─── Home-tab visibility (hide + reorder) ────────────────────────────────── */
@@ -1731,7 +1752,7 @@ static void jw__adopt_art_catalog(jw_launcher_state *state, const jw_ra_catalog 
         return;
     jw_cover_loader_shutdown(jw__covers());
     jw_cover_loader_forget_failures(jw__covers());
-    cat_cache_clear();
+    jw__drop_textures();
     snprintf(state->art_catalog_identity, sizeof(state->art_catalog_identity), "%s", identity);
     state->art_catalog_present = catalog != NULL;
     state->art_catalog_adopted = true;
@@ -2457,7 +2478,7 @@ static void jw__poll_library_generation(const char *socket_path,
            is path-keyed. The on-disk thumbnail is mtime-checked on reload, so
            covers rebuild from fresh sources; untouched covers re-decode their
            small thumbnails (~15ms each) at worst. */
-        cat_cache_clear();
+        jw__drop_textures();
         /* A rescan is also how the user retries art that failed to decode. */
         jw_cover_loader_forget_failures(jw__covers());
         snprintf(state->status, sizeof(state->status), T("%d games, %d systems, %d apps"),
@@ -3444,6 +3465,7 @@ static void jw__render_games(const jw_launcher_state *state,
         const jw_system_entry *sys = &state->systems[state->list.cursor];
         jw__draw_system_preview(state, image.x, image.y, image.w, image.h,
                                 sys->name, sys->game_count);
+        jw__warm_icons(state, JW_ICON_WARM_SYSTEMS, state->system_count, &state->list);
     } else {
         cat_draw_rounded_rect(image.x, image.y, image.w, image.h, CAT_S(8),
             cat_hex_to_color("#ffffff18"));
@@ -3476,6 +3498,7 @@ static void jw__render_apps(const jw_launcher_state *state,
     if (state->app_count > 0 && state->list.cursor < state->app_count) {
         jw__draw_app_detail(state, &state->apps[state->list.cursor],
                             image.x, image.y, image.w, image.h);
+        jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->list);
     } else {
         cat_draw_rounded_rect(image.x, image.y, image.w, image.h, CAT_S(8),
             cat_hex_to_color("#ffffff18"));
@@ -4230,6 +4253,7 @@ static void jw__render_vertical(const jw_launcher_state *state) {
 
     /* Right: preview panel */
     jw__render_vertical_preview(state, prev_x, content_y, prev_w - margin, content_h);
+    jw__warm_icons(state, JW_ICON_WARM_FLAT, state->flat_count, &state->list);
 
     /* Status line at bottom-left */
     int status_y = content_y + content_h - TTF_FontHeight(small);
@@ -4752,6 +4776,63 @@ static jw_cover_loader *jw__covers(void) {
 static bool jw__cf_animating;
 static int  jw__cover_inline_decodes_this_frame;
 
+/* Thumbnails a page may decode on the render thread in one frame. A thumbnail
+   is a few ms; a Grid page entry or row scroll used to decode a whole row of
+   them in the frame that revealed it. The rest go to the worker and arrive on
+   the next frames. */
+#define JW_PAGE_SYNC_DECODES_PER_FRAME 1
+static int  jw__page_sync_decodes_this_frame;
+
+/* Set while the launcher draws its first frame. Input init runs right after
+   it on this thread (310-420 ms on a stock MLP1) and no frame is drawn until
+   it ends, so art left pending on the first frame would stay blank that long
+   after every game. Nothing can be waiting on a press before input exists,
+   so the first frame decodes its on-screen icons and tiles inline, as the
+   launcher always did; every later frame leaves them to the worker. */
+static bool jw__art_inline_frame;
+
+/* Upload a decoded surface, cache it under `key` and free the surface. */
+static SDL_Texture *jw__cache_surface(const char *key, SDL_Surface *surf,
+                                      int *out_w, int *out_h) {
+    if (!surf) return NULL;
+    int w = surf->w, h = surf->h;
+    SDL_Texture *tex = cat_texture_from_surface(surf);
+    SDL_FreeSurface(surf);
+    if (!tex) return NULL;
+    cat_cache_put(key, tex, w, h);
+    if (out_w) *out_w = w;
+    if (out_h) *out_h = h;
+    return tex;
+}
+
+/* Delivered art the render thread uploads per frame, beyond what the frame
+   draws itself. Delivered art on screen is collected where it is drawn
+   (jw_cover_loader_poll); this is for what a pre-warm asked for ahead of the
+   cursor, so a few uploads a frame keep it flowing without costing a frame. */
+#define JW_DELIVERED_UPLOADS_PER_FRAME 2
+
+/* Once per frame, before drawing: move what the worker delivered into the
+   texture cache, and keep frames coming while more is on its way. Art that is
+   already cached (a sync decode beat it) is dropped rather than replacing the
+   texture. */
+static void jw__collect_delivered_art(void) {
+    jw_cover_loader *loader = jw__covers();
+    if (!loader->started) return;
+    int uploads = 0;
+    char path[PATH_MAX];
+    void *ready = NULL;
+    while (uploads < JW_DELIVERED_UPLOADS_PER_FRAME &&
+           jw_cover_loader_drain(loader, path, sizeof(path), &ready)) {
+        if (cat_cache_get(path, NULL, NULL)) {
+            SDL_FreeSurface((SDL_Surface *)ready);
+            continue;
+        }
+        jw__cache_surface(path, (SDL_Surface *)ready, NULL, NULL);
+        uploads++;
+    }
+    if (jw_cover_loader_delivering(loader)) cat_request_frame_in(40);
+}
+
 /* Load a cover texture. Returns the texture when ready (cached, fast-thumbnail, or
    freshly-decoded by the worker). When the cover still needs the worker to build
    its thumbnail, returns NULL and sets *out_pending=true so the caller can leave
@@ -4903,21 +4984,24 @@ static SDL_Texture *jw__load_coverflow_image(const char *path, int *out_w, int *
     return jw__load_image_sized(path, JW_COVER_THUMB_MAX, out_w, out_h);
 }
 
-/* Art for a page that has to arrive whole. Coverflow streams its cards in
-   because it is a carousel and an inline decode would hitch the tween, but
-   every other layout has always drawn its system icons synchronously through
-   jw__load_system_icon -- the page is simply there on the frame it appears.
-   The systems grid puts twelve icons on screen at once, so it belongs with the
-   rest of Leaf, not with Coverflow.
+/* Art for a page that has to arrive whole, or nearly. Coverflow streams its
+   cards in because it is a carousel and an inline decode would hitch the
+   tween; the systems grid puts twelve or more tiles on screen at once and
+   wants them there with the page.
 
-   Synchronous here is affordable because it decodes the thumbnail, not the
-   source: a few tens of KB and a few ms, against the ~200ms of a cold 512px
-   PNG. A cold image still goes to the worker, but through the pre-warm ring
+   A tile whose thumbnail is on disk is a few tens of KB and a few ms to
+   decode, against the ~200ms of a cold 512px PNG, so the render thread may
+   decode JW_PAGE_SYNC_DECODES_PER_FRAME of them a frame. The rest go to the
+   worker as urgent deliveries: it decodes the thumbnail and hands the surface
+   back, and the page fills in over the next frames instead of a page entry or
+   row scroll decoding a whole row in the frame that revealed it.
+
+   A cold image (no thumbnail yet) goes to the worker through the pre-warm ring
    rather than the priority slot -- the slot is newest-wins, so twelve tiles
    asking for it in one frame overwrite each other and the page assembles a
    tile at a time. The ring drains steadily instead, and each thumbnail it
-   lands is picked up inline on the next frame -- or, when the thumbnail could
-   not be written, the surface itself. */
+   lands is picked up on a later frame -- or, when the thumbnail could not be
+   written, the surface itself. */
 static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
                                                int *out_w, int *out_h,
                                                const char *thumb_override,
@@ -4935,56 +5019,59 @@ static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
         return cached;
     }
 
+    jw_cover_loader *loader = jw__covers();
+    bool worker = jw_cover_loader_ensure(loader);
+
+    /* Collect what the worker handed back: a delivered decode, or a cold one
+       whose thumbnail could not be written. This is per asset: a page of
+       mostly-cached tiles cannot mask one tile that is stuck, which a global
+       "is the disk working" flag could not distinguish. */
+    void *handed_back = NULL;
+    jw_cover_status status = jw_cover_loader_poll(loader, path, &handed_back);
+    if (status == JW_COVER_READY) {
+        SDL_Texture *tex = jw__cache_surface(path, handed_back, out_w, out_h);
+        if (!tex && failed) *failed = true;
+        return tex;
+    }
+    /* Already on its way: not decoded here as well, and not queued again. */
+    bool queued = status != JW_COVER_FAILED &&
+                  jw_cover_loader_is_pending(loader, path);
+
     char thumb[PATH_MAX];
     const char *tp = thumb_override ? thumb_override :
         (jw__cover_thumb_path(path, thumb, sizeof(thumb)) ? thumb : NULL);
     if (tp && cat_thumbnail_is_cached(path, tp)) {
-        SDL_Surface *surf = IMG_Load(tp);
-        if (surf) {                        /* a corrupt one falls through to rebuild */
-            SDL_Texture *tex = cat_texture_from_surface(surf);
-            w = surf->w;
-            h = surf->h;
-            SDL_FreeSurface(surf);
-            if (tex) {
-                cat_cache_put(path, tex, w, h);
-                if (out_w) *out_w = w;
-                if (out_h) *out_h = h;
-                return tex;
+        if (!queued && (!worker || jw__art_inline_frame ||
+            jw__page_sync_decodes_this_frame < JW_PAGE_SYNC_DECODES_PER_FRAME)) {
+            jw__page_sync_decodes_this_frame++;
+            SDL_Surface *surf = IMG_Load(tp);
+            if (surf) {                    /* a corrupt one falls through to rebuild */
+                SDL_Texture *tex = jw__cache_surface(path, surf, out_w, out_h);
+                if (tex) return tex;
             }
+        } else if (status != JW_COVER_FAILED) {
+            /* Over this frame's budget, or queued behind a pre-warm: it is on
+               screen, so the worker decodes it next (a no-op when it already
+               is) and hands it back. */
+            jw_cover_loader_deliver(loader, path, tp, max_dim, true);
+            cat_request_frame_in(40);
+            return NULL;
         }
     }
+    if (queued) {
+        cat_request_frame_in(40);
+        return NULL;
+    }
 
-    /* The ring normally writes a thumbnail and frees the surface, and the branch
-       above picks it up from disk next frame. When the write could not land the
-       worker hands the surface back instead, so collect it here. This is per
-       asset: a page of mostly-cached tiles cannot mask one tile that is stuck,
-       which a global "is the disk working" flag could not distinguish. */
-    void *handed_back = NULL;
-    jw_cover_status status = jw_cover_loader_poll(jw__covers(), path, &handed_back);
     if (status == JW_COVER_FAILED) {
         /* Undecodable: draw the placeholder. The enqueue only runs a spaced
            retry; an exhausted failure is skipped without a decode. */
-        jw_cover_loader_enqueue(jw__covers(), path, tp, max_dim);
-        if (failed) *failed = true;
-        return NULL;
-    }
-    if (status == JW_COVER_READY) {
-        SDL_Surface *ring = handed_back;
-        SDL_Texture *tex = cat_texture_from_surface(ring);
-        w = ring->w;
-        h = ring->h;
-        SDL_FreeSurface(ring);
-        if (tex) {
-            cat_cache_put(path, tex, w, h);
-            if (out_w) *out_w = w;
-            if (out_h) *out_h = h;
-            return tex;
-        }
+        jw_cover_loader_enqueue(loader, path, tp, max_dim);
         if (failed) *failed = true;
         return NULL;
     }
 
-    if (!jw_cover_loader_ensure(jw__covers())) {
+    if (!worker) {
         SDL_Surface *surface = cat_decode_thumbnail_surface(path, tp, max_dim);
         SDL_Texture *texture = surface ? cat_texture_from_surface(surface) : NULL;
         if (texture) {
@@ -4992,13 +5079,13 @@ static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
             if (out_h) *out_h = surface->h;
             cat_cache_put(path, texture, surface->w, surface->h);
         } else {
-            jw_cover_loader_record_failure(jw__covers(), path);
+            jw_cover_loader_record_failure(loader, path);
             if (failed) *failed = true;
         }
         SDL_FreeSurface(surface);
         return texture;
     }
-    jw_cover_loader_enqueue(jw__covers(), path, tp, max_dim);
+    jw_cover_loader_enqueue(loader, path, tp, max_dim);
     cat_request_frame_in(40);
     return NULL;
 }
@@ -5066,6 +5153,78 @@ static SDL_Texture *jw__load_wallpaper(const char *path, int *out_w, int *out_h)
     if (out_w) *out_w = w;
     if (out_h) *out_h = h;
     return tex;
+}
+
+/* System and app icons decode at their own size, as IMG_LoadTexture loaded
+   them, up to the user-theme icon cap. Everything Leaf ships (256-512 px) and
+   every theme icon (refused above JW_USER_THEME_ICON_MAX_PX) uploads the same
+   pixels as before; only an oversized Roms/<SYSTEM>/icon.png is shrunk to the
+   cap, still well over the largest box any layout draws an icon in. */
+#define JW_ICON_DECODE_MAX JW_USER_THEME_ICON_MAX_PX
+
+/* One icon file, decoded on the worker. Icons are whole files at their own
+   size, so a thumbnail would only be a second copy of the same pixels: the
+   worker decodes the file itself and hands the surface back, and only the
+   upload happens here. Measured on a stock MLP1, the synchronous decode this
+   replaces cost 56-130 ms on each system's first selection.
+
+   Returns the texture when it is cached or has just arrived. Otherwise NULL,
+   with *pending set while a decode is queued or running, and clear when the
+   file is missing or will not decode, so a caller walking candidates moves on
+   to its next one. Whether the file exists is still answered here, with
+   access() and the miss cache, as the old open() did: a missing
+   higher-priority candidate must never hold a cached lower one off the screen
+   for a worker round trip.
+
+   `warm` is for a pre-warm sweep: it queues behind on-screen work, asks for no
+   frames of its own (jw__collect_delivered_art does), and never decodes
+   inline. An on-screen request is urgent, and also promotes a warm one already
+   queued. Without a worker thread an on-screen icon decodes synchronously as
+   it always did. */
+static SDL_Texture *jw__load_icon_file(const char *path, bool warm,
+                                       int *out_w, int *out_h, bool *pending) {
+    if (pending) *pending = false;
+    if (!path || !path[0]) return NULL;
+
+    int w = 0, h = 0;
+    SDL_Texture *tex = cat_cache_get(path, &w, &h);
+    if (tex) {
+        if (out_w) *out_w = w;
+        if (out_h) *out_h = h;
+        return tex;
+    }
+
+    uint64_t hash = jw__img_path_hash(path);
+    uint32_t now  = SDL_GetTicks();
+    if (jw__img_miss_recent(hash, now)) return NULL;
+
+    jw_cover_loader *loader = jw__covers();
+    if (!warm && jw__art_inline_frame)          /* the first frame draws whole */
+        return jw__load_cached_image(path, out_w, out_h);
+    if (!jw_cover_loader_ensure(loader))
+        return warm ? NULL : jw__load_cached_image(path, out_w, out_h);
+
+    void *ready = NULL;
+    jw_cover_status status = jw_cover_loader_poll(loader, path, &ready);
+    if (status == JW_COVER_READY)
+        return jw__cache_surface(path, (SDL_Surface *)ready, out_w, out_h);
+    if (status == JW_COVER_FAILED) {
+        /* Undecodable: the caller's next candidate. This only queues a spaced
+           retry; an exhausted failure is skipped without a decode. */
+        jw_cover_loader_deliver(loader, path, NULL, JW_ICON_DECODE_MAX, !warm);
+        return NULL;
+    }
+
+    bool queued = jw_cover_loader_is_pending(loader, path);
+    if (!queued && !jw__readable_path(path)) {
+        jw__img_miss_mark(hash, now);
+        return NULL;
+    }
+    if (!queued || !warm)
+        jw_cover_loader_deliver(loader, path, NULL, JW_ICON_DECODE_MAX, !warm);
+    if (pending) *pending = true;
+    if (!warm) cat_request_frame_in(40);
+    return NULL;
 }
 
 /* Pre-warm covers around the cursor so navigating lands on art that is already
@@ -5773,24 +5932,50 @@ static const char *jw__cf_system_icon_path(jw_launcher_state *state, int idx) {
     return memo->path[0] ? memo->path : NULL;
 }
 
-/* Synchronous render-time loader. Walks the same candidates through the image
- * cache and returns the first one that actually decodes, so a readable but
- * corrupt user override still falls through to a valid bundled icon. Going
- * through jw__load_cached_image (rather than resolving a path first) is what
- * keeps repeated draws off the filesystem: both the texture cache and the
- * negative-miss cache answer without an access() probe.
+/* Render-time loader. Walks the same candidates in the same order and draws
+ * the first one that actually decodes, so a readable but corrupt user override
+ * still falls through to a valid bundled icon. The decode itself runs on the
+ * worker (jw__load_icon_file). While the preferred icon is on its way the walk
+ * only looks further down for one already in the texture cache to draw
+ * meanwhile, and otherwise reports *out_pending, so the caller can keep the
+ * icon's space and draw nothing in it for the frame or two it takes. Repeated
+ * draws stay off the filesystem: the texture cache, the negative-miss cache and
+ * the loader's own queue answer before any access() probe.
+ *
+ * `warm` is the list pre-warm: it stops at the first candidate it has to queue.
  * Pass "_tools" as system_code for the Tools tile, "_apps" for the Apps tile.
  */
+static SDL_Texture *jw__load_system_icon_status(const jw_launcher_state *state,
+                                                const char *system_code, bool warm,
+                                                int *out_w, int *out_h,
+                                                bool *out_pending) {
+    if (out_pending) *out_pending = false;
+    jw_system_icon_candidates cands;
+    jw__build_system_icon_candidates(state, system_code, false, &cands);
+    bool pending = false;
+    for (int i = 0; i < cands.count; ++i) {
+        if (pending) {
+            if (warm) break;
+            int w = 0, h = 0;
+            SDL_Texture *t = cat_cache_get(cands.paths[i], &w, &h);
+            if (t) {
+                if (out_w) *out_w = w;
+                if (out_h) *out_h = h;
+                return t;
+            }
+            continue;
+        }
+        SDL_Texture *t = jw__load_icon_file(cands.paths[i], warm, out_w, out_h, &pending);
+        if (t) return t;
+    }
+    if (out_pending) *out_pending = pending;
+    return NULL;
+}
+
 static SDL_Texture *jw__load_system_icon(const jw_launcher_state *state,
                                          const char *system_code,
                                          int *out_w, int *out_h) {
-    jw_system_icon_candidates cands;
-    jw__build_system_icon_candidates(state, system_code, false, &cands);
-    for (int i = 0; i < cands.count; ++i) {
-        SDL_Texture *t = jw__load_cached_image(cands.paths[i], out_w, out_h);
-        if (t) return t;
-    }
-    return NULL;
+    return jw__load_system_icon_status(state, system_code, false, out_w, out_h, NULL);
 }
 
 /* Shared preview-pane renderer: rounded backdrop + centered icon + label
@@ -5819,17 +6004,21 @@ static void jw__draw_system_preview(const jw_launcher_state *state,
 
     SDL_Texture *tex = NULL;
     int tw = 0, th = 0;
+    bool pending = false;
     if (system_code && system_code[0])
-        tex = jw__load_system_icon(state, system_code, &tw, &th);
+        tex = jw__load_system_icon_status(state, system_code, false, &tw, &th, &pending);
 
-    /* Vertical stack: icon + count (no name), centered in the pane. */
-    int block_h = (tex ? icon_box : 0) + ((game_count >= 0) ? (gap + sub_h) : 0);
+    /* Vertical stack: icon + count (no name), centered in the pane. An icon on
+       its way keeps its space, so the count does not jump when it lands. */
+    bool has_icon = tex || pending;
+    int block_h = (has_icon ? icon_box : 0) + ((game_count >= 0) ? (gap + sub_h) : 0);
     int top_y   = py + (ph - block_h) / 2;
 
     int count_y = top_y;
-    if (tex) {
-        jw__draw_image_fit(tex, tw, th,
-                           px + (pw - icon_box) / 2, top_y, icon_box, icon_box);
+    if (has_icon) {
+        if (tex)
+            jw__draw_image_fit(tex, tw, th,
+                               px + (pw - icon_box) / 2, top_y, icon_box, icon_box);
         count_y = top_y + icon_box + gap;
     }
 
@@ -5897,24 +6086,29 @@ static void jw__draw_app_detail(const jw_launcher_state *state,
 
     SDL_Texture *tex = NULL;
     int icon_w = 0, icon_h = 0;
+    bool pending = false;
     char icon_abs[PATH_MAX];
     if (jw__resolve_app_icon_path(state, app, icon_abs, sizeof(icon_abs)) == 0) {
-        tex = jw__load_cached_image(icon_abs, &icon_w, &icon_h);
+        tex = jw__load_icon_file(icon_abs, false, &icon_w, &icon_h, &pending);
     }
-    if (!tex) {
+    if (!tex && !pending) {
         /* Apps that ship no icon fall back to the Leaf badge. */
-        tex = jw__load_system_icon(state, "_apps", &icon_w, &icon_h);
+        tex = jw__load_system_icon_status(state, "_apps", false,
+                                          &icon_w, &icon_h, &pending);
     }
 
-    /* Vertical stack: icon + runtime metadata, centered in the pane. */
-    int block_h = (tex && icon_box > 0 ? icon_box + gap : 0) + text_h;
+    /* Vertical stack: icon + runtime metadata, centered in the pane. An icon
+       on its way keeps its space, so the text does not jump when it lands. */
+    bool has_icon = (tex || pending) && icon_box > 0;
+    int block_h = (has_icon ? icon_box + gap : 0) + text_h;
     int top_y   = detail_y + (detail_h - block_h) / 2;
 
     int label_y = top_y;
-    if (tex && icon_box > 0) {
-        jw__draw_image_fit(tex, icon_w, icon_h,
-                           detail_x + (detail_w - icon_box) / 2, top_y,
-                           icon_box, icon_box);
+    if (has_icon) {
+        if (tex)
+            jw__draw_image_fit(tex, icon_w, icon_h,
+                               detail_x + (detail_w - icon_box) / 2, top_y,
+                               icon_box, icon_box);
         label_y = top_y + icon_box + gap;
     }
 
@@ -5946,6 +6140,98 @@ static void jw__draw_app_detail(const jw_launcher_state *state,
             small, metadata, detail_x + (detail_w - metadata_w) / 2,
             label_y, theme->highlight, max_w);
     }
+}
+
+/* ─── Icon pre-warm for the system and app lists ─────────────────────────────
+   The launcher is a new process after every game, so every icon is a first
+   decode again. The preview pane shows one icon, but the next presses go to
+   its neighbours: decode the visible rows and a page either side, nearest the
+   cursor first, so those presses find their icons in the texture cache. The
+   worker decodes; the render thread only resolves which file each entry draws
+   (string building, plus an access() for a candidate it has not seen yet), for
+   at most JW_ICON_WARM_PER_FRAME entries that need it a frame. The first frame
+   after a game starts the sweep, so the worker fills it in while input init
+   runs. The sweep restarts from the cursor when the cursor or the page moves,
+   or when what it queued is gone (a texture-cache drop or new icon memos). */
+#define JW_ICON_WARM_PER_FRAME 2     /* entries a frame that need a lookup */
+#define JW_ICON_WARM_VISIT_MAX 16    /* entries a frame, cached ones included */
+
+static struct {
+    jw_icon_warm_kind kind;
+    int count, cursor, top, rows;
+    unsigned tex_epoch, memo_gen;
+    int step;                        /* next step of the nearest-first walk */
+    bool valid;
+} s_icon_warm;
+
+/* Queue one entry's icon. True when it needed a lookup or a decode, false
+   when it was already in the texture cache or draws no icon. */
+static bool jw__warm_icon_at(const jw_launcher_state *state,
+                             jw_icon_warm_kind kind, int idx) {
+    bool pending = false;
+    const char *code = NULL;
+    if (kind == JW_ICON_WARM_SYSTEMS) {
+        code = state->systems[idx].name;
+    } else if (kind == JW_ICON_WARM_FLAT) {
+        const jw_flat_item *it = &state->flat_items[idx];
+        if (it->kind != JW_FLAT_SYSTEM) return false;   /* drawn as text */
+        code = state->systems[it->system_idx].name;
+    } else {
+        char icon_abs[PATH_MAX];
+        if (jw__resolve_app_icon_path(state, &state->apps[idx], icon_abs,
+                                      sizeof(icon_abs)) == 0) {
+            if (jw__load_icon_file(icon_abs, true, NULL, NULL, &pending)) return false;
+            if (pending) return true;
+        }
+        code = "_apps";                                 /* no icon: the Leaf badge */
+    }
+    if (!code || !code[0]) return false;
+    return !jw__load_system_icon_status(state, code, true, NULL, NULL, &pending);
+}
+
+static void jw__warm_icons(const jw_launcher_state *state, jw_icon_warm_kind kind,
+                           int count, const cat_list_state *ls) {
+    if (!state || !ls || count <= 0) return;
+    int rows   = ls->visible_rows > 0 ? ls->visible_rows : 1;
+    int cursor = ls->cursor < 0 ? 0 : ls->cursor >= count ? count - 1 : ls->cursor;
+    int top    = ls->scroll_offset;
+    if (!s_icon_warm.valid || s_icon_warm.kind != kind ||
+        s_icon_warm.count != count || s_icon_warm.cursor != cursor ||
+        s_icon_warm.top != top || s_icon_warm.rows != rows ||
+        s_icon_warm.tex_epoch != jw__tex_epoch ||
+        s_icon_warm.memo_gen != jw__icon_memo_gen) {
+        s_icon_warm.valid = true;
+        s_icon_warm.kind = kind;
+        s_icon_warm.count = count;
+        s_icon_warm.cursor = cursor;
+        s_icon_warm.top = top;
+        s_icon_warm.rows = rows;
+        s_icon_warm.tex_epoch = jw__tex_epoch;
+        s_icon_warm.memo_gen = jw__icon_memo_gen;
+        s_icon_warm.step = 0;
+    }
+
+    /* The visible rows and a page either side, always including the cursor. */
+    int lo = top - rows, hi = top + 2 * rows - 1;
+    if (lo < 0) lo = 0;
+    if (hi > count - 1) hi = count - 1;
+    if (cursor < lo) lo = cursor;
+    if (cursor > hi) hi = cursor;
+    int reach = cursor - lo > hi - cursor ? cursor - lo : hi - cursor;
+    int steps = 2 * reach + 1;
+
+    /* Nearest first: the cursor, then +1, -1, +2, -2, ... */
+    int work = 0, visited = 0;
+    while (s_icon_warm.step < steps && work < JW_ICON_WARM_PER_FRAME &&
+           visited < JW_ICON_WARM_VISIT_MAX) {
+        int k   = (s_icon_warm.step + 1) / 2;
+        int idx = (s_icon_warm.step & 1) ? cursor + k : cursor - k;
+        s_icon_warm.step++;
+        if (idx < lo || idx > hi) continue;
+        visited++;
+        if (jw__warm_icon_at(state, kind, idx)) work++;
+    }
+    if (s_icon_warm.step < steps) cat_request_frame_in(40);
 }
 
 /* ─── Coverflow: shared album-card carousel ──────────────────────────────────
@@ -6592,6 +6878,7 @@ static void jw__render_app_browser(const jw_launcher_state *state) {
     if (state->app_count > 0 && state->app_list.cursor < state->app_count) {
         jw__draw_app_detail(state, &state->apps[state->app_list.cursor],
                             detail_x, content_y, detail_w, content_h);
+        jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->app_list);
     } else {
         cat_draw_rounded_rect(detail_x, content_y, detail_w, content_h, CAT_S(8),
             cat_hex_to_color("#ffffff10"));
@@ -6704,7 +6991,7 @@ static void jw__render_search(const jw_launcher_state *state) {
             snprintf(app.pak_dir, sizeof(app.pak_dir), "%s", result->pak_dir);
             snprintf(app.icon, sizeof(app.icon), "%s", result->icon);
             if (jw__resolve_app_icon_path(state, &app, img_abs, sizeof(img_abs)) == 0)
-                tex = jw__load_cached_image(img_abs, &iw, &ih);
+                tex = jw__load_icon_file(img_abs, false, &iw, &ih, &pending);
         }
         if (tex) {
             /* Real box art can round to match the list style; icons stay square. */
@@ -6744,7 +7031,7 @@ static SDL_Texture *jw__cf_icon_search(void *ctx, int idx, int *tw, int *th) {
         snprintf(app.pak_dir, sizeof(app.pak_dir), "%s", sr->pak_dir);
         snprintf(app.icon, sizeof(app.icon), "%s", sr->icon);
         if (jw__resolve_app_icon_path(state, &app, abs, sizeof(abs)) == 0)
-            return jw__load_cached_image(abs, tw, th);
+            return jw__load_icon_file(abs, false, tw, th, NULL);
         return NULL;
     }
     bool pending = false;
@@ -8432,9 +8719,9 @@ static SDL_Texture *jw__ga_art(void *ctx, int idx, int *w, int *h) {
     if (idx < 0 || idx >= st->app_count) return NULL;
     char abs[PATH_MAX];
     if (jw__resolve_app_icon_path(st, &st->apps[idx], abs, sizeof(abs)) != 0) return NULL;
-    /* App icons are small and already whole files -- the synchronous loader is
-       what every other view uses for them, and there is only ever one on screen. */
-    return jw__load_cached_image(abs, w, h);
+    /* App icons are whole files at their own size, decoded on the worker like
+       every other view's; there is only ever one on screen. */
+    return jw__load_icon_file(abs, false, w, h, NULL);
 }
 
 /* A pak's description and author live in its pak.json, not in the apps table.
@@ -8578,6 +8865,7 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
                        meta, meta_n, synopsis,
                        NULL, 0, 0, false,
                        T("Apps"), top_bar, &style);
+    jw__warm_icons(state, JW_ICON_WARM_APPS, state->app_count, &state->app_list);
 
     cat_draw_color saved_hint = theme->hint;
     if (state->grid_wallpaper[0])
@@ -8597,28 +8885,60 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
     jw__present();
 }
 
-/* Build the thumbnails for this page and the next before the cursor gets there,
-   so scrolling arrives on art that jw__load_page_image_status can pick up inline. Only
-   ever queues what is genuinely missing; a warm page enqueues nothing. */
+/* Decode the pages either side of the one on screen before the cursor gets
+   there, so a row scroll or page turn arrives on tiles already in the texture
+   cache. The page on screen needs no help: its tiles ask for themselves as they
+   are drawn. The worker decodes the thumbnail when there is one and the source
+   otherwise, so this touches no file on the render thread.
+
+   It used to run on every frame, stat()ing the next page's thumbnails 60 times
+   a second while anything animated. Like the browse sweep it now runs only when
+   the window moves, or when what it queued is gone (a texture-cache drop or a
+   change of icon set). */
+static struct {
+    int first, per_page, count;
+    unsigned tex_epoch, memo_gen;
+    bool valid;
+} s_grid_warm;
+
+static void jw__grid_prewarm_tile(jw_launcher_state *state, int i) {
+    const jw_flat_item *it = &state->flat_items[i];
+    if (it->kind == JW_FLAT_APPS) {
+        bool pending = false;
+        jw__load_system_icon_status(state, "_apps", true, NULL, NULL, &pending);
+        return;
+    }
+    if (it->kind != JW_FLAT_SYSTEM) return;
+    const char *path = jw__grid_system_icon_path(state, it->system_idx);
+    if (!path || !path[0]) return;
+    if (cat_cache_get(path, NULL, NULL)) return;               /* already decoded */
+    char thumb[PATH_MAX];
+    const char *tp = jw__catalog_thumb_path(state, path, thumb, sizeof(thumb)) ? thumb : NULL;
+    jw_cover_loader_deliver(jw__covers(), path, tp, JW_GRID_TILE_MAX, false);
+}
+
 static void jw__grid_prewarm_icons(jw_launcher_state *state) {
     if (state->flat_count <= 0) return;
     int per_page = state->grid.cols * state->grid.rows;
     if (per_page <= 0) return;
     int first = state->grid.scroll_row * state->grid.cols;
-    int last  = first + per_page * 2;          /* this page and the next */
     if (first < 0) first = 0;
-    if (last > state->flat_count - 1) last = state->flat_count - 1;
-    for (int i = first; i <= last; ++i) {
-        const jw_flat_item *it = &state->flat_items[i];
-        if (it->kind != JW_FLAT_SYSTEM) continue;
-        const char *path = jw__grid_system_icon_path(state, it->system_idx);
-        if (!path || !path[0]) continue;
-        if (cat_cache_get(path, NULL, NULL)) continue;          /* already decoded */
-        char thumb[PATH_MAX];
-        const char *tp = jw__catalog_thumb_path(state, path, thumb, sizeof(thumb)) ? thumb : NULL;
-        if (tp && cat_thumbnail_is_cached(path, tp)) continue;  /* already built */
-        jw_cover_loader_enqueue(jw__covers(), path, tp, JW_GRID_TILE_MAX);
-    }
+    if (s_grid_warm.valid && s_grid_warm.first == first &&
+        s_grid_warm.per_page == per_page && s_grid_warm.count == state->flat_count &&
+        s_grid_warm.tex_epoch == jw__tex_epoch && s_grid_warm.memo_gen == jw__icon_memo_gen)
+        return;                                    /* window unchanged */
+    /* The next page first: it is where the d-pad usually goes. */
+    for (int i = first + per_page; i < first + per_page * 2 && i < state->flat_count; ++i)
+        jw__grid_prewarm_tile(state, i);
+    for (int i = first - per_page; i < first; ++i)
+        if (i >= 0) jw__grid_prewarm_tile(state, i);
+    /* Read after the sweep: resolving a tile's path can itself drop stale memos. */
+    s_grid_warm.valid = true;
+    s_grid_warm.first = first;
+    s_grid_warm.per_page = per_page;
+    s_grid_warm.count = state->flat_count;
+    s_grid_warm.tex_epoch = jw__tex_epoch;
+    s_grid_warm.memo_gen = jw__icon_memo_gen;
 }
 
 static void jw__render_grid(jw_launcher_state *state) {
@@ -8733,6 +9053,8 @@ static void jw__render_grid(jw_launcher_state *state) {
 static void jw__render_launcher(jw_launcher_state *state) {
     jw__cf_animating = false;
     jw__cover_inline_decodes_this_frame = 0;
+    jw__page_sync_decodes_this_frame = 0;
+    jw__collect_delivered_art();
 
     /* Set the L1/R1 hold-repeat state ONCE per frame from the active view. Toggling
        it off-then-on within a frame would clear the repeat deadline the input poll
@@ -10279,7 +10601,7 @@ static void jw__apply_pakrat_theme_outcome(jw_launcher_state *state,
     jw_settings_ui_set_themes_root(&state->settings, state->sdcard_root);
     jw_cover_loader_shutdown(jw__covers());
     jw_cover_loader_forget_failures(jw__covers());
-    cat_cache_clear();
+    jw__drop_textures();
     memset(jw__img_miss, 0, sizeof(jw__img_miss));
     s_wallpaper_refused[0] = '\0';
     state->art_epoch++;
@@ -14913,7 +15235,9 @@ int main(void) {
 
     long long first_frame_start_ms = jw__monotonic_ms();
     cat_request_frame();
+    jw__art_inline_frame = true;
     jw__render_launcher(&state);
+    jw__art_inline_frame = false;
     long long first_frame_done_ms = jw__monotonic_ms();
 
     /* First frame is on screen; initialize input before any platform readiness
