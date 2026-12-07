@@ -33,7 +33,8 @@ const char *jw_platform_compiled_id(void);
 
 /* Device/system facts for the About screen. */
 typedef struct {
-    char os_version[48];   /* stock OS version string, e.g. "1.3.0.32" */
+    char os_version[48];   /* stock OS version string, e.g. "1.3.0.32"; on xylem
+                              its os-release's, e.g. "xylem beta1 (b73b9a7)" */
     char kernel[64];       /* uname release, e.g. "5.10.209" */
     char device[80];       /* raw device-tree model, e.g. "Rockchip RK3566 RK817 MANGMI LP4X Board" */
     char soc[48];          /* parsed SoC marketing name, e.g. "Rockchip RK3566"; "" if unknown */
@@ -43,6 +44,10 @@ typedef struct {
     char ip[40];           /* legacy alias for ipv4; "" if none */
     char ipv4[40];         /* primary non-loopback IPv4, prefers wlan; "" if none */
     char ipv6[72];         /* primary non-loopback IPv6; link-local includes %iface */
+#ifdef JW_OS_XYLEM
+    char usb_ipv4[40];     /* the USB cable's (usb0) IPv4; "" if none */
+    char wifi_ipv4[40];    /* Wi-Fi's (wlan*) IPv4; "" if none */
+#endif
     long mem_total_kb;     /* -1 if unknown */
     long mem_avail_kb;     /* -1 if unknown */
     long sd_total_mb;      /* -1 if unknown */
@@ -57,5 +62,13 @@ typedef struct {
  * unknown numbers set to -1. fs_path is any path on the filesystem whose
  * free/total space should be reported (e.g. the SD card root or DB path). */
 void jw_platform_system_info(const char *fs_path, jw_system_info *out);
+
+#ifdef JW_OS_XYLEM
+#include <stddef.h>
+/* The OS's name and version from an os-release file at `path`: "NAME VERSION"
+ * ("xylem beta1 (b73b9a7)"), else PRETTY_NAME, else NAME; "" when the file is
+ * missing or names neither. */
+void jw_platform_os_release_version(const char *path, char *out, size_t out_size);
+#endif
 
 #endif /* JW_PLATFORM_PLATFORM_ID_H */

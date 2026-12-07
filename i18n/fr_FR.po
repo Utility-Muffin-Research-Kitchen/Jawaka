@@ -2448,6 +2448,10 @@ msgid "Home Tabs"
 msgstr "Onglets de l’accueil"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "Raccourci"
 
@@ -3364,6 +3368,14 @@ msgstr "Activé"
 msgid "On (%d fps)"
 msgstr "Activé (%d fps)"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "Ouvrir"
@@ -4220,6 +4232,10 @@ msgstr "Carte SD montée avec l’option noexec ; échec ou régression du remon
 #: internal/launcher/system_names.c
 msgid "SG-1000"
 msgstr "SG-1000"
+
+#: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
@@ -5484,6 +5500,10 @@ msgstr "Pacifique (États-Unis)"
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
 msgstr "États-Unis"
+
+#: internal/settings/settings.c
+msgid "USB cable"
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "UTC"

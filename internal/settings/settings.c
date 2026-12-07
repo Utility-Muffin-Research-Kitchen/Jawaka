@@ -8,6 +8,9 @@
 #include "internal/platform/leaf_version.h"
 #include "internal/platform/paths.h"
 #include "internal/platform/platform_id.h"
+#ifdef JW_OS_XYLEM
+#include "internal/platform/xylem_ssh.h"
+#endif
 #include "internal/power/boot_resume.h"
 #include "internal/power/power_hard_cut.h"
 #include "internal/scrape/scrape_catalog.h"
@@ -2031,6 +2034,9 @@ void jw_settings_ui_close(jw_settings_ui *ui) {
 static void jw__update_check_releases(jw_settings_ui *ui, char *status_buf,
                                       size_t status_size);
 static void jw__stats_snapshot_invalidate(void);
+#ifdef JW_OS_XYLEM
+static void jw__about_ssh_invalidate(void);
+#endif
 void jw_settings_ui_open(jw_settings_ui *ui, jw_settings_screen screen) {
     if (!ui) return;
     ui->open = true;
@@ -2054,6 +2060,9 @@ void jw_settings_ui_open(jw_settings_ui *ui, jw_settings_screen screen) {
         ui->update_next_poll_ms = SDL_GetTicks() + 500;
     } else if (screen == JW_SETTINGS_ABOUT) {
         cat_scroll_state_init(&ui->about_scroll);   /* start at top */
+#ifdef JW_OS_XYLEM
+        jw__about_ssh_invalidate();   /* ask the OS again on the first frame */
+#endif
     } else if (screen == JW_SETTINGS_LIBRARY) {
         cat_scroll_state_init(&ui->library_scroll);
         jw__stats_snapshot_invalidate();   /* re-read fresh on first frame */
@@ -5068,6 +5077,21 @@ static void jw__draw_info_title(const char *title, int x, int y, int w, int h,
     if (out_h)   *out_h   = (y + h) - top;
 }
 
+#ifdef JW_OS_XYLEM
+/* SSH as the OS has it: asked once each time Info > Device opens (the script
+   runs dropbearkey for the fingerprint), not on the page's 1 s refresh. */
+static jw_xylem_ssh_info jw__about_ssh;
+static bool              jw__about_ssh_stale = true;
+static void jw__about_ssh_invalidate(void) { jw__about_ssh_stale = true; }
+
+static const char *jw__about_ssh_state(const jw_xylem_ssh_info *ssh) {
+    if (!ssh->on) return T("Off");
+    if (ssh->keys == 0) return T("On, no keys: copy authorized_keys to LEAF");
+    if (!ssh->running) return T("On, not running");
+    return T("On");
+}
+#endif
+
 static void jw__render_about(const jw_settings_ui *ui, int x, int y, int w, int h) {
     TTF_Font *small = cat_get_font(CAT_FONT_SMALL);
     int pad = cat_scale(6);
@@ -5144,8 +5168,25 @@ static void jw__render_about(const jw_settings_ui *ui, int x, int y, int w, int 
         snprintf(buf, sizeof(buf), "%ld / %ld GB", info.sd_free_mb / 1024, info.sd_total_mb / 1024);
         jw__about_push(rows, &n, JW_ABOUT_FIELD, "Storage free", buf);
     }
+#ifdef JW_OS_XYLEM
+    /* How to reach the unit: SSH, then its address on each network. */
+    if (jw__about_ssh_stale) {
+        (void)jw_xylem_ssh_read(&jw__about_ssh);
+        jw__about_ssh_stale = false;
+    }
+    if (jw__about_ssh.known) {
+        jw__about_push(rows, &n, JW_ABOUT_FIELD, "SSH", jw__about_ssh_state(&jw__about_ssh));
+        if (jw__about_ssh.fingerprint[0])
+            jw__about_push(rows, &n, JW_ABOUT_FIELD, "Host key", jw__about_ssh.fingerprint);
+    }
+    jw__about_push(rows, &n, JW_ABOUT_FIELD, "USB cable",
+                   info.usb_ipv4[0] ? info.usb_ipv4 : "—");
+    jw__about_push(rows, &n, JW_ABOUT_FIELD, "Wi-Fi",
+                   info.wifi_ipv4[0] ? info.wifi_ipv4 : "—");
+#else
     jw__about_push(rows, &n, JW_ABOUT_FIELD, "IPv4",
                    info.ipv4[0] ? info.ipv4 : (info.ip[0] ? info.ip : "—"));
+#endif
     jw__about_push(rows, &n, JW_ABOUT_FIELD, "IPv6", info.ipv6[0] ? info.ipv6 : "—");
     if (info.battery_percent >= 0) {
         snprintf(buf, sizeof(buf), "%d%%%s", info.battery_percent, info.charging ? T(" (charging)") : "");

@@ -2464,6 +2464,10 @@ msgid "Home Tabs"
 msgstr "Pestañas de inicio"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "Acceso rápido"
 
@@ -3383,6 +3387,14 @@ msgstr "Activado"
 msgid "On (%d fps)"
 msgstr "Activado (%d fps)"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "Abrir"
@@ -4268,6 +4280,10 @@ msgstr "Tarjeta SD montada con noexec; el remontaje del cambiador falló o retro
 #: internal/launcher/system_names.c
 msgid "SG-1000"
 msgstr "SG-1000"
+
+#: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
@@ -5558,6 +5574,10 @@ msgstr "USA Pacífico"
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
 msgstr "EE. UU."
+
+#: internal/settings/settings.c
+msgid "USB cable"
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "UTC"

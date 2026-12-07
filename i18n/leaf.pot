@@ -2333,6 +2333,10 @@ msgid "Home Tabs"
 msgstr ""
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr ""
 
@@ -3224,6 +3228,14 @@ msgstr ""
 msgid "On (%d fps)"
 msgstr ""
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr ""
@@ -4098,6 +4110,10 @@ msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "SG-1000"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "SSH"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -5326,6 +5342,10 @@ msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "USB cable"
 msgstr ""
 
 #: internal/settings/timezones.c
