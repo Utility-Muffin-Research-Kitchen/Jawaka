@@ -1188,9 +1188,10 @@ static int jw__system_cmp_display(const void *a, const void *b) {
 
 /* Fills each listed system's display_name from the catalog after a scan/load,
    then sorts the list alphabetically by that display name. */
-static void jw__resolve_system_names(const char *db_path, jw_launcher_state *state) {
+static void jw__resolve_system_names(const char *db_path, const jw_ra_catalog *catalog,
+                                     jw_launcher_state *state) {
     for (int i = 0; i < state->system_count; i++) {
-        jw_system_display_name(db_path, state->system_catalog, state->systems[i].name,
+        jw_system_display_name(db_path, catalog, state->systems[i].name,
                                state->systems[i].display_name,
                                sizeof(state->systems[i].display_name));
     }
@@ -1760,18 +1761,29 @@ static void jw__adopt_art_catalog(jw_launcher_state *state, const jw_ra_catalog 
     state->art_epoch++;
 }
 
-static int jw__reload_library_from_db(const char *db_path, jw_launcher_state *state) {
-    if (!db_path || !state) {
-        return -1;
-    }
+/* The selection a library reload keeps across it, by identity where it can. */
+typedef struct {
+    int tab_cursor;
+    int flat_cursor;
+    int game_cursor;
+    int app_cursor;
+    char selected_system[64];
+    jw_flat_kind selected_kind;
+    bool have_selected_kind;
+} jw_library_keep;
 
-    int tab_cursor = state->list.cursor;
-    int flat_cursor = state->list.cursor;
-    int game_cursor = state->game_list.cursor;
-    int app_cursor = state->app_list.cursor;
-    char selected_system[64] = "";
-    jw_flat_kind selected_kind = JW_FLAT_SYSTEM;
-    bool have_selected_kind = false;
+static void jw__library_keep_capture(const jw_launcher_state *state, jw_library_keep *keep) {
+    memset(keep, 0, sizeof(*keep));
+    keep->tab_cursor = state->list.cursor;
+    keep->flat_cursor = state->list.cursor;
+    keep->game_cursor = state->game_list.cursor;
+    keep->app_cursor = state->app_list.cursor;
+    keep->selected_kind = JW_FLAT_SYSTEM;
+    /* Nothing listed yet, so nothing to keep whatever the layout. The first
+       load captures here before cat_init(), when there is no stylesheet. */
+    if (state->system_count == 0 && state->flat_count == 0) {
+        return;
+    }
 
     const cat_stylesheet *ss_before = cat_get_stylesheet();
     cat_launcher_layout layout_before = ss_before->launcher.layout;
@@ -1779,36 +1791,47 @@ static int jw__reload_library_from_db(const char *db_path, jw_launcher_state *st
         if (state->current_tab == JW_TAB_GAMES &&
             state->list.cursor >= 0 &&
             state->list.cursor < state->system_count) {
-            snprintf(selected_system, sizeof(selected_system), "%s",
+            snprintf(keep->selected_system, sizeof(keep->selected_system), "%s",
                      state->systems[state->list.cursor].name);
         }
     } else if (state->list.cursor >= 0 && state->list.cursor < state->flat_count) {
         const jw_flat_item *it = &state->flat_items[state->list.cursor];
-        selected_kind = it->kind;
-        have_selected_kind = true;
+        keep->selected_kind = it->kind;
+        keep->have_selected_kind = true;
         if (it->kind == JW_FLAT_SYSTEM &&
             it->system_idx >= 0 && it->system_idx < state->system_count) {
-            snprintf(selected_system, sizeof(selected_system), "%s",
+            snprintf(keep->selected_system, sizeof(keep->selected_system), "%s",
                      state->systems[it->system_idx].name);
         }
     }
+}
 
+/* What jw__library_read read, for jw__library_apply. */
+typedef struct {
+    jw_ra_catalog *catalog; /* names resolved against it; not adopted yet */
+    int result;             /* 0, or -1 when a list failed to read */
+} jw_library_read;
+
+/* The DB and catalog reads of a library load. No SDL and no Catastrophe
+   state, so the launcher's first load runs it before cat_init(), alongside
+   SDL's joystick init on cat_prepare_input()'s helper (main()). Returns false
+   when the summary can't be read; nothing else is read then. */
+static bool jw__library_read(const char *db_path, jw_launcher_state *state,
+                             jw_library_read *read) {
+    read->catalog = NULL;
+    read->result = 0;
     if (jw_db_read_summary(db_path, &state->summary) != 0) {
-        return -1;
+        return false;
     }
 
-    int result = 0;
     if (jw_db_list_systems(db_path, state->systems, JW_MAX_SYSTEMS, &state->system_count) != 0)
-        result = -1;
+        read->result = -1;
     jw__system_icon_memo_clear(state);
     char catalog_error[160];
-    jw_ra_catalog *catalog =
+    read->catalog =
         jw_ra_catalog_load(state->sdcard_root, catalog_error, sizeof(catalog_error));
-    jw__adopt_art_catalog(state, catalog);
-    jw_ra_catalog_free(state->system_catalog);
-    state->system_catalog = catalog;
-    jw__resolve_system_names(db_path, state);
-    if (!catalog) {
+    jw__resolve_system_names(db_path, read->catalog, state);
+    if (!read->catalog) {
         jw_log_warn("system names/icons: catalog unavailable: %s", catalog_error);
     }
     jw_db_list_apps(db_path, state->apps, JW_MAX_APPS, &state->app_count);
@@ -1829,13 +1852,34 @@ static int jw__reload_library_from_db(const char *db_path, jw_launcher_state *st
     if (jw_db_list_recent_games(db_path, state->recents, JW_MAX_RECENTS,
                                 &state->recents_count) != 0) {
         state->recents_count = 0;
-        result = -1;
+        read->result = -1;
     }
     if (jw_db_list_favorite_games(db_path, state->favorites, JW_MAX_FAVORITES,
                                   &state->favorites_count) != 0) {
         state->favorites_count = 0;
-        result = -1;
+        read->result = -1;
     }
+    return true;
+}
+
+/* The rest of a library load: adopt the catalog read, refresh what is open,
+   and rebuild the layout's lists keeping the selection. Needs Catastrophe. */
+static int jw__library_apply(const char *db_path, jw_launcher_state *state,
+                             const jw_library_keep *keep, jw_library_read *read) {
+    int tab_cursor = keep->tab_cursor;
+    int flat_cursor = keep->flat_cursor;
+    int game_cursor = keep->game_cursor;
+    int app_cursor = keep->app_cursor;
+    const char *selected_system = keep->selected_system;
+    jw_flat_kind selected_kind = keep->selected_kind;
+    bool have_selected_kind = keep->have_selected_kind;
+    int result = read->result;
+
+    jw__adopt_art_catalog(state, read->catalog);
+    jw_ra_catalog_free(state->system_catalog);
+    state->system_catalog = read->catalog;
+    read->catalog = NULL;
+
     if (state->pakrat_open) {
         jw__load_pakrat_store(state);
     }
@@ -1961,6 +2005,19 @@ static int jw__reload_library_from_db(const char *db_path, jw_launcher_state *st
     return result;
 }
 
+static int jw__reload_library_from_db(const char *db_path, jw_launcher_state *state) {
+    if (!db_path || !state) {
+        return -1;
+    }
+    jw_library_keep keep;
+    jw__library_keep_capture(state, &keep);
+    jw_library_read read;
+    if (!jw__library_read(db_path, state, &read)) {
+        return -1;
+    }
+    return jw__library_apply(db_path, state, &keep, &read);
+}
+
 static void jw__status_poller_kick(void);
 
 static int jw__scan_library(const char *socket_path, const char *db_path,
@@ -1985,20 +2042,42 @@ static int jw__scan_library(const char *socket_path, const char *db_path,
     return 0;
 }
 
-static int jw__load_library_cache(const char *socket_path, const char *db_path,
-                                  jw_launcher_state *state) {
-    if (jw__reload_library_from_db(db_path, state) != 0) {
+/* The launcher's first library load, in two halves around cat_init(): the
+   reads and the daemon's library status first, alongside SDL's joystick init
+   on cat_prepare_input()'s helper, and the rest once Catastrophe is up. */
+typedef struct {
+    jw_library_keep keep;
+    jw_library_read read;
+    bool read_ok;                     /* the summary was readable */
+    bool have_status;                 /* lib holds the daemon's reply */
+    jw_ipc_library_status_info lib;
+} jw_library_preload;
+
+static void jw__library_preload(const char *socket_path, const char *db_path,
+                                jw_launcher_state *state, jw_library_preload *pre) {
+    memset(pre, 0, sizeof(*pre));
+    jw__library_keep_capture(state, &pre->keep);
+    pre->read_ok = jw__library_read(db_path, state, &pre->read);
+    /* Asked only when the load will succeed, as a single load asks. */
+    if (pre->read_ok && pre->read.result == 0) {
+        pre->have_status = jw_ipc_library_status_full(socket_path, &pre->lib) == 0;
+    }
+}
+
+static int jw__library_preload_finish(const char *db_path, jw_launcher_state *state,
+                                      jw_library_preload *pre) {
+    if (!pre->read_ok ||
+        jw__library_apply(db_path, state, &pre->keep, &pre->read) != 0) {
         snprintf(state->status, sizeof(state->status), "%s",
                  "library cache unavailable");
         return -1;
     }
 
-    jw_ipc_library_status_info lib;
-    if (jw_ipc_library_status_full(socket_path, &lib) == 0) {
-        state->library_generation = lib.generation;
-        state->scan_running = lib.scan_running;
-        state->library_populated = lib.library_populated;
-        state->scan_ready = lib.library_populated || !lib.scan_running;
+    if (pre->have_status) {
+        state->library_generation = pre->lib.generation;
+        state->scan_running = pre->lib.scan_running;
+        state->library_populated = pre->lib.library_populated;
+        state->scan_ready = pre->lib.library_populated || !pre->lib.scan_running;
     } else {
         state->library_generation = -1;
     }
@@ -14923,6 +15002,14 @@ int main(void) {
     /* Install before anything can signal us — SIGUSR1's default disposition is to
        terminate the process. */
     signal(SIGUSR1, jw__screenshot_flash_handler);
+    /* SDL's joystick init opens and closes every /dev/input node to probe it,
+       and on the MLP1 kernel each close() of an evdev fd waits 12-70 ms: ~235 ms
+       after every game, which used to land right after the first frame, so a
+       press in that window waited. Start it on a helper now, alongside the
+       daemon hello and the language load below; cat_init() waits for whatever
+       is left. Nothing between here and cat_init() may call SDL. */
+    long long prepare_start_ms = jw__monotonic_ms();
+    cat_prepare_input();
     long long process_start_ms = jw__monotonic_ms();
     char *socket_path = jw_socket_path();
     char *db_path     = jw_db_path();
@@ -14962,17 +15049,89 @@ int main(void) {
         jw_i18n_load(lang);
     }
 
+    /* Until cat_init() below, SDL's joystick init may still be running on
+       cat_prepare_input()'s helper, so this stretch makes no SDL call and
+       touches no Catastrophe state (cat_init() clears it anyway): it does the
+       launcher's own reads, mostly fresh SQLite connections, so they overlap
+       the helper instead of following it. Everything that needs SDL, fonts,
+       textures, the window or the applied theme stays after cat_init(). */
+    long long prep_start_ms = jw__monotonic_ms();
+    /* Resolve theme: env > DB > default Jawaka-Tabs (applied after cat_init) */
+    char theme_name_buf[256];
+    jw_resolve_theme_name(db_path, theme_name_buf, sizeof(theme_name_buf));
+    const char *theme_name = theme_name_buf;
+
+    jw_launcher_state state;
+    memset(&state, 0, sizeof(state));
+    /* jw__present() draws the launch notice from this handle; nothing renders
+       before the state is fully set up below. */
+    g_present_state = &state;
+    state.library_generation = -1;
+    state.storage_generation_seen = -1;
+    /* Build the visible-tab set first (tabs can be hidden/reordered), so the
+       resume/startup choice after cat_init can fall back to the first visible
+       tab. */
+    jw__load_visible_tabs(&state, db_path);
+    /* The persisted Startup Tab (Settings > Home Screen > Startup Tab), for
+       when no resume breadcrumb names a tab. Index mirrors jw_tab, -1 = none. */
+    int startup_tab = -1;
+    {
+        char startup_buf[16];
+        if (jw_db_get_setting(db_path, "startup_tab_index", startup_buf,
+                              sizeof(startup_buf)) == 0 && startup_buf[0]) {
+            int idx = atoi(startup_buf);
+            if (idx >= 0 && idx < JW_TAB_COUNT)
+                startup_tab = idx;
+        }
+    }
+    snprintf(state.sdcard_root, sizeof(state.sdcard_root), "%s", sdcard_root);
+    snprintf(state.socket_path, sizeof(state.socket_path), "%s", socket_path);
+    snprintf(state.db_path, sizeof(state.db_path), "%s", db_path);
+    char *state_dir = jw_state_dir();
+    if (state_dir && state_dir[0]) {
+        snprintf(state.state_dir, sizeof(state.state_dir), "%s", state_dir);
+    }
+    free(state_dir);
+    if (jw__resolve_platform_root(sdcard_root, state.platform_root,
+                                  sizeof(state.platform_root)) != 0) {
+        state.platform_root[0] = '\0';
+    }
+
+    /* 5-Game Mode: if the daemon spawned us into focus mode, resolve the curated
+       set now (before the first frame) so the very first render is the focus
+       screen, not a flash of the normal launcher. */
+    jw__focus_init(&state);
+
+    snprintf(state.status, sizeof(state.status), "%s", T("loading library..."));
+    long long prep_done_ms = jw__monotonic_ms();
+
+    /* The library's DB and catalog reads and the daemon's library status; the
+       lists are built for the theme's layout after cat_init. */
+    long long library_read_start_ms = jw__monotonic_ms();
+    jw_library_preload library;
+    jw__library_preload(socket_path, db_path, &state, &library);
+    long long library_read_done_ms = jw__monotonic_ms();
+
+    /* The settings UI's defaults and persisted values; applied to the theme
+       after cat_init (jw_settings_ui_init_finish). */
+    long long settings_read_start_ms = jw__monotonic_ms();
+    jw_settings_ui_init_read(&state.settings, db_path, theme_name, socket_path);
+    long long settings_read_done_ms = jw__monotonic_ms();
+
     cat_config cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.window_title       = "Jawaka Launcher";
     cfg.disable_background = true;
-    /* The joystick scan costs ~200ms on MLP1; run it after the first frame is
-       on screen (below, right after frontend-ready) instead of before it. */
+    /* What cat_prepare_input() left (opening the pads it found, the idle wake
+       set) is a few ms; it still runs after the first frame, below, so with
+       CAT_INPUT_PREPARE=0 the whole joystick scan stays out of the first
+       frame as before. */
     cfg.defer_input_init   = true;
 
     long long cat_start_ms = jw__monotonic_ms();
     if (cat_init(&cfg) != CAT_OK) {
         jw_log_error("catastrophe init failed: %s", cat_get_error());
+        jw_ra_catalog_free(library.read.catalog);
         free(socket_path);
         free(db_path);
         free(sdcard_root);
@@ -14993,11 +15152,7 @@ int main(void) {
     }
     long long cat_done_ms = jw__monotonic_ms();
 
-    /* Resolve theme: env > DB > default Jawaka-Tabs */
     long long theme_start_ms = jw__monotonic_ms();
-    char theme_name_buf[256];
-    jw_resolve_theme_name(db_path, theme_name_buf, sizeof(theme_name_buf));
-    const char *theme_name = theme_name_buf;
     {
         cat_stylesheet ss;
         if (cat_stylesheet_load_theme(&ss, theme_name) == CAT_OK)
@@ -15009,60 +15164,27 @@ int main(void) {
 
     cat_activate_window();
 
-    jw_launcher_state state;
-    memset(&state, 0, sizeof(state));
-    /* jw__present() draws the launch notice from this handle; nothing renders
-       before the state is fully set up below. */
-    g_present_state = &state;
-    state.library_generation = -1;
-    state.storage_generation_seen = -1;
     /* A resume breadcrumb (left by the last game/app launch, cleared on reboot)
-       restores the exact position; otherwise honor the persisted Startup Tab
-       (Settings > Home Screen > Startup Tab), default Games. Index mirrors jw_tab. */
+       restores the exact position; otherwise the Startup Tab read above,
+       default Games. Read here rather than before cat_init because reading it
+       deletes it, and a failed cat_init should leave it for the next start. */
     jw_resume resume;
     bool have_resume = jw__load_resume(&resume);
-    /* Build the visible-tab set first (tabs can be hidden/reordered), so the
-       resume/startup choice below can fall back to the first visible tab. */
-    jw__load_visible_tabs(&state, db_path);
     state.current_tab = JW_TAB_GAMES;
     if (have_resume && resume.tab >= 0 && resume.tab < JW_TAB_COUNT) {
         state.current_tab = (jw_tab)resume.tab;
-    } else {
-        char startup_buf[16];
-        if (jw_db_get_setting(db_path, "startup_tab_index", startup_buf,
-                              sizeof(startup_buf)) == 0 && startup_buf[0]) {
-            int idx = atoi(startup_buf);
-            if (idx >= 0 && idx < JW_TAB_COUNT)
-                state.current_tab = (jw_tab)idx;
-        }
+    } else if (startup_tab >= 0) {
+        state.current_tab = (jw_tab)startup_tab;
     }
     /* If the chosen tab is hidden, fall back to the first visible tab. */
     jw__reconcile_current_tab(&state);
-    snprintf(state.sdcard_root, sizeof(state.sdcard_root), "%s", sdcard_root);
-    snprintf(state.socket_path, sizeof(state.socket_path), "%s", socket_path);
-    snprintf(state.db_path, sizeof(state.db_path), "%s", db_path);
+
     /* From here on every list, scroll view and keyboard reports its own movement
        (see jw__ui_feedback); screens no longer have to remember to. */
     cat_ui_feedback_set(jw__ui_feedback, &state);
-    char *state_dir = jw_state_dir();
-    if (state_dir && state_dir[0]) {
-        snprintf(state.state_dir, sizeof(state.state_dir), "%s", state_dir);
-    }
-    free(state_dir);
-    if (jw__resolve_platform_root(sdcard_root, state.platform_root,
-                                  sizeof(state.platform_root)) != 0) {
-        state.platform_root[0] = '\0';
-    }
-
-    /* 5-Game Mode: if the daemon spawned us into focus mode, resolve the curated
-       set now (before the first frame) so the very first render is the focus
-       screen, not a flash of the normal launcher. */
-    jw__focus_init(&state);
-
-    snprintf(state.status, sizeof(state.status), "%s", T("loading library..."));
 
     long long cache_start_ms = jw__monotonic_ms();
-    if (jw__load_library_cache(socket_path, db_path, &state) != 0) {
+    if (jw__library_preload_finish(db_path, &state, &library) != 0) {
         snprintf(state.status, sizeof(state.status), "%s", T("scanning library..."));
         state.scan_ready = false;
         state.scan_running = true;
@@ -15079,7 +15201,7 @@ int main(void) {
 
     /* Init settings UI with the currently-active theme */
     long long settings_start_ms = jw__monotonic_ms();
-    jw_settings_ui_init(&state.settings, db_path, theme_name, socket_path);
+    jw_settings_ui_init_finish(&state.settings);
     jw_settings_ui_set_themes_root(&state.settings, state.sdcard_root);
     long long settings_done_ms = jw__monotonic_ms();
 
@@ -15204,8 +15326,17 @@ int main(void) {
         jw_log_warn("frontend-ready notification failed");
     }
     long long ready_done_ms = jw__monotonic_ms();
-    jw_log_info("launcher startup timings: hello_ms=%lld cat_ms=%lld theme_ms=%lld cache_ms=%lld settings_ms=%lld first_frame_ms=%lld input_ms=%lld ready_ms=%lld total_ms=%lld",
+    /* prep/library_read/settings_read ran before cat_init, alongside SDL's
+       joystick init on the helper (helper_window_ms: from cat_prepare_input()
+       to cat_init); cat_ms includes waiting for the helper's remainder, which
+       Catastrophe logs as joy_wait. theme/cache/settings are what stayed after
+       cat_init: the theme applied, the lists built, the settings applied. */
+    jw_log_info("launcher startup timings: hello_ms=%lld prep_ms=%lld library_read_ms=%lld settings_read_ms=%lld helper_window_ms=%lld cat_ms=%lld theme_ms=%lld cache_ms=%lld settings_ms=%lld first_frame_ms=%lld input_ms=%lld ready_ms=%lld total_ms=%lld",
                 hello_done_ms - hello_start_ms,
+                prep_done_ms - prep_start_ms,
+                library_read_done_ms - library_read_start_ms,
+                settings_read_done_ms - settings_read_start_ms,
+                cat_start_ms - prepare_start_ms,
                 cat_done_ms - cat_start_ms,
                 theme_done_ms - theme_start_ms,
                 cache_done_ms - cache_start_ms,
