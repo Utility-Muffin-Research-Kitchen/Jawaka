@@ -1208,6 +1208,15 @@ wordmark-test: | $(BUILD)/bin check-catastrophe check-sdl
 		internal/launcher/wordmark_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/wordmark-test
 
+# Icons and page tiles stay off the render thread: icons queue instead of
+# decoding inline, a page decodes one thumbnail a frame, and the list and Grid
+# pre-warms fill the neighbours. Real worker, SDL's dummy renderer.
+.PHONY: art-async-ui-test
+art-async-ui-test: | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/art-async-ui-test \
+		internal/launcher/art_async_ui_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/art-async-ui-test
+
 # The RetroAchievements Accounts row reads the account through the handoff's
 # validator. No renderer, so it runs wherever the UI sources build.
 settings-account-test: | $(BUILD)/bin check-catastrophe check-sdl
