@@ -4758,6 +4758,13 @@ static jw_cover_loader *jw__covers(void) {
 static bool jw__cf_animating;
 static int  jw__cover_inline_decodes_this_frame;
 
+/* Thumbnails a page may decode on the render thread in one frame. A thumbnail
+   is a few ms; a Grid page entry or row scroll used to decode a whole row of
+   them in the frame that revealed it. The rest go to the worker and arrive on
+   the next frames. */
+#define JW_PAGE_SYNC_DECODES_PER_FRAME 1
+static int  jw__page_sync_decodes_this_frame;
+
 /* Upload a decoded surface, cache it under `key` and free the surface. */
 static SDL_Texture *jw__cache_surface(const char *key, SDL_Surface *surf,
                                       int *out_w, int *out_h) {
@@ -4951,21 +4958,24 @@ static SDL_Texture *jw__load_coverflow_image(const char *path, int *out_w, int *
     return jw__load_image_sized(path, JW_COVER_THUMB_MAX, out_w, out_h);
 }
 
-/* Art for a page that has to arrive whole. Coverflow streams its cards in
-   because it is a carousel and an inline decode would hitch the tween, but
-   every other layout has always drawn its system icons synchronously through
-   jw__load_system_icon -- the page is simply there on the frame it appears.
-   The systems grid puts twelve icons on screen at once, so it belongs with the
-   rest of Leaf, not with Coverflow.
+/* Art for a page that has to arrive whole, or nearly. Coverflow streams its
+   cards in because it is a carousel and an inline decode would hitch the
+   tween; the systems grid puts twelve or more tiles on screen at once and
+   wants them there with the page.
 
-   Synchronous here is affordable because it decodes the thumbnail, not the
-   source: a few tens of KB and a few ms, against the ~200ms of a cold 512px
-   PNG. A cold image still goes to the worker, but through the pre-warm ring
+   A tile whose thumbnail is on disk is a few tens of KB and a few ms to
+   decode, against the ~200ms of a cold 512px PNG, so the render thread may
+   decode JW_PAGE_SYNC_DECODES_PER_FRAME of them a frame. The rest go to the
+   worker as urgent deliveries: it decodes the thumbnail and hands the surface
+   back, and the page fills in over the next frames instead of a page entry or
+   row scroll decoding a whole row in the frame that revealed it.
+
+   A cold image (no thumbnail yet) goes to the worker through the pre-warm ring
    rather than the priority slot -- the slot is newest-wins, so twelve tiles
    asking for it in one frame overwrite each other and the page assembles a
    tile at a time. The ring drains steadily instead, and each thumbnail it
-   lands is picked up inline on the next frame -- or, when the thumbnail could
-   not be written, the surface itself. */
+   lands is picked up on a later frame -- or, when the thumbnail could not be
+   written, the surface itself. */
 static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
                                                int *out_w, int *out_h,
                                                const char *thumb_override,
@@ -4983,56 +4993,59 @@ static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
         return cached;
     }
 
+    jw_cover_loader *loader = jw__covers();
+    bool worker = jw_cover_loader_ensure(loader);
+
+    /* Collect what the worker handed back: a delivered decode, or a cold one
+       whose thumbnail could not be written. This is per asset: a page of
+       mostly-cached tiles cannot mask one tile that is stuck, which a global
+       "is the disk working" flag could not distinguish. */
+    void *handed_back = NULL;
+    jw_cover_status status = jw_cover_loader_poll(loader, path, &handed_back);
+    if (status == JW_COVER_READY) {
+        SDL_Texture *tex = jw__cache_surface(path, handed_back, out_w, out_h);
+        if (!tex && failed) *failed = true;
+        return tex;
+    }
+    /* Already on its way: not decoded here as well, and not queued again. */
+    bool queued = status != JW_COVER_FAILED &&
+                  jw_cover_loader_is_pending(loader, path);
+
     char thumb[PATH_MAX];
     const char *tp = thumb_override ? thumb_override :
         (jw__cover_thumb_path(path, thumb, sizeof(thumb)) ? thumb : NULL);
     if (tp && cat_thumbnail_is_cached(path, tp)) {
-        SDL_Surface *surf = IMG_Load(tp);
-        if (surf) {                        /* a corrupt one falls through to rebuild */
-            SDL_Texture *tex = cat_texture_from_surface(surf);
-            w = surf->w;
-            h = surf->h;
-            SDL_FreeSurface(surf);
-            if (tex) {
-                cat_cache_put(path, tex, w, h);
-                if (out_w) *out_w = w;
-                if (out_h) *out_h = h;
-                return tex;
+        if (!queued && (!worker ||
+            jw__page_sync_decodes_this_frame < JW_PAGE_SYNC_DECODES_PER_FRAME)) {
+            jw__page_sync_decodes_this_frame++;
+            SDL_Surface *surf = IMG_Load(tp);
+            if (surf) {                    /* a corrupt one falls through to rebuild */
+                SDL_Texture *tex = jw__cache_surface(path, surf, out_w, out_h);
+                if (tex) return tex;
             }
+        } else if (status != JW_COVER_FAILED) {
+            /* Over this frame's budget, or queued behind a pre-warm: it is on
+               screen, so the worker decodes it next (a no-op when it already
+               is) and hands it back. */
+            jw_cover_loader_deliver(loader, path, tp, max_dim, true);
+            cat_request_frame_in(40);
+            return NULL;
         }
     }
+    if (queued) {
+        cat_request_frame_in(40);
+        return NULL;
+    }
 
-    /* The ring normally writes a thumbnail and frees the surface, and the branch
-       above picks it up from disk next frame. When the write could not land the
-       worker hands the surface back instead, so collect it here. This is per
-       asset: a page of mostly-cached tiles cannot mask one tile that is stuck,
-       which a global "is the disk working" flag could not distinguish. */
-    void *handed_back = NULL;
-    jw_cover_status status = jw_cover_loader_poll(jw__covers(), path, &handed_back);
     if (status == JW_COVER_FAILED) {
         /* Undecodable: draw the placeholder. The enqueue only runs a spaced
            retry; an exhausted failure is skipped without a decode. */
-        jw_cover_loader_enqueue(jw__covers(), path, tp, max_dim);
-        if (failed) *failed = true;
-        return NULL;
-    }
-    if (status == JW_COVER_READY) {
-        SDL_Surface *ring = handed_back;
-        SDL_Texture *tex = cat_texture_from_surface(ring);
-        w = ring->w;
-        h = ring->h;
-        SDL_FreeSurface(ring);
-        if (tex) {
-            cat_cache_put(path, tex, w, h);
-            if (out_w) *out_w = w;
-            if (out_h) *out_h = h;
-            return tex;
-        }
+        jw_cover_loader_enqueue(loader, path, tp, max_dim);
         if (failed) *failed = true;
         return NULL;
     }
 
-    if (!jw_cover_loader_ensure(jw__covers())) {
+    if (!worker) {
         SDL_Surface *surface = cat_decode_thumbnail_surface(path, tp, max_dim);
         SDL_Texture *texture = surface ? cat_texture_from_surface(surface) : NULL;
         if (texture) {
@@ -5040,13 +5053,13 @@ static SDL_Texture *jw__load_page_image_status(const char *path, int max_dim,
             if (out_h) *out_h = surface->h;
             cat_cache_put(path, texture, surface->w, surface->h);
         } else {
-            jw_cover_loader_record_failure(jw__covers(), path);
+            jw_cover_loader_record_failure(loader, path);
             if (failed) *failed = true;
         }
         SDL_FreeSurface(surface);
         return texture;
     }
-    jw_cover_loader_enqueue(jw__covers(), path, tp, max_dim);
+    jw_cover_loader_enqueue(loader, path, tp, max_dim);
     cat_request_frame_in(40);
     return NULL;
 }
@@ -8812,6 +8825,7 @@ static void jw__render_grid(jw_launcher_state *state) {
 static void jw__render_launcher(jw_launcher_state *state) {
     jw__cf_animating = false;
     jw__cover_inline_decodes_this_frame = 0;
+    jw__page_sync_decodes_this_frame = 0;
     jw__collect_delivered_art();
 
     /* Set the L1/R1 hold-repeat state ONCE per frame from the active view. Toggling
