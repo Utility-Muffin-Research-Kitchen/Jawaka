@@ -201,6 +201,7 @@ typedef struct {
     char governor[JW_PLATFORM_PERF_VALUE_MAX];
     int current_freq;
     int set_freq;
+    int min_freq;   /* the governor's floor (scaling_min_freq, devfreq min_freq); -1 unknown */
     char available_governors[JW_PLATFORM_PERF_LIST_MAX];
     char available_frequencies[JW_PLATFORM_PERF_LIST_MAX];
 } jw_platform_perf_domain_status;
@@ -308,6 +309,13 @@ void jw_platform_get_performance_status(jw_platform_context *ctx,
 void jw_platform_apply_performance(jw_platform_context *ctx,
                                    const jw_platform_perf_request *request,
                                    jw_platform_result *out);
+/* The CPU's floor (scaling_min_freq), for the launcher's input boost
+   (perf_boost.h); no profile touches it. khz > 0 sets the lowest available
+   frequency at or above it, or the highest when none is; 0 puts it back at
+   cpuinfo_min_freq. Writes sysfs and nothing else on MLP1, so any thread may
+   call it. */
+void jw_platform_set_cpu_floor(jw_platform_context *ctx, int khz,
+                               jw_platform_result *out);
 bool jw_platform_storage_tick(jw_platform_context *ctx);
 void jw_platform_get_storage_status(jw_platform_context *ctx, const char *source_id,
                                     jw_platform_storage_status *out);

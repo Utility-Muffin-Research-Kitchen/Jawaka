@@ -1,4 +1,5 @@
 #include "internal/platform/device_backend.h"
+#include "internal/platform/perf_policy.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,9 @@ typedef struct {
     int brightness_percent;
     char perf_governor[JW_PLATFORM_PERF_DOMAIN_COUNT][JW_PLATFORM_PERF_VALUE_MAX];
     int perf_freq[JW_PLATFORM_PERF_DOMAIN_COUNT];
+    /* The CPU's floor, written by the input boost from its own thread. A
+       lone int, like the sysfs file it stands for. */
+    _Atomic int perf_cpu_min;
 } jw_mock_platform_data;
 
 static int jw__env_int(const char *name, int min_value, int max_value) {
@@ -51,6 +55,7 @@ static int jw__mock_init(jw_platform_context *ctx) {
     data->perf_freq[JW_PLATFORM_PERF_DOMAIN_CPU] = 1608000;
     data->perf_freq[JW_PLATFORM_PERF_DOMAIN_GPU] = 400000000;
     data->perf_freq[JW_PLATFORM_PERF_DOMAIN_DMC] = 528000000;
+    data->perf_cpu_min = 408000;
     ctx->backend_data = data;
     return 0;
 }
@@ -158,6 +163,9 @@ static void jw__mock_get_performance_status(jw_platform_context *ctx,
         d->set_freq = strcmp(data->perf_governor[i], "userspace") == 0
                     ? data->perf_freq[i]
                     : -1;
+        d->min_freq = domain == JW_PLATFORM_PERF_DOMAIN_CPU
+                    ? data->perf_cpu_min
+                    : jw_platform_perf_pick_floor(jw__mock_perf_freqs(domain), 0);
         snprintf(d->available_governors, sizeof(d->available_governors),
                  "%s", jw__mock_perf_governors(domain));
         snprintf(d->available_frequencies, sizeof(d->available_frequencies),
@@ -185,6 +193,19 @@ static void jw__mock_apply_performance(jw_platform_context *ctx,
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "performance preview applied");
 }
 
+/* Same rule as the MLP1's, against the preview's CPU table. */
+static void jw__mock_set_cpu_floor(jw_platform_context *ctx, int khz,
+                                   jw_platform_result *out) {
+    jw_mock_platform_data *data = jw__mock_data(ctx);
+    if (!data) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "platform not initialized");
+        return;
+    }
+    data->perf_cpu_min = jw_platform_perf_pick_floor(
+        jw__mock_perf_freqs(JW_PLATFORM_PERF_DOMAIN_CPU), khz);
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor preview set");
+}
+
 const jw_platform_backend *jw_platform_get_backend(void) {
     static const jw_platform_backend backend = {
         .platform_id = "mac",
@@ -202,6 +223,7 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .perform_action = jw__mock_perform_action,
         .get_performance_status = jw__mock_get_performance_status,
         .apply_performance = jw__mock_apply_performance,
+        .set_cpu_floor = jw__mock_set_cpu_floor,
     };
     return &backend;
 }
