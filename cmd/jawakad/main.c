@@ -31,6 +31,7 @@
 #include "internal/platform/input_roster.h"
 #include "internal/platform/ledd_spawn.h"
 #include "internal/platform/paths.h"
+#include "internal/platform/perf_boost.h"
 #include "internal/platform/perf_policy.h"
 #include "internal/platform/raofflineproxy.h"
 #include "internal/platform/game_display.h"
@@ -145,6 +146,17 @@ typedef struct {
     long long journal[2];   /* size, mtime ns (-1 when absent) */
     long long wal[2];
 } jw_db_file_sig;
+
+/* What jawakad last set the clocks up for. The launcher and a plain app share
+   the frontend profile, but only the launcher gets the input boost: an app in
+   front is a game as far as presses go, and gets every one of them. */
+typedef enum {
+    JW_PERF_FOR_NONE = 0,   /* nothing applied yet */
+    JW_PERF_FOR_LAUNCHER,
+    JW_PERF_FOR_APP,
+    JW_PERF_FOR_GAME,
+    JW_PERF_FOR_SLEEP
+} jw_perf_for;
 
 typedef enum {
     JW_CHILD_NONE = 0,
@@ -612,6 +624,8 @@ typedef struct {
     bool perf_custom_valid;
     jw_platform_perf_request perf_custom_request;
     char perf_last_error[JW_PLATFORM_MAX_MESSAGE];
+    jw_perf_for perf_for;         /* what the clocks were last set up for */
+    jw_perf_boost perf_boost;     /* the launcher's input boost */
     jw_update_status update_status;
     jw_update_download_job update_download_job;
     jw_update_install_job update_install_job;
@@ -2542,36 +2556,77 @@ static jw_platform_perf_profile jw__perf_current_requested_profile(
         : state->perf_global_profile;
 }
 
-static int jw__perf_apply_profile(jw_daemon_state *state,
-                                  jw_platform_perf_profile requested,
-                                  const char *system,
-                                  const char *reason) {
+static const char *jw__perf_for_name(jw_perf_for target) {
+    switch (target) {
+        case JW_PERF_FOR_LAUNCHER: return "launcher";
+        case JW_PERF_FOR_APP:      return "app";
+        case JW_PERF_FOR_GAME:     return "game";
+        case JW_PERF_FOR_SLEEP:    return "sleep";
+        case JW_PERF_FOR_NONE:
+        default:                   return "none";
+    }
+}
+
+/* `app` is true when a plain app, not the launcher, is in front: it gets the
+   frontend profile without the launcher's input boost. */
+static int jw__perf_apply(jw_daemon_state *state,
+                          jw_platform_perf_profile requested,
+                          const char *system,
+                          bool app,
+                          const char *reason) {
     if (!state || !state->platform.capabilities.performance) {
         return 0;
     }
 
     jw_platform_perf_profile profile =
         jw__perf_resolve_game_profile(state, requested, system);
+    if (profile == JW_PLATFORM_PERF_PROFILE_CUSTOM && !state->perf_custom_valid) {
+        profile = JW_PLATFORM_PERF_PROFILE_BALANCED;
+    }
+    jw_perf_for target =
+        profile == JW_PLATFORM_PERF_PROFILE_SLEEP    ? JW_PERF_FOR_SLEEP :
+        profile != JW_PLATFORM_PERF_PROFILE_FRONTEND ? JW_PERF_FOR_GAME :
+        app                                          ? JW_PERF_FOR_APP
+                                                     : JW_PERF_FOR_LAUNCHER;
+    bool launcher = target == JW_PERF_FOR_LAUNCHER;
     jw_platform_perf_request request;
-    if (profile == JW_PLATFORM_PERF_PROFILE_CUSTOM && state->perf_custom_valid) {
+    if (profile == JW_PLATFORM_PERF_PROFILE_CUSTOM) {
         request = state->perf_custom_request;
     } else {
-        if (profile == JW_PLATFORM_PERF_PROFILE_CUSTOM) {
-            profile = JW_PLATFORM_PERF_PROFILE_BALANCED;
-        }
         jw__perf_request_for_profile(profile, &request);
+    }
+
+    /* The input boost holds the CPU's floor up, and only the launcher may
+       keep it: let it go before anything else is set up, so a game never
+       starts on it and battery saver's userspace clock and sleep's powersave
+       are not clamped to it. */
+    if (!launcher) {
+        jw_perf_boost_disarm(&state->perf_boost);
     }
 
     jw_platform_result result;
     jw_platform_apply_performance(&state->platform, &request, &result);
+
+    /* Armed whether or not every governor write took: the boost stands on
+       its own. A launcher coming back from a game or an app starts from
+       scratch, so the boost covers its start too. */
+    if (launcher) {
+        bool starting = state->perf_for == JW_PERF_FOR_GAME ||
+                        state->perf_for == JW_PERF_FOR_APP;
+        jw_perf_boost_arm(&state->perf_boost,
+                          starting ? JW_PLATFORM_PERF_LAUNCHER_START_BOOST_MS : 0);
+    }
+    state->perf_for = target;
+
     if (result.code == JW_PLATFORM_RESULT_OK) {
         state->perf_active_profile = profile;
         state->perf_last_error[0] = '\0';
-        jw_log_info("performance: applied profile=%s requested=%s reason=%s system=%s",
+        jw_log_info("performance: applied profile=%s requested=%s reason=%s system=%s for=%s",
                     jw_platform_perf_profile_name(profile),
                     jw_platform_perf_profile_name(requested),
                     reason ? reason : "unknown",
-                    system && system[0] ? system : "(none)");
+                    system && system[0] ? system : "(none)",
+                    jw__perf_for_name(target));
         return 0;
     }
 
@@ -2585,6 +2640,13 @@ static int jw__perf_apply_profile(jw_daemon_state *state,
     return -1;
 }
 
+static int jw__perf_apply_profile(jw_daemon_state *state,
+                                  jw_platform_perf_profile requested,
+                                  const char *system,
+                                  const char *reason) {
+    return jw__perf_apply(state, requested, system, false, reason);
+}
+
 static int jw__perf_apply_game(jw_daemon_state *state, const char *system,
                                const char *reason) {
     return jw__perf_apply_profile(state,
@@ -2592,9 +2654,17 @@ static int jw__perf_apply_game(jw_daemon_state *state, const char *system,
                                   system, reason);
 }
 
+/* The launcher is in front, or about to be. */
 static int jw__perf_apply_frontend(jw_daemon_state *state, const char *reason) {
-    return jw__perf_apply_profile(state, JW_PLATFORM_PERF_PROFILE_FRONTEND,
-                                  NULL, reason);
+    return jw__perf_apply(state, JW_PLATFORM_PERF_PROFILE_FRONTEND,
+                          NULL, false, reason);
+}
+
+/* A plain app (a pak, PortMaster, the RetroArch menu) is in front, or about
+   to be: the frontend profile without the launcher's input boost. */
+static int jw__perf_apply_app(jw_daemon_state *state, const char *reason) {
+    return jw__perf_apply(state, JW_PLATFORM_PERF_PROFILE_FRONTEND,
+                          NULL, true, reason);
 }
 
 static int jw__perf_apply_current_context(jw_daemon_state *state,
@@ -2605,7 +2675,28 @@ static int jw__perf_apply_current_context(jw_daemon_state *state,
     if (state && state->child_kind == JW_CHILD_PICO8_APP) {
         return jw__perf_apply_game(state, "PICO8", reason);
     }
+    if (state && (state->child_kind == JW_CHILD_APP ||
+                  state->child_kind == JW_CHILD_RETROARCH_APP)) {
+        return jw__perf_apply_app(state, reason);
+    }
     return jw__perf_apply_frontend(state, reason);
+}
+
+/* The input boost's write, from its thread or from whoever arms or disarms
+   it. Platform sysfs only; no daemon state. */
+static bool jw__perf_boost_write(void *userdata, bool raised) {
+    jw_daemon_state *state = (jw_daemon_state *)userdata;
+    jw_platform_result result;
+    jw_platform_set_cpu_floor(&state->platform,
+                              raised ? JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ : 0,
+                              &result);
+    return result.code == JW_PLATFORM_RESULT_OK;
+}
+
+/* On the input proxy's forwarding thread. */
+static void jw__input_activity(void *userdata, bool held) {
+    jw_daemon_state *state = (jw_daemon_state *)userdata;
+    jw_perf_boost_note_input(&state->perf_boost, held);
 }
 
 static void jw__perf_load_global(jw_daemon_state *state) {
@@ -2647,6 +2738,7 @@ static cJSON *jw__perf_domain_json(const jw_platform_perf_domain_status *domain)
     cJSON_AddStringToObject(root, "governor", domain->governor);
     jw__json_add_int_or_null(root, "current_freq", domain->current_freq);
     jw__json_add_int_or_null(root, "set_freq", domain->set_freq);
+    jw__json_add_int_or_null(root, "min_freq", domain->min_freq);
     cJSON_AddStringToObject(root, "available_governors",
                             domain->available_governors);
     cJSON_AddStringToObject(root, "available_frequencies",
@@ -9847,6 +9939,7 @@ static void jw__start_input_proxy(jw_daemon_state *state) {
             jw_input_proxy_configure_menu(&state->input_proxy, state->session_menu_config);
         state->input_proxy.shortcut = jw__on_shortcut_chord;
         state->input_proxy.rumble = jw__rumble_ff;
+        state->input_proxy.activity = jw__input_activity;
         /* Forward from a thread of its own, now that every callback is in
            place: this loop can block for hundreds of ms (IPC, spawns), and a
            release it held back turned taps into holds. The watch-only proxy
@@ -10321,7 +10414,7 @@ static int jw__spawn_app(jw_daemon_state *state) {
     jw__reconcile_audio(state, "app-launch", false);
     jw__publish_audio_env(state);
     if (app_is_pico8) (void)jw__perf_apply_game(state, "PICO8", "app-launch");
-    else (void)jw__perf_apply_frontend(state, "app-launch");
+    else (void)jw__perf_apply_app(state, "app-launch");
 
     /* Resolve appearance from the DB here in the parent — opening SQLite between
        fork() and execv() is not fork-safe on macOS (os_log landmine). */
@@ -17937,6 +18030,10 @@ static void jw__handle_child_exit(jw_daemon_state *state) {
         jw_input_proxy_shutdown(&state->input_proxy);
         jw__start_input_proxy(state);
     }
+    if (exited_kind == JW_CHILD_APP || exited_kind == JW_CHILD_RETROARCH_APP) {
+        /* The app ran without the launcher's boost; the launcher is next. */
+        (void)jw__perf_apply_frontend(state, "app-exit");
+    }
     if (exited_kind == JW_CHILD_PICO8_APP) {
         (void)jw__perf_apply_frontend(state, "pico8-app-exit");
         if (group_barrier && jw__spawn_pico8_import(state)) return;
@@ -18233,6 +18330,9 @@ static void jw__cleanup(jw_daemon_state *state) {
 
     jw_external_input_monitor_shutdown(&state->external_input);
     jw_input_proxy_shutdown(&state->input_proxy);
+    /* After the proxy, which reports input to it. Stopping lets the CPU's
+       floor down for whatever runs next. */
+    jw_perf_boost_stop(&state->perf_boost);
     if (state->child_input_ns_dir[0]) {
         jw_input_namespace_cleanup_dir(state->child_input_ns_dir);
         state->child_input_ns_dir[0] = '\0';
@@ -18545,6 +18645,14 @@ int main(int argc, char *argv[]) {
     }
     jw__load_library_generation(&state);
     jw__perf_load_global(&state);
+    if (state.platform.capabilities.performance) {
+        jw_perf_boost_times times = {
+            .release_ms = JW_PLATFORM_PERF_INPUT_BOOST_MS,
+            .held_max_ms = JW_PLATFORM_PERF_INPUT_BOOST_HELD_MAX_MS,
+        };
+        (void)jw_perf_boost_start(&state.perf_boost, times,
+                                  jw__perf_boost_write, &state);
+    }
     (void)jw__perf_apply_frontend(&state, "startup");
     jw__apply_persisted_brightness(&state);
     jw__apply_persisted_volume(&state);

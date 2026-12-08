@@ -1,5 +1,8 @@
 #include "internal/platform/perf_policy.h"
 
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <strings.h>
 
 /* The Dreamcast family: three catalog systems that share the Flycast cores.
@@ -64,4 +67,35 @@ jw_platform_perf_profile jw_platform_perf_game_profile(const char *system,
         return jw_platform_perf_auto_profile_for_system(system, refresh_hz);
     }
     return requested;
+}
+
+int jw_platform_perf_pick_floor(const char *available, int wanted) {
+    if (!available) {
+        return -1;
+    }
+    int lowest = -1, highest = -1, at_or_above = -1;
+    const char *p = available;
+    while (*p) {
+        char *end = NULL;
+        errno = 0;
+        long value = strtol(p, &end, 10);
+        if (end == p) {
+            p++;   /* separator, or junk */
+            continue;
+        }
+        p = end;
+        if (errno != 0 || value <= 0 || value > INT_MAX) {
+            continue;
+        }
+        int freq = (int)value;
+        if (lowest < 0 || freq < lowest) lowest = freq;
+        if (freq > highest) highest = freq;
+        if (wanted > 0 && freq >= wanted && (at_or_above < 0 || freq < at_or_above)) {
+            at_or_above = freq;
+        }
+    }
+    if (wanted <= 0) {
+        return lowest;
+    }
+    return at_or_above >= 0 ? at_or_above : highest;
 }

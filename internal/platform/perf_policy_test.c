@@ -57,7 +57,88 @@ static int expect_game_profile(const char *system,
     return expect_game_profile_at(system, 60, requested, wanted);
 }
 
+/* ---- The input boost's CPU floor ------------------------------------------ */
+
+static int expect_pick(const char *available, int wanted, int expected) {
+    int got = jw_platform_perf_pick_floor(available, wanted);
+    if (got == expected) {
+        return 0;
+    }
+    fprintf(stderr, "perf-policy-test: pick_floor(\"%s\", %d) = %d, expected %d\n",
+            available ? available : "(null)", wanted, got, expected);
+    return 1;
+}
+
+static int test_pick_floor(void) {
+    /* The CPU tables on stock (5.10) and under xylem (7.1); the order must not
+       matter. */
+    const char *stock = "408000 600000 816000 1104000 1416000 1608000 1800000 1992000";
+    const char *xylem = "408000 600000 816000 1104000 1416000 1608000 1800000";
+    const char *down = "1992000 1800000 1608000 1416000 1104000 816000 600000 408000";
+    int failures = 0;
+    failures += expect_pick(stock, JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ, 1416000);
+    failures += expect_pick(xylem, JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ, 1416000);
+    failures += expect_pick(down, JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ, 1416000);
+    failures += expect_pick(stock, 1500000, 1608000);   /* the next one up */
+    failures += expect_pick(xylem, 1992000, 1800000);   /* above the table: the top */
+    failures += expect_pick(stock, 0, 408000);          /* rest: the lowest */
+    failures += expect_pick(down, -1, 408000);
+    failures += expect_pick("", 1416000, -1);
+    failures += expect_pick(NULL, 0, -1);
+    failures += expect_pick("  1416000\n", 1000000, 1416000);
+    failures += expect_pick("junk -5 0 816000", 0, 816000);
+    return failures;
+}
+
+static int expect_cpu_floor(jw_platform_context *ctx, const char *label, int want) {
+    jw_platform_perf_status st;
+    jw_platform_get_performance_status(ctx, &st);
+    int got = st.domains[JW_PLATFORM_PERF_DOMAIN_CPU].min_freq;
+    if (got == want) {
+        return 0;
+    }
+    fprintf(stderr, "perf-policy-test: mock CPU floor after %s: %d, expected %d\n",
+            label, got, want);
+    return 1;
+}
+
+/* The boost's writes through the platform API, on the mock device: up to the
+   boost's floor, back to the lowest, and no profile moves it. */
+static int test_mock_cpu_floor(void) {
+    jw_platform_context ctx;
+    if (jw_platform_init(&ctx, "/tmp", "/tmp") != 0) {
+        fprintf(stderr, "perf-policy-test: mock platform init failed\n");
+        return 1;
+    }
+    int failures = expect_cpu_floor(&ctx, "init", 408000);
+    jw_platform_result result;
+    jw_platform_set_cpu_floor(&ctx, JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ, &result);
+    failures += result.code != JW_PLATFORM_RESULT_OK;
+    failures += expect_cpu_floor(&ctx, "raise", 1416000);
+
+    jw_platform_perf_request request;
+    memset(&request, 0, sizeof(request));
+    snprintf(request.domains[JW_PLATFORM_PERF_DOMAIN_CPU].governor,
+             sizeof(request.domains[JW_PLATFORM_PERF_DOMAIN_CPU].governor), "%s",
+             "performance");
+    request.domains[JW_PLATFORM_PERF_DOMAIN_CPU].frequency = -1;
+    jw_platform_apply_performance(&ctx, &request, &result);
+    failures += expect_cpu_floor(&ctx, "a profile", 1416000);
+
+    jw_platform_set_cpu_floor(&ctx, 0, &result);
+    failures += expect_cpu_floor(&ctx, "restore", 408000);
+    jw_platform_set_cpu_floor(&ctx, 5000000, &result);
+    failures += expect_cpu_floor(&ctx, "a floor above the table", 1992000);
+    jw_platform_set_cpu_floor(&ctx, 0, &result);
+    jw_platform_shutdown(&ctx);
+    return failures;
+}
+
 int main(void) {
+    if (test_pick_floor() != 0 || test_mock_cpu_floor() != 0) {
+        return 1;
+    }
+
     /* Every Dreamcast-family system must enter the performance profile: the
        standalone Flycast and each Flycast libretro choice all inherit it from
        the system, because the AUTO rule is not per-core. */
