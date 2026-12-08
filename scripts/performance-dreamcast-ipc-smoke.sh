@@ -7,6 +7,10 @@
 # asked for, and the previous mode comes back when the session ends or the
 # launch fails before a child starts.
 #
+# The launcher's input boost rides along: the CPU's floor is at rest under
+# every game and plain app, the launcher gets a short boost when it comes back
+# after one, and the floor comes back down after it.
+#
 # Real jawakad on the mock platform, which records the governors it was asked
 # for and serves them back over performance-status. A fixture catalog carries
 # the four Flycast choices plus a non-Dreamcast control, and every fake child
@@ -72,6 +76,13 @@ EOF
 chmod 755 "$STANDALONE"
 cp "$STANDALONE" "$FAKE_RA"
 
+# A plain app: it runs on the frontend governors without the launcher's boost.
+APP_PAK="$PRIMARY/Apps/mac/FloorFixture.pak"
+mkdir -p "$APP_PAK"
+printf '%s\n' '{"name":"Floor Fixture","platform":"mac","pak_version":"1.0.0"}' \
+  >"$APP_PAK/pak.json"
+cp "$STANDALONE" "$APP_PAK/launch.sh"
+
 printf 'fixture-core\n' >"$CORES/flycast_libretro.so"
 printf 'fixture-core\n' >"$CORES/flycast_fast_umrk_libretro.so"
 printf 'fixture-core\n' >"$CORES/km_flycast_xtreme_libretro.so"
@@ -130,37 +141,43 @@ done
 grep -F '"type":"library-status"' <<<"$status" >/dev/null
 
 # Expect active profile plus all three governors, so both the daemon's
-# bookkeeping and the values it actually wrote are checked.
+# bookkeeping and the values it actually wrote are checked, and the CPU's
+# floor: at rest (the mock's lowest) except while the input boost is up.
+CPU_FLOOR_REST=408000
+CPU_FLOOR_BOOST=1416000
 matches_profile() {
     python3 -c '
 import json, sys
-want = sys.argv[1:5]
+want = sys.argv[1:6]
 d = json.load(sys.stdin)
 domains = d.get("domains", {})
 got = [d.get("active_profile"),
        domains.get("cpu", {}).get("governor"),
        domains.get("gpu", {}).get("governor"),
-       domains.get("dmc", {}).get("governor")]
+       domains.get("dmc", {}).get("governor"),
+       str(domains.get("cpu", {}).get("min_freq"))]
 raise SystemExit(0 if got == want else 1)
 ' "$@"
 }
 
 wait_profile() {
-    local active="$1" cpu="$2" gpu="$3" dmc="$4" status=""
+    local active="$1" cpu="$2" gpu="$3" dmc="$4" cpu_min="$5" status=""
     for _ in $(seq 1 600); do
         status="$("$CTL" --socket "$SOCKET" request '{"type":"performance-status"}' 2>/dev/null || true)"
-        if [ -n "$status" ] && printf '%s' "$status" | matches_profile "$active" "$cpu" "$gpu" "$dmc"; then
+        if [ -n "$status" ] && printf '%s' "$status" | matches_profile "$active" "$cpu" "$gpu" "$dmc" "$cpu_min"; then
             return 0
         fi
         sleep 0.025
     done
-    echo "performance-status never reached active=$active cpu=$cpu gpu=$gpu dmc=$dmc" >&2
+    echo "performance-status never reached active=$active cpu=$cpu gpu=$gpu dmc=$dmc cpu_min=$cpu_min" >&2
     echo "last status: $status" >&2
     return 1
 }
 
+# The launcher's governors, with the CPU's floor back at rest once any boost
+# from its start is over.
 wait_frontend() {
-    wait_profile frontend schedutil simple_ondemand dmc_ondemand
+    wait_profile frontend schedutil simple_ondemand dmc_ondemand "$CPU_FLOOR_REST"
 }
 
 # Log assertions are scoped to the lines written since the case started, so an
@@ -217,7 +234,7 @@ run_dreamcast_case() {
     MARK="$(wc -l <"$LOG")"
     set_game_core_choice "$system_id" "$core"
     launch_game "$system_id" "$rom" | grep -F '"type":"ok"' >/dev/null
-    wait_profile performance performance performance performance
+    wait_profile performance performance performance performance "$CPU_FLOOR_REST"
     assert_log "$line"
     case "$reason" in
         retroarch-launch)
@@ -230,6 +247,7 @@ run_dreamcast_case() {
     touch "$RELEASE"
     wait_frontend
     assert_log "performance: applied profile=frontend requested=frontend reason="
+    assert_log "system=(none) for=launcher"
     echo "case ok: $label"
 }
 
@@ -240,7 +258,7 @@ launch_and_expect_profile() {
     MARK="$(wc -l <"$LOG")"
     set_game_core_choice "$system_id" "$core"
     launch_game "$system_id" "$rom" | grep -F '"type":"ok"' >/dev/null
-    wait_profile "$active" "$cpu" "$gpu" "$dmc"
+    wait_profile "$active" "$cpu" "$gpu" "$dmc" "$CPU_FLOOR_REST"
     assert_log "$line"
     touch "$RELEASE"
     wait_frontend
@@ -325,6 +343,36 @@ assert_log "could not install the core option profile for flycast_fast_umrk"
 assert_log "performance: applied profile=frontend requested=frontend reason=launch-failed"
 wait_frontend
 echo "case ok: failed launch restored the frontend profile"
+
+# -- A plain app keeps the frontend governors but not the launcher's input
+#    boost; the launcher gets its start boost when the app exits --
+rm -f "$RELEASE"
+MARK="$(wc -l <"$LOG")"
+"$CTL" --socket "$SOCKET" request \
+    '{"type":"launch-app","pak_dir":"Apps/mac/FloorFixture.pak"}' |
+    grep -F '"type":"ok"' >/dev/null
+wait_profile frontend schedutil simple_ondemand dmc_ondemand "$CPU_FLOOR_REST"
+assert_log "performance: applied profile=frontend requested=frontend reason=app-launch system=(none) for=app"
+touch "$RELEASE"
+# The start boost lasts a second from the exit; the daemon answers within a
+# few ms of it, so the raised floor is there to read.
+start_boost_seen=0
+for _ in $(seq 1 100); do
+    status="$("$CTL" --socket "$SOCKET" request '{"type":"performance-status"}' 2>/dev/null || true)"
+    if [ -n "$status" ] && printf '%s' "$status" |
+        matches_profile frontend schedutil simple_ondemand dmc_ondemand "$CPU_FLOOR_BOOST"; then
+        start_boost_seen=1
+        break
+    fi
+    sleep 0.02
+done
+if [ "$start_boost_seen" != 1 ]; then
+    echo "the launcher's start boost never showed after the app exited" >&2
+    exit 1
+fi
+wait_frontend
+assert_log "performance: applied profile=frontend requested=frontend reason=app-exit system=(none) for=launcher"
+echo "case ok: a plain app runs without the boost, the launcher's start gets one"
 
 if grep -F 'performance: apply failed' "$LOG" >/dev/null; then
     echo "a governor write failed during the smoke" >&2

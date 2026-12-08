@@ -233,6 +233,7 @@ DAEMON_SRCS := \
 	internal/platform/input_shortcuts.c \
 	$(LEAF_VERSION_SRC) \
 	internal/platform/paths.c \
+	internal/platform/perf_boost.c \
 	internal/platform/perf_policy.c \
 	internal/platform/raofflineproxy.c \
 	internal/power/boot_resume.c \
@@ -1483,13 +1484,30 @@ core-selection-test: | $(BUILD)/bin
 # The AUTO governor-profile rule: which systems enter performance without a
 # user override. Dreamcast-family systems (DC, NAOMI, ATOMISWAVE) are the ones
 # every Flycast choice depends on, standalone and libretro alike. Above 60 Hz
-# AUTO boosts every game, since each frame gets one refresh of time.
+# AUTO boosts every game, since each frame gets one refresh of time. Also the
+# input boost's CPU floor: which frequency it picks, and its writes through the
+# mock device.
 .PHONY: perf-policy-test
 perf-policy-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/perf-policy-test \
 		internal/platform/perf_policy_test.c \
-		internal/platform/perf_policy.c
+		internal/platform/perf_policy.c \
+		internal/platform/device.c internal/platform/device_mock.c \
+		internal/platform/platform_common.c internal/i18n/i18n.c \
+		internal/core/log.c -lpthread
 	$(BUILD)/bin/perf-policy-test
+
+# The launcher's input boost: up while a button or direction is held, down
+# 250 ms after the last release or 10 s after the latest input, and never
+# while a game or an app is in front. The timer step by step, then the thread
+# against a recording writer.
+.PHONY: perf-boost-test
+perf-boost-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/perf-boost-test \
+		internal/platform/perf_boost_test.c \
+		internal/platform/perf_boost.c \
+		internal/core/log.c -lpthread
+	$(BUILD)/bin/perf-boost-test
 
 # End-to-end governor policy against a real jawakad on the mock platform: every
 # Dreamcast-family choice enters performance before the child runs and restores
@@ -1938,6 +1956,7 @@ help:
 	@echo "  make standalone-policy-test  Validate standalone DRM/input classification"
 	@echo "  make core-selection-test  Validate saved/default/alternate launch core order"
 	@echo "  make perf-policy-test     Validate the AUTO performance-profile rule per system and refresh rate"
+	@echo "  make perf-boost-test      Validate when the launcher's input boost raises and restores the CPU floor"
 	@echo "  make performance-dreamcast-ipc-smoke  Verify DC-family launches enter and restore performance"
 	@echo "  make launch-core-pin-ipc-smoke  Verify a pending launch never changes its selected core"
 	@echo "  make launch-notice-test      Validate launch-notice set/expiry policy"

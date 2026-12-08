@@ -29,6 +29,8 @@ typedef struct {
     void (*apply_performance)(jw_platform_context *ctx,
                               const jw_platform_perf_request *request,
                               jw_platform_result *out);
+    /* Optional: see jw_platform_set_cpu_floor. */
+    void (*set_cpu_floor)(jw_platform_context *ctx, int khz, jw_platform_result *out);
     bool (*storage_tick)(jw_platform_context *ctx);
     void (*get_storage_status)(jw_platform_context *ctx, const char *source_id,
                                jw_platform_storage_status *out);
