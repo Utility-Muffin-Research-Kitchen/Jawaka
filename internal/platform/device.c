@@ -337,6 +337,7 @@ static void jw__platform_perf_status_init(jw_platform_perf_status *out) {
         snprintf(out->domains[i].name, sizeof(out->domains[i].name), "%s", names[i]);
         out->domains[i].current_freq = -1;
         out->domains[i].set_freq = -1;
+        out->domains[i].min_freq = -1;
     }
     snprintf(out->message, sizeof(out->message), "%s", "performance unsupported");
 }
@@ -373,6 +374,23 @@ void jw_platform_apply_performance(jw_platform_context *ctx,
     const jw_platform_backend *backend = jw_platform_get_backend();
     if (backend && backend->apply_performance) {
         backend->apply_performance(ctx, request, out);
+        return;
+    }
+
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_UNSUPPORTED,
+                           "performance unsupported");
+}
+
+void jw_platform_set_cpu_floor(jw_platform_context *ctx, int khz,
+                               jw_platform_result *out) {
+    if (!ctx) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "platform not initialized");
+        return;
+    }
+
+    const jw_platform_backend *backend = jw_platform_get_backend();
+    if (backend && backend->set_cpu_floor) {
+        backend->set_cpu_floor(ctx, khz, out);
         return;
     }
 

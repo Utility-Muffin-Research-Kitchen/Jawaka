@@ -58,6 +58,16 @@ typedef bool (*jw_input_shortcut_dispatch_cb)(void *userdata,
    directly on the proxy struct after init, like the screenshot hook. */
 typedef void (*jw_input_rumble_cb)(void *userdata, uint16_t magnitude,
                                    uint32_t duration_ms);
+/* Input for the foreground went out on the virtual pad: a button, the d-pad,
+   or a stick past its deadzone (a resting stick's noise is not input), or
+   the last of them came back up. `held` is whether any button or direction is
+   still down after it, from the proxy's per-code record of the pad. Called
+   once per batch, after the whole batch has been forwarded, on the thread
+   that forwards (the forwarding thread once started), with the proxy's lock
+   held: it must not block or call into the proxy. jawakad holds the CPU's
+   floor up from it while the launcher is in front. Optional; assign directly
+   on the proxy struct after init, before jw_input_proxy_start. */
+typedef void (*jw_input_activity_cb)(void *userdata, bool held);
 
 typedef struct {
     bool enabled;
@@ -77,6 +87,7 @@ typedef struct {
     jw_input_menu_escape_cb menu_escape;
     jw_input_shortcut_dispatch_cb shortcut;
     jw_input_rumble_cb rumble;
+    jw_input_activity_cb activity;
     void *userdata;
 } jw_input_proxy;
 

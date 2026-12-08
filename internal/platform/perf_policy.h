@@ -44,4 +44,35 @@ jw_platform_perf_profile jw_platform_perf_game_profile(const char *system,
                                                        int refresh_hz,
                                                        jw_platform_perf_profile requested);
 
+/* ---- The launcher's input boost (perf_boost.h) ------------------------------
+ *
+ * The launcher's UI is latency-bound and idles between presses, so schedutil
+ * has the CPU at its lowest step when a press starts an animation, and the
+ * frame that answers it is drawn while the clock catches up. Raising the
+ * CPU's floor while a button or direction is held and for a moment after
+ * fixes most of it. On a stock MLP1 it cut press to frame by a third to a
+ * half (Tabs' tab switch 41-46 to 25-27 ms, opening a system at worst 113 to
+ * 45 ms); under xylem scroll frames that took two refreshes went from 14-17%
+ * to none. A GPU floor of 400 or 600 MHz measured no different. Only the
+ * launcher gets it: plain apps and games run on their profile alone.
+ *
+ * The numbers are the RK356x CPU table's. */
+
+/* The CPU's floor while the boost is up, in kHz: the lowest available
+   frequency at or above it. */
+#define JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ 1416000
+/* How long the boost lasts after the last release. */
+#define JW_PLATFORM_PERF_INPUT_BOOST_MS 250
+/* While something is held, how long after the latest input the boost lets go
+   anyway, in case the release was lost. */
+#define JW_PLATFORM_PERF_INPUT_BOOST_HELD_MAX_MS 10000
+/* How long it lasts when the launcher comes back after a game or an app, to
+   cover the launcher's start. */
+#define JW_PLATFORM_PERF_LAUNCHER_START_BOOST_MS 1000
+
+/* The frequency a floor resolves to against a space-separated list of
+ * available frequencies: the lowest at or above `wanted`, the highest when
+ * none is, the lowest when `wanted` <= 0. -1 when the list has no frequency. */
+int jw_platform_perf_pick_floor(const char *available, int wanted);
+
 #endif

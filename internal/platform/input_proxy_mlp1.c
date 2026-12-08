@@ -129,6 +129,8 @@ typedef struct {
     bool menu_up_pending;
     uint64_t last_brightness_ms;
     uint64_t last_activity_ms;     /* monotonic ms of the last EV_KEY (auto-sleep) */
+    bool ui_input;                 /* this batch forwarded input for proxy->activity */
+    bool ui_held;                  /* held state proxy->activity last reported */
     bool swallow;                  /* screen-off stage: wake on input but don't forward it */
     bool power_grabbed;            /* we hold the power key exclusively (jawakad owns sleep) */
     bool power_evdev_clock;        /* EVIOCSCLOCKID(CLOCK_MONOTONIC) took on power_fd, so
@@ -1806,6 +1808,43 @@ static void jw__handle_input(jw_input_proxy *proxy, const struct input_event *ev
         jw__forward_stick_abs(data, ev);
 #endif
     else jw__forward_event(data, ev);
+    /* Reported after the batch (jw__process), so the report never sits
+       between an event and its SYN_REPORT. The volume keys never reach the
+       pad; a direction coming back to rest is reported as a change in what
+       is held. */
+    if ((ev->type == EV_KEY && !jw__volume_key(ev->code)) ||
+        (ev->type == EV_ABS && ev->code < ABS_CNT && jw__axis_active(data, ev->code)))
+        data->ui_input = true;
+}
+
+/* Any button but volume, or any direction, down on the pad. */
+static bool jw__ui_held(const jw_mlp1_input_proxy_data *data) {
+    for (size_t i = 0; i < sizeof(data->physical_keys); i++) {
+        if (!data->physical_keys[i]) continue;
+        for (int bit = 0; bit < 8; bit++) {
+            int code = (int)i * 8 + bit;
+            if ((data->physical_keys[i] & (1u << bit)) &&
+                !jw__volume_key((uint16_t)code))
+                return true;
+        }
+    }
+    for (int code = 0; code < ABS_CNT; code++) {
+        if (data->abs_present[code] && jw__axis_active(data, code)) return true;
+    }
+    return false;
+}
+
+/* After a batch: tell proxy->activity about input for the foreground, or a
+   change in what is held. Watch-only forwards nothing, so reports nothing. */
+static void jw__report_activity(jw_input_proxy *proxy) {
+    jw_mlp1_input_proxy_data *data = proxy->backend_data;
+    bool input = data->ui_input;
+    data->ui_input = false;
+    if (data->uinput_fd < 0 || !proxy->activity) return;
+    bool held = jw__ui_held(data);
+    if (!input && held == data->ui_held) return;
+    data->ui_held = held;
+    proxy->activity(proxy->userdata, held);
 }
 
 static void jw__handle_power(jw_input_proxy *proxy, const struct input_event *ev) {
@@ -2016,6 +2055,7 @@ static void jw__process(jw_input_proxy *proxy) {
     }
     jw__release_deferred_menu_tap(data, false);
     jw__menu_deadline(proxy, jw__monotonic_ms());
+    jw__report_activity(proxy);
 }
 
 void jw_input_proxy_tick(jw_input_proxy *proxy) {

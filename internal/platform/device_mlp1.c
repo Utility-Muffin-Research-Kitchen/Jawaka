@@ -30,6 +30,7 @@
 #include "internal/platform/game_display.h"
 #include "internal/platform/weston_initd.h"
 #include "internal/platform/mlp1_adb.h"
+#include "internal/platform/perf_policy.h"
 #include "internal/power/power_hard_cut.h"
 #ifdef JW_OS_XYLEM
 /* OS=xylem: the parts stock's vendor services did. Each seam below is marked
@@ -870,6 +871,7 @@ static void jw__mlp1_perf_domain_status(jw_platform_perf_domain domain,
     const char *governor_leaf = "scaling_governor";
     const char *cur_leaf = "scaling_cur_freq";
     const char *set_leaf = "scaling_setspeed";
+    const char *min_leaf = "scaling_min_freq";
     const char *available_freq_leaf = "scaling_available_frequencies";
     const char *available_governor_leaf = "scaling_available_governors";
     if (domain == JW_PLATFORM_PERF_DOMAIN_GPU) {
@@ -877,6 +879,7 @@ static void jw__mlp1_perf_domain_status(jw_platform_perf_domain domain,
         governor_leaf = "governor";
         cur_leaf = "cur_freq";
         set_leaf = "userspace/set_freq";
+        min_leaf = "min_freq";
         available_freq_leaf = "available_frequencies";
         available_governor_leaf = "available_governors";
     } else if (domain == JW_PLATFORM_PERF_DOMAIN_DMC) {
@@ -884,6 +887,7 @@ static void jw__mlp1_perf_domain_status(jw_platform_perf_domain domain,
         governor_leaf = "governor";
         cur_leaf = "cur_freq";
         set_leaf = "userspace/set_freq";
+        min_leaf = "min_freq";
         available_freq_leaf = "available_frequencies";
         available_governor_leaf = "available_governors";
     }
@@ -892,6 +896,7 @@ static void jw__mlp1_perf_domain_status(jw_platform_perf_domain domain,
     snprintf(out->name, sizeof(out->name), "%s", name);
     out->current_freq = -1;
     out->set_freq = -1;
+    out->min_freq = -1;
 
     char path[PATH_MAX];
     if (!base || jw__join_sysfs_path(path, sizeof(path), base, governor_leaf) != 0 ||
@@ -906,6 +911,9 @@ static void jw__mlp1_perf_domain_status(jw_platform_perf_domain domain,
     }
     if (jw__join_sysfs_path(path, sizeof(path), base, set_leaf) == 0) {
         out->set_freq = jw__read_int_file(path);
+    }
+    if (jw__join_sysfs_path(path, sizeof(path), base, min_leaf) == 0) {
+        out->min_freq = jw__read_int_file(path);
     }
     if (jw__join_sysfs_path(path, sizeof(path), base, available_governor_leaf) == 0) {
         (void)jw__read_line_file(path, out->available_governors,
@@ -1073,6 +1081,51 @@ static void jw__mlp1_apply_performance(jw_platform_context *ctx,
         }
     }
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "performance applied");
+}
+
+/* The input boost's write (jw_platform_set_cpu_floor). The profiles never
+   touch scaling_min_freq, and jawakad lets the boost go before it applies
+   anything but the launcher's, so battery saver's userspace clock and sleep's
+   powersave are never clamped to it. Nothing is written when the floor is
+   already there. */
+static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
+                                   jw_platform_result *out) {
+    (void)ctx;
+    const char *base = JW_MLP1_CPUFREQ_POLICY;
+    char path[PATH_MAX];
+    int target = -1;
+    if (khz <= 0) {
+        if (jw__join_sysfs_path(path, sizeof(path), base, "cpuinfo_min_freq") == 0) {
+            target = jw__read_int_file(path);
+        }
+    } else {
+        char available[JW_PLATFORM_PERF_LIST_MAX];
+        available[0] = '\0';
+        if (jw__join_sysfs_path(path, sizeof(path), base,
+                                "scaling_available_frequencies") == 0) {
+            (void)jw__read_line_file(path, available, sizeof(available));
+        }
+        target = jw_platform_perf_pick_floor(available, khz);
+        if (target <= 0) {
+            target = khz;   /* no table to pick from: the kernel rounds */
+        }
+    }
+    if (target <= 0 ||
+        jw__join_sysfs_path(path, sizeof(path), base, "scaling_min_freq") != 0) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_UNAVAILABLE, "CPU floor unavailable");
+        return;
+    }
+    if (jw__read_int_file(path) == target) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor unchanged");
+        return;
+    }
+    if (jw__write_int_file(path, target) != 0) {
+        char message[JW_PLATFORM_MAX_MESSAGE];
+        snprintf(message, sizeof(message), "CPU floor write failed: %s", strerror(errno));
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, message);
+        return;
+    }
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor set");
 }
 
 /* Map raw backlight value (56-135) to 0-100% for the user-facing OSD. */
@@ -5141,6 +5194,7 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .perform_action = jw__mlp1_perform_action,
         .get_performance_status = jw__mlp1_get_performance_status,
         .apply_performance = jw__mlp1_apply_performance,
+        .set_cpu_floor = jw__mlp1_set_cpu_floor,
         .storage_tick = jw__mlp1_storage_tick,
         .get_storage_status = jw__mlp1_get_storage_status,
         .storage_roots = jw__mlp1_storage_roots,
