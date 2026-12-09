@@ -14,10 +14,11 @@
  *            A scene with none of rating, facts, synopsis and action (a
  *            system, an app) is its icon with its title and lines under
  *            it, all in the middle; without art, the text alone.
- *            Behind either lies the view's backdrop (backdrop.h).
  *   status   the clock large, the items under it in rows with their icons,
  *            the button hints along the bottom.
  *   dark     black.
+ *
+ * Behind a game and behind the status lies the same backdrop (backdrop.h).
  *
  * Everything keeps a margin from the edges and is sized from the
  * picture's own size (1024x768 on the RG DS Plus's bottom panel), so another

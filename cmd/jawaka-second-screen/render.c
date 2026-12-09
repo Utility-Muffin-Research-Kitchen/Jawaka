@@ -74,8 +74,8 @@ static struct {
     const uint32_t *back_rows;   /* on a backdrop: each row of the picture's own color */
 } s_scroll;
 
-/* The game view's backdrop (backdrop.h), kept for as long as the picture's
-   size and the theme stay the same. */
+/* The backdrop of every view but the dark one (backdrop.h), kept for as
+   long as the picture's size and the theme stay the same. */
 static struct {
     int w, h;
     jw_second_colors colors;
@@ -821,7 +821,6 @@ static void jw__draw_game(jw_second_canvas *canvas, const jw_second_scene *scene
     int side_w = canvas->w * JW_SECOND_SCENE_ART_PERCENT / 100;
     bool room = side_w - metrics->shadow - metrics->margin >= metrics->body_px * 4 &&
                 canvas->w - metrics->margin - side_w >= metrics->body_px * 8;
-    jw__draw_backdrop(canvas, scene);
     if (jw__has_detail(scene) && room) jw__draw_detail(canvas, scene, metrics, scroll_ms);
     else jw__draw_centered(canvas, scene, metrics);
 }
@@ -1050,6 +1049,7 @@ int jw_second_screen_render_at(const jw_second_scene *scene, time_t now, uint64_
 
     jw_metrics metrics;
     jw__metrics_for(w, h, &metrics);
+    jw__draw_backdrop(&canvas, scene);
     if (scene->view == JW_SECOND_VIEW_GAME) {
         jw__draw_game(&canvas, scene, &metrics, scroll_ms);
     } else {

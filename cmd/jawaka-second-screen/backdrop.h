@@ -1,11 +1,11 @@
 #ifndef JW_SECOND_SCREEN_BACKDROP_H
 #define JW_SECOND_SCREEN_BACKDROP_H
 
-/* What lies behind the game view: the theme's own background, with a wash
-   of the theme's accent color across the top that eases out down the
-   picture and is gone two thirds of the way down. Every game, system and
-   app gets the same one, with art or without, so it goes with the screen
-   above whatever is selected.
+/* What lies behind the game view and the status view: the theme's own
+   background, with a wash of the theme's accent color across the top that
+   eases out down the picture and is gone two thirds of the way down. Every
+   game, system and app gets the same one, with art or without, and so does
+   the clock, so the screen goes with the one above whatever is selected.
  *
  * Only the accent's hue is taken. The wash sets its own lightness and
  * strength from the background, a little deeper than a light one and

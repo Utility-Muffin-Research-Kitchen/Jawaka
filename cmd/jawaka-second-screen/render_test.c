@@ -160,8 +160,8 @@ static bounds find(const uint32_t *picture, int w, int h, uint32_t rgb, bool oth
     return found;
 }
 
-/* The pixels of a game picture that aren't its backdrop's: what was drawn
-   on it. Left of `x1` only. A pixel of the backdrop is its row's color or a
+/* The pixels of a picture that aren't its backdrop's: what was drawn on
+   it. Left of `x1` only. A pixel of the backdrop is its row's color or a
    level from it (the dither; the synopsis's area has the row's color
    itself). */
 static bounds drawn_on(const uint32_t *picture, int w, int h, int x1,
@@ -254,13 +254,12 @@ static uint32_t *draw(const char *name, const jw_second_scene *scene, time_t now
         assert(layout->text_x + layout->text_w <= w - margin);
         assert(layout->text_y + layout->text_h <= h - margin);
     }
-    /* A game lies on its backdrop, the rest on the plain background. */
-    assert(layout->backdrop == (scene->view == JW_SECOND_VIEW_GAME));
+    /* A game and the status lie on the backdrop. */
+    assert(layout->backdrop);
     /* Art has a shadow, which may reach into the margin: the parts above
        say where the art itself is. */
     if (layout->art_w) return picture;
-    bounds drawn = layout->backdrop ? drawn_on(picture, w, h, w, &scene->colors)
-                                    : find(picture, w, h, scene->colors.background, true);
+    bounds drawn = drawn_on(picture, w, h, w, &scene->colors);
     assert(drawn.max_x >= 0);
     assert(drawn.min_x >= margin && drawn.max_x < w - margin);
     assert(drawn.min_y >= margin && drawn.max_y < h - margin);
@@ -1130,8 +1129,11 @@ static void check_status(int w, int h) {
     /* Everything at once: the clock, eight items, eight hints. */
     jw_second_scene scene = status(&kNight, 24, 8, 8);
     uint32_t *full = draw("status-full", &scene, now, w, h);
-    bounds all = find(full, w, h, kNight.background, true);
+    bounds all = drawn_on(full, w, h, w, &kNight);
     assert(all.max_y >= h - margin - h / 16);        /* the hints sit at the bottom */
+    /* Behind them the backdrop: washed at the top, plain at the bottom. */
+    assert((full[0] & 0xFFFFFFu) != kNight.background);
+    assert((full[(size_t)w * (size_t)h - 1] & 0xFFFFFFu) == kNight.background);
 
     /* The clock is the program's own: another minute is another picture,
        the same minute the same one. */
@@ -1150,22 +1152,22 @@ static void check_status(int w, int h) {
     /* The clock alone sits in the middle; so do items alone. */
     scene = status(&kNight, 24, 0, 0);
     uint32_t *clock = draw("status-clock", &scene, now, w, h);
-    bounds digits = find(clock, w, h, kNight.background, true);
+    bounds digits = drawn_on(clock, w, h, w, &kNight);
     assert(abs((digits.min_y + digits.max_y) - (h - 1)) <= h / 8);
     free(clock);
     scene = status(&kNight, 0, 3, 0);
     uint32_t *items = draw("status-items", &scene, now, w, h);
-    bounds row = find(items, w, h, kNight.background, true);
+    bounds row = drawn_on(items, w, h, w, &kNight);
     assert(abs((row.min_y + row.max_y) - (h - 1)) <= h / 8);
     free(items);
     scene = status(&kPaper, 0, 0, 3);
     free(draw("status-hints", &scene, now, w, h));
 
-    /* Nothing to show: the background, and no complaint. */
+    /* Nothing to show: the backdrop, and no complaint. */
     scene = status(&kPaper, 0, 0, 0);
     uint32_t *nothing = malloc((size_t)w * (size_t)h * sizeof(*nothing));
     assert(nothing && jw_second_screen_render(&scene, now, nothing, w, h) == 0);
-    assert(find(nothing, w, h, kPaper.background, true).count == 0);
+    assert(drawn_on(nothing, w, h, w, &kPaper).count == 0);
     free(nothing);
 
     /* Text longer than its place is cut. */
