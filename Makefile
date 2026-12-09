@@ -179,10 +179,12 @@ WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 # Info > Device asks the OS's SSH script.
 XYLEM_UI_SRC := internal/platform/xylem_ssh.c
 # Two screens (internal/second_screen/scene.h): the scene jawakad and the
-# launcher both speak, jawakad's watch on the touchscreen, and the launcher's
-# thread that sends its scenes.
+# launcher both speak, the watch each keeps on the touchscreen (jawakad for
+# activity, the launcher for a tap on its scene), and the launcher's thread
+# that sends its scenes.
 XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/second_screen/scene.c
 XYLEM_UI_SRC += internal/second_screen/scene.c internal/second_screen/publisher.c
+XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
 endif
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
 ifeq ($(OS),xylem)
@@ -395,6 +397,7 @@ SECOND_SCREEN_VIEW_SRCS := \
 	cmd/jawaka-second-screen/paint.c \
 	cmd/jawaka-second-screen/icons.c \
 	cmd/jawaka-second-screen/art.c \
+	cmd/jawaka-second-screen/backdrop.c \
 	cmd/jawaka-second-screen/fonts.c \
 	cmd/jawaka-osd/osd_layout.c \
 	cmd/jawaka-osd/osd_screen.c \
@@ -408,6 +411,7 @@ SECOND_SCREEN_VIEW_SRCS := \
 	third_party/cjson/cJSON.c
 SECOND_SCREEN_SRCS := \
 	cmd/jawaka-second-screen/main.c \
+	cmd/jawaka-second-screen/fade.c \
 	cmd/jawaka-second-screen/window_wayland.c \
 	$(BUILD)/generated/xdg-shell-protocol.c \
 	internal/ipc/ipc.c \
@@ -1133,12 +1137,21 @@ osd-respawn-test: | $(BUILD)/bin
 # The second screen (jawaka-second-screen, xylem only), with -DJW_OS_XYLEM set
 # here as for the other xylem host tests. The scene's JSON on any host. The
 # views drawn with the real font and no display, on any host with SDL2_ttf;
-# JAWAKA_SECOND_SCREEN_DUMP=<dir> writes BMPs of them. The program itself
-# against a headless Weston, which it starts: Linux only, and weston must be
-# installed.
+# JAWAKA_SECOND_SCREEN_DUMP=<dir> writes BMPs of them. The fade between two
+# pictures on any host; JAWAKA_SECOND_SCREEN_BENCH=1 times a frame of it. The
+# program itself against a headless Weston, which it starts: Linux only, and
+# weston must be installed.
 .PHONY: second-screen-tests second-screen-scene-test second-screen-render-test second-screen-program-test
 .PHONY: second-screen-daemon-test second-screen-publisher-test
-second-screen-tests: second-screen-scene-test second-screen-daemon-test second-screen-publisher-test second-screen-render-test second-screen-program-test
+second-screen-tests: second-screen-scene-test second-screen-daemon-test second-screen-publisher-test second-screen-fade-test second-screen-render-test second-screen-program-test second-screen-stats-test
+
+# What the second screen says of a system, from the library.
+.PHONY: second-screen-stats-test
+second-screen-stats-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-stats-test \
+		internal/db/system_stats_test.c internal/db/db.c internal/db/relocation.c \
+		internal/storage/sources.c $(LDLIBS_COMMON)
+	$(BUILD)/bin/second-screen-stats-test
 
 # What jawakad decides for the second screen, and the launcher's scenes on
 # their way to it, against a stand-in for jawakad's socket. Linux only.
@@ -1159,6 +1172,12 @@ second-screen-scene-test: | $(BUILD)/bin
 		internal/second_screen/scene_test.c internal/second_screen/scene.c \
 		third_party/cjson/cJSON.c
 	$(BUILD)/bin/second-screen-scene-test
+
+.PHONY: second-screen-fade-test
+second-screen-fade-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-fade-test \
+		cmd/jawaka-second-screen/fade_test.c cmd/jawaka-second-screen/fade.c
+	$(BUILD)/bin/second-screen-fade-test
 
 second-screen-render-test: | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) $(SECOND_SCREEN_VIEW_CFLAGS) \
@@ -1993,8 +2012,8 @@ $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HE
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test
 
-$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
-	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(LDLIBS_UI)
 
 $(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(LDLIBS_UI)

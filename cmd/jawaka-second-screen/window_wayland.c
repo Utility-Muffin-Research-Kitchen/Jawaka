@@ -44,6 +44,10 @@ typedef struct {
     struct xdg_toplevel *toplevel;
     jw_window_buffer buffers[JW_WINDOW_BUFFERS];
     int last_buffer;
+    int drawing;                        /* the buffer handed out for a picture; -1: none */
+    unsigned long held[JW_WINDOW_BUFFERS];   /* which whole picture each holds; 0: none known */
+    struct wl_callback *frame;          /* asked for with the last picture, not yet answered */
+    bool frames_answered;               /* the compositor has answered one */
 
     int width, height;                  /* the size pictures must have */
     int pending_width, pending_height;  /* from the toplevel's configure; 0: none */
@@ -82,7 +86,23 @@ static void jw__buffers_destroy(void) {
         memset(slot, 0, sizeof(*slot));
     }
     s_window.last_buffer = -1;
+    s_window.drawing = -1;
+    memset(s_window.held, 0, sizeof(s_window.held));
 }
+
+/* The compositor has shown the picture this was asked for with, and would
+   show another. */
+static void jw__frame_done(void *data, struct wl_callback *callback, uint32_t time) {
+    (void)data;
+    (void)time;
+    wl_callback_destroy(callback);
+    if (s_window.frame == callback) s_window.frame = NULL;
+    s_window.frames_answered = true;
+}
+
+static const struct wl_callback_listener s_frame_listener = {
+    .done = jw__frame_done,
+};
 
 static int jw__buffer_create(jw_window_buffer *slot, int w, int h) {
     slot->size = (size_t)w * (size_t)h * 4u;
@@ -205,6 +225,7 @@ int jw_second_window_init(void) {
 
     memset(&s_window, 0, sizeof(s_window));
     s_window.last_buffer = -1;
+    s_window.drawing = -1;
     /* Until the compositor says otherwise: the size Leaf's other windows
        take. */
     s_window.width = jw__env_size("CAT_WINDOW_WIDTH", JW_LEAF_SCREEN_WIDTH);
@@ -265,10 +286,11 @@ bool jw_second_window_resized(void) {
     return resized;
 }
 
-int jw_second_window_show(const uint32_t *picture, int w, int h) {
-    if (!picture || !s_window.surface || jw_second_window_lost() ||
-        w != s_window.width || h != s_window.height) {
-        return -1;
+uint32_t *jw_second_window_begin(int w, int h) {
+    s_window.drawing = -1;
+    if (!s_window.surface || jw_second_window_lost() || w != s_window.width ||
+        h != s_window.height) {
+        return NULL;
     }
     /* A buffer the compositor has let go of; else the one shown before the
        last, which it has had the longest. */
@@ -283,19 +305,81 @@ int jw_second_window_show(const uint32_t *picture, int w, int h) {
     jw_window_buffer *slot = &s_window.buffers[pick];
     if (!slot->buffer && jw__buffer_create(slot, w, h) != 0) {
         jw_log_warn("second screen: no buffer for %dx%d: %s", w, h, strerror(errno));
+        return NULL;
+    }
+    s_window.drawing = pick;
+    return slot->pixels;
+}
+
+/* Show the buffer handed out last; only the given part of it is new. */
+static int jw__commit(int x, int y, int w, int h) {
+    int pick = s_window.drawing;
+    s_window.drawing = -1;
+    if (pick < 0 || !s_window.surface || !s_window.buffers[pick].buffer ||
+        jw_second_window_lost()) {
         return -1;
     }
-    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
-        slot->pixels[i] = 0xFF000000u | (picture[i] & 0xFFFFFFu);
-    }
+    jw_window_buffer *slot = &s_window.buffers[pick];
+    /* Ask to be told when this one has been shown: a fade draws its next
+       frame then, and none that nobody would see. */
+    if (s_window.frame) wl_callback_destroy(s_window.frame);
+    s_window.frame = wl_surface_frame(s_window.surface);
+    if (s_window.frame) wl_callback_add_listener(s_window.frame, &s_frame_listener, NULL);
     wl_surface_attach(s_window.surface, slot->buffer, 0, 0);
-    wl_surface_damage_buffer(s_window.surface, 0, 0, w, h);
+    wl_surface_damage_buffer(s_window.surface, x, y, w, h);
     wl_surface_commit(s_window.surface);
     slot->busy = true;
     s_window.mapped = true;
     s_window.last_buffer = pick;
     wl_display_flush(s_window.display);
     return 0;
+}
+
+int jw_second_window_commit(void) {
+    /* Whatever was drawn into it, it is no picture this file knows. */
+    if (s_window.drawing >= 0) s_window.held[s_window.drawing] = 0;
+    return jw__commit(0, 0, s_window.width, s_window.height);
+}
+
+int jw_second_window_show_area(const uint32_t *picture, int w, int h, unsigned long which,
+                               int x, int y, int area_w, int area_h) {
+    uint32_t *pixels = picture ? jw_second_window_begin(w, h) : NULL;
+    if (!pixels) return -1;
+    if (x < 0) { area_w += x; x = 0; }
+    if (y < 0) { area_h += y; y = 0; }
+    if (area_w > w - x) area_w = w - x;
+    if (area_h > h - y) area_h = h - y;
+    /* A buffer that holds this picture already needs only the part. */
+    bool whole = s_window.held[s_window.drawing] != which || !which || area_w <= 0 || area_h <= 0;
+    if (whole) {
+        x = y = 0;
+        area_w = w;
+        area_h = h;
+    }
+    /* As they are: the buffer's format has no use for a pixel's top byte. */
+    for (int row = y; row < y + area_h; row++) {
+        memcpy(pixels + (size_t)row * (size_t)w + (size_t)x,
+               picture + (size_t)row * (size_t)w + (size_t)x, (size_t)area_w * sizeof(*pixels));
+    }
+    int pick = s_window.drawing;
+    int rc = jw__commit(x, y, area_w, area_h);
+    s_window.held[pick] = rc == 0 ? which : 0;
+    return rc;
+}
+
+int jw_second_window_show(const uint32_t *picture, int w, int h) {
+    uint32_t *pixels = picture ? jw_second_window_begin(w, h) : NULL;
+    if (!pixels) return -1;
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
+        pixels[i] = 0xFF000000u | (picture[i] & 0xFFFFFFu);
+    }
+    return jw_second_window_commit();
+}
+
+bool jw_second_window_frame_ready(void) {
+    /* A compositor that has never answered (a headless one in a test) is
+       not waited for: the caller's own clock paces the frames then. */
+    return s_window.frame == NULL || !s_window.frames_answered;
 }
 
 int jw_second_window_event_fd(void) {
@@ -336,6 +420,7 @@ bool jw_second_window_closed(void) {
 
 void jw_second_window_shutdown(void) {
     jw__buffers_destroy();
+    if (s_window.frame) wl_callback_destroy(s_window.frame);
     if (s_window.toplevel) xdg_toplevel_destroy(s_window.toplevel);
     if (s_window.xdg_surface) xdg_surface_destroy(s_window.xdg_surface);
     if (s_window.surface) wl_surface_destroy(s_window.surface);
@@ -347,5 +432,6 @@ void jw_second_window_shutdown(void) {
     bool lost = s_window.lost;
     memset(&s_window, 0, sizeof(s_window));
     s_window.last_buffer = -1;
+    s_window.drawing = -1;
     s_window.lost = lost;
 }

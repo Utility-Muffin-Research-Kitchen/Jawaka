@@ -21,6 +21,14 @@
    only a lit rectangle. In the launcher the panel also goes dark once nobody
    has touched the device for a while, and lights again at the next press.
 
+   The program is told when the panel goes dark and when it lights again
+   ({"type":"panel","lit":false}), so it draws nothing nobody can see: a long
+   description scrolls by itself, and shouldn't for a dark panel.
+
+   The launcher acts on a tap on its scene (scene.h, "action"), and asks here
+   first: jawakad knows whether the panel was lit under the finger. A tap on
+   a dark panel lights it and does nothing more.
+
    While the display runs on one screen none of this happens: no program, no
    scene, and the second panel as it always was.
 
@@ -68,6 +76,8 @@ typedef struct {
 
     pid_t seen_child;          /* the foreground child all this was last decided for */
     int   lit;                 /* the second panel's backlight as last written: 1, 0, or -1 not yet */
+    bool  touch_lit;           /* it was lit, on the launcher's scene, when the last contact began */
+    int   lit_told;            /* what the program was last told of the light: 1, 0, or -1 nothing */
 } jw_second_screen;
 
 /* Whether jawaka-second-screen should be running. */

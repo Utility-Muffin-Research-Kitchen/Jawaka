@@ -156,7 +156,7 @@ msgstr ""
 msgid "%d missing across %d systems"
 msgstr ""
 
-#: cmd/jawaka-menu/main.c
+#: cmd/jawaka-launcher/main.c
 msgid "%d of %d"
 msgstr ""
 
@@ -2228,7 +2228,7 @@ msgstr ""
 msgid "Games"
 msgstr ""
 
-#: internal/settings/settings.c
+#: cmd/jawaka-launcher/main.c
 msgid "Games played"
 msgstr ""
 
@@ -2576,7 +2576,7 @@ msgstr ""
 msgid "Large"
 msgstr ""
 
-#: internal/settings/settings.c
+#: cmd/jawaka-launcher/main.c
 msgid "Last played"
 msgstr ""
 
@@ -2828,7 +2828,7 @@ msgstr ""
 msgid "Moscow"
 msgstr ""
 
-#: internal/settings/settings.c
+#: cmd/jawaka-launcher/main.c
 msgid "Most played"
 msgstr ""
 
@@ -3478,6 +3478,10 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Play directly"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
 msgstr ""
 
 #: internal/launcher/system_names.c
@@ -4990,6 +4994,14 @@ msgstr ""
 
 #: internal/retroarch/shader_strings.c
 msgid "Tames colors authored for the original Game Boy Advance LCD."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
 msgstr ""
 
 #: internal/settings/settings.c

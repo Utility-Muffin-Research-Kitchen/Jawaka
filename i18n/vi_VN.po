@@ -3480,6 +3480,10 @@ msgstr "Vẫn tiếp tục vào game"
 msgid "Play directly"
 msgstr "Chơi trực tiếp"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -4991,6 +4995,14 @@ msgstr "Thẻ danh mục"
 #: internal/retroarch/shader_strings.c
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "Làm dịu tông màu vốn bị đẩy sáng quá mức trên màn hình GBA gốc."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Test Sound"

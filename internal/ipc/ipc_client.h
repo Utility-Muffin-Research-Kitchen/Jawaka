@@ -503,6 +503,10 @@ int jw_ipc_set_refresh_rate(const char *socket_path, int hz,
    and this launcher with it, as for a refresh rate. */
 int jw_ipc_set_screens(const char *socket_path, int screens,
                        char *status, int status_len);
+/* A tap landed on the second screen. *out_lit: the panel was lit under the
+   finger, with this launcher's scene on it, so the tap is one to act on. A
+   tap on a dark panel only lights it. */
+int jw_ipc_second_screen_tap(const char *socket_path, bool *out_lit);
 #endif
 int jw_ipc_get_color_temp(const char *socket_path, int *out_kelvin,
                           bool *out_supported);

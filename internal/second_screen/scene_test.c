@@ -96,6 +96,35 @@ static void check_round_trip(void) {
     /* Nothing of the other view travels with it. */
     assert(back.clock == 0 && back.item_count == 0 && back.hint_count == 0);
 
+    /* What the game is about, its rating and what a tap does travel too, and
+       each makes it another picture. */
+    assert(back.rating == 0 && back.synopsis[0] == '\0' && back.action[0] == '\0');
+    jw_second_scene told = game;
+    told.rating = 9;
+    snprintf(told.synopsis, sizeof(told.synopsis), "%s", "Race as Mario and his friends.");
+    snprintf(told.action, sizeof(told.action), "%s", "Tap to play");
+    assert(!jw_second_scene_equal(&game, &told));
+    back = round_trip(&told);
+    assert(jw_second_scene_equal(&told, &back));
+    assert(back.rating == 9 && strcmp(back.action, "Tap to play") == 0 &&
+           strcmp(back.synopsis, "Race as Mario and his friends.") == 0);
+    told.rating = 25;
+    back = round_trip(&told);
+    assert(back.rating == 10);
+
+    /* A system's facts: each a label and a value, in their order. */
+    jw_second_scene system = game;
+    snprintf(system.facts[0].label, sizeof(system.facts[0].label), "%s", "Most played");
+    snprintf(system.facts[0].value, sizeof(system.facts[0].value), "%s", "Mario Kart DS, 4 h 12 min");
+    snprintf(system.facts[1].label, sizeof(system.facts[1].label), "%s", "Favorites");
+    snprintf(system.facts[1].value, sizeof(system.facts[1].value), "%s", "3");
+    system.fact_count = 2;
+    assert(!jw_second_scene_equal(&game, &system));
+    back = round_trip(&system);
+    assert(jw_second_scene_equal(&system, &back));
+    assert(back.fact_count == 2 && strcmp(back.facts[1].label, "Favorites") == 0 &&
+           strcmp(back.facts[0].value, "Mario Kart DS, 4 h 12 min") == 0);
+
     jw_second_scene status = status_scene();
     back = round_trip(&status);
     assert(jw_second_scene_equal(&status, &back));

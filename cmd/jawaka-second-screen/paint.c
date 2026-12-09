@@ -2,6 +2,7 @@
 #include "cmd/jawaka-second-screen/paint.h"
 
 #include <math.h>
+#include <stdbool.h>
 #include <string.h>
 
 uint32_t jw_second_paint_mix(uint32_t under, uint32_t over, int alpha) {
@@ -55,6 +56,43 @@ void jw_second_paint_round_rect(jw_second_canvas *canvas, int x, int y, int w, i
         for (int px = x; px < x + w; px++) {
             int coverage = jw__corner_coverage(px, py, x, y, w, h, radius);
             if (coverage) jw__blend(canvas, px, py, rgb, coverage * alpha / 255);
+        }
+    }
+}
+
+void jw_second_paint_shadow(jw_second_canvas *canvas, int x, int y, int w, int h,
+                            int radius, int reach, int alpha) {
+    if (!canvas || !canvas->pixels || w <= 0 || h <= 0 || reach <= 0 || alpha <= 0) return;
+    if (alpha > 255) alpha = 255;
+    if (radius * 2 > w) radius = w / 2;
+    if (radius * 2 > h) radius = h / 2;
+    /* The light comes from above: the shadow lies a little lower than what
+       casts it. */
+    int drop = reach / 3;
+    double middle_x = x + w / 2.0, middle_y = y + drop + h / 2.0;
+    double half_w = w / 2.0 - radius, half_h = h / 2.0 - radius;
+    for (int py = y + drop - reach; py < y + drop + h + reach; py++) {
+        if (py < 0 || py >= canvas->h) continue;
+        bool beside = py >= y + radius && py < y + h - radius;
+        for (int px = x - reach; px < x + w + reach; px++) {
+            if (px < 0 || px >= canvas->w) continue;
+            /* Under the box itself: never seen. */
+            if (px >= x && px < x + w && py >= y && py < y + h &&
+                (beside || (px >= x + radius && px < x + w - radius))) {
+                continue;
+            }
+            /* How far outside the lowered box's round edge; under 0, inside. */
+            double out_x = fabs(px + 0.5 - middle_x) - half_w;
+            double out_y = fabs(py + 0.5 - middle_y) - half_h;
+            double distance;
+            if (out_x > 0.0 && out_y > 0.0) distance = sqrt(out_x * out_x + out_y * out_y);
+            else distance = out_x > out_y ? out_x : out_y;
+            distance -= radius;
+            double shade = (reach - distance) / (1.5 * reach);
+            if (shade <= 0.0) continue;
+            if (shade > 1.0) shade = 1.0;
+            shade = shade * shade * (3.0 - 2.0 * shade);
+            jw__blend(canvas, px, py, 0x000000u, (int)(alpha * shade + 0.5));
         }
     }
 }

@@ -32,6 +32,25 @@ bool jw_second_window_resized(void);
    longer the window's or there is no buffer for it. */
 int  jw_second_window_show(const uint32_t *picture, int w, int h);
 
+/* The same in two steps, for a picture made in place (a fade's frame): the
+   w x h pixels to fill, the top byte of each set, or NULL as above; then
+   show them. */
+uint32_t *jw_second_window_begin(int w, int h);
+int  jw_second_window_commit(void);
+
+/* Show a picture of which only a part has changed since it was last shown:
+   `which` (not 0) names the picture, the same number for as long as the
+   rest of it stays the same. A buffer that already holds it gets the part
+   alone, and the compositor is told that only the part is new. */
+int  jw_second_window_show_area(const uint32_t *picture, int w, int h, unsigned long which,
+                                int x, int y, int area_w, int area_h);
+
+/* The compositor has shown the last picture and would show another: the
+   moment for a fade's next frame. False while it hasn't, which is also
+   while the panel shows nothing at all. Always true with a compositor that
+   has never said so for any picture. */
+bool jw_second_window_frame_ready(void);
+
 /* The connection's descriptor for the main loop's poll (-1 once it is lost),
    and what to do when it is readable or anything was sent: read what there
    is without blocking and send what is waiting. */

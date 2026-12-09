@@ -3483,6 +3483,10 @@ msgstr "Trotzdem spielen"
 msgid "Play directly"
 msgstr "Direkt spielen"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -4994,6 +4998,14 @@ msgstr "Tabs"
 #: internal/retroarch/shader_strings.c
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "Dämpft Farben, die für das LCD des originalen Game Boy Advance gestaltet wurden."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Test Sound"

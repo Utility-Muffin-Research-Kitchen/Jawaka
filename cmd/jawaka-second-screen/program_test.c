@@ -4,8 +4,10 @@
 
      second-screen-program-test PATH/TO/jawaka-second-screen
 
-   What it draws is render_test.c's to check; here, that the right scene
-   reaches the window, whatever the client does after sending it. */
+   What it draws is render_test.c's to check, and how two pictures blend
+   fade_test.c's; here, that the right scene reaches the window, whatever
+   the client does after sending it, by a fade that draws while the
+   compositor shows its frames and then stops drawing. */
 #include "cmd/jawaka-second-screen/test_art.h"
 #include "internal/ipc/ipc.h"
 #include "internal/platform/xylem_test_util.h"
@@ -170,6 +172,30 @@ static long log_at(const char *needle) {
     return found ? (long)(found - log) : -1;
 }
 
+/* How often it is there, in all of the log however long it has grown. */
+static long log_count(const char *needle) {
+    FILE *fp = fopen(t_path("program.log"), "r");
+    if (!fp) return 0;
+    long count = 0;
+    size_t len = strlen(needle), matched = 0;
+    for (int c = fgetc(fp); c != EOF; c = fgetc(fp)) {
+        /* No needle here repeats its own start, so a miss starts over. */
+        matched = (char)c == needle[matched] ? matched + 1 : (char)c == needle[0] ? 1 : 0;
+        if (matched == len) {
+            count++;
+            matched = 0;
+        }
+    }
+    fclose(fp);
+    return count;
+}
+
+/* A number from the program's line about its last picture: "frames=". */
+static long state_number(const char *key) {
+    const char *found = strstr(t_read("state"), key);
+    return found ? strtol(found + strlen(key), NULL, 10) : -1;
+}
+
 int main(int argc, char *argv[]) {
     CHECK(argc == 2);
     s_program = argv[1];
@@ -204,6 +230,7 @@ int main(int argc, char *argv[]) {
     char size[32];
     snprintf(size, sizeof(size), "size=%dx%d", OUTPUT_W, OUTPUT_H);
     CHECK(t_has("state", "view=dark") && t_has("state", size) && t_has("state", "pictures=1 "));
+    CHECK(state_number("frames=") == 1);
     CHECK(access(s_socket, F_OK) == 0);
 
     /* The window: its app id before its first commit (the shell places it by
@@ -227,6 +254,11 @@ int main(int argc, char *argv[]) {
     CHECK(strcmp(ask(json), "ok") == 0);
     cJSON_free(json);
     WAIT_FOR(t_has("state", "view=status"));
+    /* It faded in from the dark: the picture counts once, when the fade has
+       ended on it, and each of the fade's frames was asked of the
+       compositor's own pace. */
+    CHECK(state_number("pictures=") == 2 && state_number("frames=") >= 2);
+    CHECK(log_at(".frame(new id wl_callback") >= 0);
 
     /* And from one that doesn't, as jawakad sends them. */
     scene = game_scene("Sent and left", NULL);
@@ -249,6 +281,27 @@ int main(int argc, char *argv[]) {
     WAIT_FOR(t_has("state", "title=Game 59\n") && t_has("state", "shows=62 "));
     CHECK(alive(program));
 
+    /* A scene in the middle of another's fade: the newer one is what the
+       screen comes to show. Then nothing more is drawn: a fade is over when
+       it is over. */
+    scene = game_scene("First of two", NULL);
+    json = show_request(&scene);
+    send_and_leave(json);
+    cJSON_free(json);
+    t_nap(60);
+    scene = game_scene("Second of two", NULL);
+    json = show_request(&scene);
+    send_and_leave(json);
+    cJSON_free(json);
+    WAIT_FOR(t_has("state", "title=Second of two\n"));
+    /* More frames than pictures by now: the fades drew their way there. */
+    CHECK(state_number("frames=") > state_number("pictures="));
+    t_nap(100);
+    long commits = log_count(".attach(");
+    t_nap(400);
+    CHECK(log_count(".attach(") == commits);
+    CHECK(alive(program));
+
     /* Art is decoded apart from the loop: the scene shows at once, and again
        with its art. */
     const char *art = test_art_png(t_dir, "cover.png", 700, 900, art_flat);
@@ -257,12 +310,68 @@ int main(int argc, char *argv[]) {
     send_and_leave(json);
     cJSON_free(json);
     WAIT_FOR(t_has("state", "art_pending=0 title=With art\n"));
+    /* The same game as the launcher sends one: something to read, and a
+       tap that starts it. */
+    scene = game_scene("With everything", art);
+    scene.rating = 9;
+    snprintf(scene.synopsis, sizeof(scene.synopsis), "What the game is about, in a line or two.");
+    snprintf(scene.action, sizeof(scene.action), "Tap to play");
+    json = show_request(&scene);
+    send_and_leave(json);
+    cJSON_free(json);
+    WAIT_FOR(t_has("state", "art_pending=0 title=With everything\n"));
     scene = game_scene("With a JPEG", test_art_file(t_dir, "cover.jpg", flat_jpeg,
                                                     sizeof(flat_jpeg)));
     json = show_request(&scene);
     send_and_leave(json);
     cJSON_free(json);
     WAIT_FOR(t_has("state", "art_pending=0 title=With a JPEG\n"));
+
+    /* A synopsis too long for its place: at rest at first, then on its
+       way, a frame at a time. */
+    scene = game_scene("A long story", NULL);
+    for (int i = 0; i < 16; i++) {
+        strncat(scene.synopsis, "It goes on, and then on some more, sentence after sentence. ",
+                sizeof(scene.synopsis) - strlen(scene.synopsis) - 1);
+    }
+    snprintf(scene.action, sizeof(scene.action), "Tap to play");
+    json = show_request(&scene);
+    send_and_leave(json);
+    WAIT_FOR(t_has("state", "title=A long story\n"));
+    t_nap(100);
+    long drawn = log_count(".attach(");
+    t_nap(1500);
+    CHECK(log_count(".attach(") == drawn);
+    WAIT_FOR(log_count(".attach(") > drawn + 5);
+    /* jawakad turns the panel's light off: the text goes back to its top,
+       once, and then nothing is drawn, however long it stays dark. */
+    CHECK(strcmp(ask("{\"type\":\"panel\",\"lit\":false}"), "ok") == 0);
+    t_nap(200);
+    drawn = log_count(".attach(");
+    t_nap(900);
+    CHECK(log_count(".attach(") == drawn);
+    /* A scene that arrives in the dark is there when the light returns:
+       drawn once, with no fade. */
+    jw_second_scene unseen = game_scene("In the dark", NULL);
+    char *unseen_json = show_request(&unseen);
+    CHECK(strcmp(ask(unseen_json), "ok") == 0);
+    cJSON_free(unseen_json);
+    WAIT_FOR(t_has("state", "title=In the dark\n"));
+    CHECK(log_count(".attach(") == drawn + 1);
+    send_and_leave(json);
+    WAIT_FOR(t_has("state", "title=A long story\n"));
+    CHECK(log_count(".attach(") == drawn + 2);
+    /* Light again: the synopsis rests at its top before it moves, as on a
+       picture that has just come. Said twice, it is news once. */
+    CHECK(strcmp(ask("{\"type\":\"panel\",\"lit\":true}"), "ok") == 0);
+    CHECK(strcmp(ask("{\"type\":\"panel\",\"lit\":true}"), "ok") == 0);
+    t_nap(1500);
+    CHECK(log_count(".attach(") == drawn + 2);
+    WAIT_FOR(log_count(".attach(") > drawn + 7);
+    CHECK(strcmp(ask("{\"type\":\"panel\"}"), "error") == 0);
+    CHECK(strcmp(ask("{\"type\":\"panel\",\"lit\":\"no\"}"), "error") == 0);
+    cJSON_free(json);
+    CHECK(alive(program));
 
     /* The same scene again draws nothing new. */
     char before[256];
@@ -273,9 +382,10 @@ int main(int argc, char *argv[]) {
     t_nap(200);
     char *pictures = strstr(before, "pictures=");
     CHECK(pictures != NULL);
-    char same[64];
-    snprintf(same, sizeof(same), "%.*s", (int)strcspn(pictures, " "), pictures);
-    CHECK(t_has("state", same));
+    /* Neither a picture nor a frame: "pictures=N frames=M". */
+    char same[96];
+    snprintf(same, sizeof(same), "%.*s", (int)(strstr(pictures, " shows=") - pictures), pictures);
+    CHECK(strstr(same, "frames=") != NULL && t_has("state", same));
 
     /* What isn't a request is refused, and changes nothing. */
     CHECK(strcmp(ask("not json"), "error") == 0);

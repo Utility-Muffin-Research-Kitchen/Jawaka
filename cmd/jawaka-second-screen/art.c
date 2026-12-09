@@ -30,10 +30,17 @@
 #define JW_ART_FILE_MAX   (32L * 1024L * 1024L)   /* bytes */
 #define JW_ART_PIXELS_MAX (16L * 1000L * 1000L)   /* decoded, before scaling */
 #define JW_ART_UPSCALE    4.0
+#define JW_ART_LOGO_UPSCALE 3.0
+/* A picture with at least this share of itself see-through is a logo. A
+   cover with soft corners or a stray clear pixel stays a cover. */
+#define JW_ART_LOGO_SHARE 0.03
+/* A small logo is first enlarged by whole pixels, so it stays crisp, and
+   only then scaled the rest of the way. Up to this many pixels. */
+#define JW_ART_REPEAT_MAX (4L * 1000L * 1000L)
 
 typedef struct {
     char path[JW_ART_PATH_MAX];
-    int box_w, box_h;
+    jw_second_art_place place;
     jw_second_art_state state;
     bool used;
     unsigned long stamp;      /* when it was last asked for */
@@ -49,12 +56,12 @@ static bool s_async;
 static bool s_stopping;
 static int s_notify_fd = -1;
 
-void jw_second_art_fit(int w, int h, int box_w, int box_h, int *out_w, int *out_h) {
+static void jw__fit(int w, int h, int box_w, int box_h, double most, int *out_w, int *out_h) {
     int fit_w = 0, fit_h = 0;
     if (w > 0 && h > 0 && box_w > 0 && box_h > 0) {
         double scale = (double)box_w / w;
         if ((double)box_h / h < scale) scale = (double)box_h / h;
-        if (scale > JW_ART_UPSCALE) scale = JW_ART_UPSCALE;
+        if (scale > most) scale = most;
         fit_w = (int)(w * scale + 0.5);
         fit_h = (int)(h * scale + 0.5);
         if (fit_w < 1) fit_w = 1;
@@ -64,6 +71,18 @@ void jw_second_art_fit(int w, int h, int box_w, int box_h, int *out_w, int *out_
     }
     if (out_w) *out_w = fit_w;
     if (out_h) *out_h = fit_h;
+}
+
+int jw_second_art_top(const jw_second_art_place *place, int art_h) {
+    return place->room_y + (place->room_h - art_h - place->below) / 2;
+}
+
+void jw_second_art_fit(int w, int h, int box_w, int box_h, int *out_w, int *out_h) {
+    jw__fit(w, h, box_w, box_h, JW_ART_UPSCALE, out_w, out_h);
+}
+
+void jw_second_art_fit_logo(int w, int h, int box_w, int box_h, int *out_w, int *out_h) {
+    jw__fit(w, h, box_w, box_h, JW_ART_LOGO_UPSCALE, out_w, out_h);
 }
 
 /* The whole file, or NULL with `*why` saying what stopped it. */
@@ -218,7 +237,31 @@ static uint8_t *jw__scale(const unsigned char *pixels, int w, int h, int out_w, 
     return out;
 }
 
-static bool jw__load(const char *path, int box_w, int box_h, jw_second_art *out) {
+/* How much of the picture is see-through, 0..1. */
+static double jw__see_through(const unsigned char *pixels, int w, int h) {
+    unsigned long long clear = 0;
+    size_t count = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < count; i++) clear += 255u - pixels[i * 4u + 3u];
+    return (double)clear / (255.0 * (double)count);
+}
+
+/* Every pixel `times` times each way. NULL without memory. */
+static unsigned char *jw__repeat(const unsigned char *pixels, int w, int h, int times) {
+    unsigned char *out = malloc((size_t)w * (size_t)h * (size_t)times * (size_t)times * 4u);
+    if (!out) return NULL;
+    size_t out_row = (size_t)w * (size_t)times * 4u;
+    for (int y = 0; y < h; y++) {
+        unsigned char *first = out + (size_t)y * (size_t)times * out_row, *dst = first;
+        const unsigned char *src = pixels + (size_t)y * (size_t)w * 4u;
+        for (int x = 0; x < w; x++, src += 4) {
+            for (int i = 0; i < times; i++, dst += 4) memcpy(dst, src, 4);
+        }
+        for (int i = 1; i < times; i++) memcpy(first + (size_t)i * out_row, first, out_row);
+    }
+    return out;
+}
+
+static bool jw__load(const char *path, const jw_second_art_place *place, jw_second_art *out) {
     memset(out, 0, sizeof(*out));
     long len = 0;
     const char *why = "";
@@ -238,9 +281,30 @@ static bool jw__load(const char *path, int box_w, int box_h, jw_second_art *out)
         jw_log_warn("second screen: %s isn't a picture this draws", path);
         return false;
     }
-    jw_second_art_fit(w, h, box_w, box_h, &out->w, &out->h);
+    out->logo = jw__see_through(pixels, w, h) >= JW_ART_LOGO_SHARE;
+    if (out->logo) {
+        jw_second_art_fit_logo(w, h, place->logo_w, place->logo_h, &out->w, &out->h);
+    } else {
+        jw_second_art_fit(w, h, place->box_w, place->box_h, &out->w, &out->h);
+    }
     if (out->w > 0 && out->h > 0) {
-        out->rgba = jw__scale(pixels, w, h, out->w, out->h);
+        int times = out->logo ? out->w / w : 1;
+        unsigned char *repeated = NULL;
+        if (times > 1 && (long)w * times * (long)h * times <= JW_ART_REPEAT_MAX) {
+            repeated = jw__repeat(pixels, w, h, times);
+        }
+        out->rgba = repeated ? jw__scale(repeated, w * times, h * times, out->w, out->h)
+                             : jw__scale(pixels, w, h, out->w, out->h);
+        free(repeated);
+    }
+    if (out->rgba && place->backdrop.w > 0 && place->backdrop.h > 0) {
+        /* The glow is behind the art's middle, wherever its height puts
+           that. Without a backdrop (no memory), the view's own background
+           shows. */
+        jw_second_backdrop_spec spec = place->backdrop;
+        spec.glow_y = jw_second_art_top(place, out->h) + out->h / 2;
+        out->backdrop = out->logo ? jw_second_backdrop_for_logo(&spec)
+                                  : jw_second_backdrop_for_cover(pixels, w, h, &spec);
     }
     stbi_image_free(pixels);
     if (!out->rgba) {
@@ -250,15 +314,21 @@ static bool jw__load(const char *path, int box_w, int box_h, jw_second_art *out)
     return true;
 }
 
+static void jw__art_free(jw_second_art *art) {
+    free(art->rgba);
+    free(art->backdrop);
+    memset(art, 0, sizeof(*art));
+}
+
 static void jw__slot_clear(jw_art_slot *slot) {
-    free(slot->art.rgba);
+    jw__art_free(&slot->art);
     memset(slot, 0, sizeof(*slot));
 }
 
-static jw_art_slot *jw__slot_find(const char *path, int box_w, int box_h) {
+static jw_art_slot *jw__slot_find(const char *path, const jw_second_art_place *place) {
     for (int i = 0; i < JW_ART_KEPT; i++) {
         jw_art_slot *slot = &s_slots[i];
-        if (slot->used && slot->box_w == box_w && slot->box_h == box_h &&
+        if (slot->used && memcmp(&slot->place, place, sizeof(*place)) == 0 &&
             strcmp(slot->path, path) == 0) {
             return slot;
         }
@@ -305,47 +375,47 @@ static void *jw__worker(void *arg) {
         }
         char path[JW_ART_PATH_MAX];
         snprintf(path, sizeof(path), "%s", next->path);
-        int box_w = next->box_w, box_h = next->box_h;
+        jw_second_art_place place = next->place;
         pthread_mutex_unlock(&s_lock);
 
         jw_second_art art;
-        bool loaded = jw__load(path, box_w, box_h, &art);
+        bool loaded = jw__load(path, &place, &art);
 
         pthread_mutex_lock(&s_lock);
         /* The slot may have gone to another picture meanwhile. */
-        jw_art_slot *slot = jw__slot_find(path, box_w, box_h);
+        jw_art_slot *slot = jw__slot_find(path, &place);
         if (slot && slot->state == JW_SECOND_ART_PENDING) {
             slot->art = art;
             slot->state = loaded ? JW_SECOND_ART_READY : JW_SECOND_ART_NONE;
             jw__notify();
         } else {
-            free(art.rgba);
+            jw__art_free(&art);
         }
     }
     pthread_mutex_unlock(&s_lock);
     return NULL;
 }
 
-jw_second_art_state jw_second_art_get(const char *path, int box_w, int box_h,
+jw_second_art_state jw_second_art_get(const char *path, const jw_second_art_place *place,
                                       const jw_second_art **out) {
     if (out) *out = NULL;
-    if (!path || !path[0] || strlen(path) >= JW_ART_PATH_MAX || box_w <= 0 || box_h <= 0) {
+    if (!path || !path[0] || strlen(path) >= JW_ART_PATH_MAX || !place || place->box_w <= 0 ||
+        place->box_h <= 0) {
         return JW_SECOND_ART_NONE;
     }
     pthread_mutex_lock(&s_lock);
-    jw_art_slot *slot = jw__slot_find(path, box_w, box_h);
+    jw_art_slot *slot = jw__slot_find(path, place);
     if (!slot) {
         slot = jw__slot_take();
         slot->used = true;
         snprintf(slot->path, sizeof(slot->path), "%s", path);
-        slot->box_w = box_w;
-        slot->box_h = box_h;
+        slot->place = *place;
         if (s_async) {
             slot->state = JW_SECOND_ART_PENDING;
             pthread_cond_signal(&s_wanted);
         } else {
-            slot->state = jw__load(path, box_w, box_h, &slot->art) ? JW_SECOND_ART_READY
-                                                                   : JW_SECOND_ART_NONE;
+            slot->state = jw__load(path, place, &slot->art) ? JW_SECOND_ART_READY
+                                                            : JW_SECOND_ART_NONE;
         }
     }
     slot->stamp = ++s_stamp;

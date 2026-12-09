@@ -15635,6 +15635,7 @@ static void jw__second_screen_ready_reset(jw_second_screen *second) {
     }
     second->ready_fd = -1;
     second->ready = false;
+    second->lit_told = -1;   /* another program, or none: it knows nothing */
 }
 
 static void jw__second_screen_forget_scene(jw_second_screen *second);
@@ -15936,6 +15937,29 @@ static long long jw__second_screen_deadline_ms(const jw_daemon_state *state) {
     return at;
 }
 
+/* The touchscreen, read to its end. A touch is someone using the device,
+   while there is a screen under the touch to use. Not while the screen is
+   dark for standby: a brush against the glass shouldn't light a unit that
+   was put to rest. What the panel showed as the finger landed is kept for
+   the launcher's question (second-screen-tap), from before this touch lit
+   anything. */
+static void jw__second_screen_touches(jw_daemon_state *state, long long now) {
+    jw_second_screen *second = &state->second_screen;
+    if (!second->offered || !second->two) {
+        return;
+    }
+    bool touched = jw_xylem_touch_watch_tick(&state->touch_watch, (uint64_t)now);
+    bool standby = jw__standby_active(state);
+    if (jw_xylem_touch_watch_began(&state->touch_watch)) {
+        second->touch_lit = second->lit == 1 && !standby && second->scene_sent &&
+                            second->scene_shows &&
+                            jw__second_screen_foreground(state) == JW_SECOND_FG_LAUNCHER;
+    }
+    if (touched && !standby) {
+        jw_input_proxy_mark_activity(&state->input_proxy);
+    }
+}
+
 static void jw__tick_second_screen(jw_daemon_state *state) {
     jw_second_screen *second = &state->second_screen;
     if (!second->offered) {
@@ -15948,13 +15972,7 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
         jw__second_screen_look(state);
     }
 
-    /* A touch is someone using the device, while there is a screen under the
-       touch to use. Not while the screen is dark for standby: a brush against
-       the glass shouldn't light a unit that was put to rest. */
-    if (second->two && jw_xylem_touch_watch_tick(&state->touch_watch, (uint64_t)now) &&
-        !jw__standby_active(state)) {
-        jw_input_proxy_mark_activity(&state->input_proxy);
-    }
+    jw__second_screen_touches(state, now);
 
     jw__second_screen_reap(state);
 
@@ -16005,6 +16023,17 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
     if (second->two && second->lit != (lit ? 1 : 0)) {
         jw_mlp1_xylem_second_panel(lit);
         second->lit = lit ? 1 : 0;
+    }
+
+    /* The program hears whether anyone can see what it draws: not on a dark
+       panel, nor while the whole screen is dark for standby. One it didn't
+       take is said again at the next pass. */
+    int seen = lit && !jw__standby_active(state) ? 1 : 0;
+    if (second->pid > 0 && !second->stopping && second->ready && second->lit_told != seen &&
+        jw__second_screen_post(state->second_screen_socket,
+                               seen ? "{\"type\":\"panel\",\"lit\":true}"
+                                    : "{\"type\":\"panel\",\"lit\":false}") == 0) {
+        second->lit_told = seen;
     }
 }
 #endif
@@ -16183,6 +16212,19 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         cJSON_Delete(root);
         return valid ? jw__reply_ok(client, "second-screen", NULL)
                      : jw__reply_error(client, "invalid second-screen request");
+    }
+
+    /* xylem: the launcher saw a tap on the second screen and asks whether it
+       is one to act on (second_screen.h). The touchscreen is read first: this
+       loop may not have seen that touch yet. */
+    if (strcmp(type->valuestring, "second-screen-tap") == 0) {
+        jw__second_screen_touches(state, jw__monotonic_ms());
+        bool lit = state->second_screen.touch_lit;
+        cJSON_Delete(root);
+        cJSON *reply = cJSON_CreateObject();
+        cJSON_AddStringToObject(reply, "type", "ok");
+        cJSON_AddBoolToObject(reply, "lit", lit);
+        return jw__reply_json(client, reply);
     }
 #endif
 
@@ -19356,6 +19398,7 @@ int main(int argc, char *argv[]) {
     /* Nothing of the second screen is open until jw__second_screen_init. */
     state.second_screen.pid = -1;
     state.second_screen.ready_fd = -1;
+    state.second_screen.lit_told = -1;
     jw_xylem_touch_watch_init(&state.touch_watch);
 #endif
     state.osd_ready_fd = -1;

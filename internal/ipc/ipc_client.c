@@ -2777,6 +2777,25 @@ int jw_ipc_set_screens(const char *socket_path, int screens,
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }
+
+int jw_ipc_second_screen_tap(const char *socket_path, bool *out_lit) {
+    if (out_lit) {
+        *out_lit = false;
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "second-screen-tap");
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        return -1;
+    }
+    const cJSON *lit = cJSON_GetObjectItemCaseSensitive(resp, "lit");
+    int rc = cJSON_IsBool(lit) ? 0 : -1;
+    if (rc == 0 && out_lit) {
+        *out_lit = cJSON_IsTrue(lit);
+    }
+    cJSON_Delete(resp);
+    return rc;
+}
 #endif
 
 int jw_ipc_set_refresh_rate(const char *socket_path, int hz,

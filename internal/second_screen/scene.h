@@ -6,8 +6,15 @@
  * of its own program, jawaka-second-screen, that never takes focus or input
  * and draws one scene at a time:
  *
- *   game     the highlighted game: its box art large, its name, and a few
- *            lines under it (system, last played, play time)
+ *   game     the highlighted game: its box art on the left, and on the
+ *            right its name, a few lines (system and year, last played, play
+ *            time), its rating and what it is about. The same view shows a
+ *            system or an app: its icon, its name, a line, and for a system
+ *            what the library knows of it as "facts", a label and a value
+ *            each (how long it was played, its most played game). Where the launcher
+ *            says so ("action"), a tap on the art does what A does on the
+ *            first screen: the launcher watches the touchscreen for it, and
+ *            asks jawakad whether the panel was lit under the finger
  *   status   where no game is highlighted (settings, apps): the clock, the
  *            battery and radios, volume and brightness, the button hints
  *   dark     nothing: jawakad turns the panel's backlight off
@@ -29,7 +36,9 @@
  *    "colors":{"background":1052694,"text":16777215,"muted":10133674,"accent":5025616},
  *    "art":"/mnt/sdcard/Images/NDS/Mario Kart DS.png",
  *    "title":"Mario Kart DS",
- *    "lines":["Nintendo DS","Last played yesterday","Played 4 h 12 min"]}
+ *    "lines":["Nintendo DS, 2005","Last played yesterday","Played 4 h 12 min"],
+ *    "rating":9,"synopsis":"Race as Mario and his friends ...",
+ *    "action":"Tap to play"}
  *
  *   {"view":"status","colors":{...},"clock":24,"timezone":"Europe/Brussels",
  *    "clock_suffix":true,
@@ -54,10 +63,12 @@
 
 #define JW_SECOND_SCENE_PATH_MAX   1024
 #define JW_SECOND_SCENE_TEXT_MAX   256
+#define JW_SECOND_SCENE_LONG_MAX   1536
 #define JW_SECOND_SCENE_SHORT_MAX  64
 #define JW_SECOND_SCENE_LINES      4
 #define JW_SECOND_SCENE_ITEMS      8
 #define JW_SECOND_SCENE_HINTS      8
+#define JW_SECOND_SCENE_FACTS      6
 
 typedef enum {
     JW_SECOND_VIEW_DARK = 0,
@@ -96,6 +107,11 @@ typedef struct {
 } jw_second_hint;
 
 typedef struct {
+    char label[JW_SECOND_SCENE_SHORT_MAX];    /* "Most played", translated */
+    char value[JW_SECOND_SCENE_TEXT_MAX];     /* "Mario Kart DS, 4 h 12 min" */
+} jw_second_fact;
+
+typedef struct {
     jw_second_view   view;
     jw_second_colors colors;
 
@@ -104,6 +120,12 @@ typedef struct {
     char title[JW_SECOND_SCENE_TEXT_MAX];
     char lines[JW_SECOND_SCENE_LINES][JW_SECOND_SCENE_TEXT_MAX];
     int  line_count;
+    int  rating;                              /* in half stars, 1 to 10; 0 for none */
+    char synopsis[JW_SECOND_SCENE_LONG_MAX];  /* what the game is about; "" for none */
+    char action[JW_SECOND_SCENE_SHORT_MAX];   /* what a tap on the art does ("Tap to play"),
+                                                 drawn under it; "" when a tap does nothing */
+    jw_second_fact facts[JW_SECOND_SCENE_FACTS];
+    int  fact_count;
 
     /* status */
     int  clock;                               /* 12 or 24 hours; 0 for no clock */
@@ -137,6 +159,12 @@ const char *jw_second_icon_name(jw_second_icon icon);
 /* The program's socket: $JAWAKA_SECOND_SCREEN_SOCKET, else
    jawaka-second-screen.sock in `runtime_dir`. False when it doesn't fit. */
 bool jw_second_screen_socket_path(const char *runtime_dir, char *out, size_t size);
+
+/* The art's side of the game view: this share of the width from the left, in
+   percent. The program draws the art in it, and the launcher takes a tap
+   there as one on the art, so the two agree without the program reading
+   touches. */
+#define JW_SECOND_SCENE_ART_PERCENT 42
 
 /* The app id its window carries, which the OS's display configuration names
    to keep it on the second panel and out of focus. */

@@ -149,19 +149,24 @@ bool jw_second_publisher_active(void) {
     return s_pub.started;
 }
 
-void jw_second_publisher_offer(const jw_second_scene *scene) {
+void jw_second_publisher_offer_after(const jw_second_scene *scene, int stood_ms) {
     if (!s_pub.started || !scene) {
         return;
     }
+    int wait_ms = JW_SECOND_PUBLISHER_SETTLE_MS - (stood_ms > 0 ? stood_ms : 0);
     pthread_mutex_lock(&s_pub.mu);
     if (!s_pub.have_offer || !jw_second_scene_equal(scene, &s_pub.offered)) {
         s_pub.offered = *scene;
         s_pub.have_offer = true;
         s_pub.offer_seq++;
-        s_pub.settled_at = jw__pub_after_ms(JW_SECOND_PUBLISHER_SETTLE_MS);
+        s_pub.settled_at = jw__pub_after_ms(wait_ms > 0 ? wait_ms : 0);
         pthread_cond_signal(&s_pub.cond);
     }
     pthread_mutex_unlock(&s_pub.mu);
+}
+
+void jw_second_publisher_offer(const jw_second_scene *scene) {
+    jw_second_publisher_offer_after(scene, 0);
 }
 
 void jw_second_publisher_stop(void) {

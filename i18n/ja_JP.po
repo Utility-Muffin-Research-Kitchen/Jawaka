@@ -3553,6 +3553,10 @@ msgstr ""
 msgid "Play directly"
 msgstr "直接プレイ"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -5076,6 +5080,14 @@ msgstr "タブ"
 
 #: internal/retroarch/shader_strings.c
 msgid "Tames colors authored for the original Game Boy Advance LCD."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
 msgstr ""
 
 #: internal/settings/settings.c

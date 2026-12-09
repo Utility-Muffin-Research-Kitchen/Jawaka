@@ -92,6 +92,33 @@ cJSON *jw_second_scene_to_json(const jw_second_scene *scene) {
                 cJSON_AddItemToArray(lines, cJSON_CreateString(scene->lines[i]));
             }
         }
+        if (scene->rating > 0) {
+            cJSON_AddNumberToObject(root, "rating", scene->rating > 10 ? 10 : scene->rating);
+        }
+        if (scene->synopsis[0]) {
+            cJSON_AddStringToObject(root, "synopsis", scene->synopsis);
+        }
+        if (scene->action[0]) {
+            cJSON_AddStringToObject(root, "action", scene->action);
+        }
+        if (scene->fact_count > 0) {
+            cJSON *facts = cJSON_AddArrayToObject(root, "facts");
+            int fact_count = scene->fact_count < JW_SECOND_SCENE_FACTS ? scene->fact_count
+                                                                       : JW_SECOND_SCENE_FACTS;
+            /* A fact with no value says nothing, and reading drops it too. */
+            for (int i = 0; facts && i < fact_count; i++) {
+                if (!scene->facts[i].value[0]) {
+                    continue;
+                }
+                cJSON *fact = cJSON_CreateObject();
+                if (!fact) {
+                    break;
+                }
+                cJSON_AddStringToObject(fact, "label", scene->facts[i].label);
+                cJSON_AddStringToObject(fact, "value", scene->facts[i].value);
+                cJSON_AddItemToArray(facts, fact);
+            }
+        }
     } else if (scene->view == JW_SECOND_VIEW_STATUS) {
         jw__add_colors(root, &scene->colors);
         cJSON_AddNumberToObject(root, "clock", scene->clock);
@@ -203,6 +230,26 @@ bool jw_second_scene_from_json(const cJSON *json, jw_second_scene *out) {
                 out->line_count++;
             }
         }
+        const cJSON *rating = cJSON_GetObjectItemCaseSensitive(json, "rating");
+        if (cJSON_IsNumber(rating) && rating->valuedouble >= 1) {
+            out->rating = rating->valuedouble > 10 ? 10 : rating->valueint;
+        }
+        jw__copy_text(out->synopsis, sizeof(out->synopsis), jw__string(json, "synopsis"));
+        jw__copy_text(out->action, sizeof(out->action), jw__string(json, "action"));
+        const cJSON *facts = cJSON_GetObjectItemCaseSensitive(json, "facts");
+        const cJSON *fact = NULL;
+        cJSON_ArrayForEach(fact, facts) {
+            if (out->fact_count >= JW_SECOND_SCENE_FACTS) {
+                break;
+            }
+            const char *value = cJSON_IsObject(fact) ? jw__string(fact, "value") : NULL;
+            if (!value || !value[0]) {
+                continue;
+            }
+            jw_second_fact *to = &out->facts[out->fact_count++];
+            jw__copy_text(to->label, sizeof(to->label), jw__string(fact, "label"));
+            jw__copy_text(to->value, sizeof(to->value), value);
+        }
         return true;
     }
 
@@ -269,11 +316,21 @@ bool jw_second_scene_equal(const jw_second_scene *a, const jw_second_scene *b) {
     }
     if (a->view == JW_SECOND_VIEW_GAME) {
         if (strcmp(a->art, b->art) != 0 || strcmp(a->title, b->title) != 0 ||
-            a->line_count != b->line_count) {
+            a->line_count != b->line_count || a->rating != b->rating ||
+            strcmp(a->synopsis, b->synopsis) != 0 || strcmp(a->action, b->action) != 0) {
             return false;
         }
         for (int i = 0; i < a->line_count && i < JW_SECOND_SCENE_LINES; i++) {
             if (strcmp(a->lines[i], b->lines[i]) != 0) {
+                return false;
+            }
+        }
+        if (a->fact_count != b->fact_count) {
+            return false;
+        }
+        for (int i = 0; i < a->fact_count && i < JW_SECOND_SCENE_FACTS; i++) {
+            if (strcmp(a->facts[i].label, b->facts[i].label) != 0 ||
+                strcmp(a->facts[i].value, b->facts[i].value) != 0) {
                 return false;
             }
         }

@@ -21,6 +21,12 @@ void jw_second_paint_fill(jw_second_canvas *canvas, uint32_t rgb);
 void jw_second_paint_round_rect(jw_second_canvas *canvas, int x, int y, int w, int h,
                                 int radius, uint32_t rgb, int alpha);
 
+/* The soft shadow a round-cornered box casts: black, `alpha` (0..255) under
+   the box and a little below it, gone `reach` pixels out. Drawn before the
+   box, which covers its middle; nothing is drawn there. */
+void jw_second_paint_shadow(jw_second_canvas *canvas, int x, int y, int w, int h,
+                            int radius, int reach, int alpha);
+
 /* A shape given as a function over the unit square (u right, v down): what
    the point is part of. Drawn into a size x size box. */
 typedef enum {

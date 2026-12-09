@@ -12,6 +12,12 @@
  * watch keeps the contact itself: there is a touch from the press to the
  * release, however still.
  *
+ * It also tells a tap from the rest: one finger, down and up within 0.4 s
+ * where it landed. Where on the panel, as a share of its width and height,
+ * is the caller's to use (jawakad: a tap on the second screen's art,
+ * cmd/jawakad/second_screen.h). The game's touches are still the game's:
+ * nothing is taken from the device.
+ *
  * $JAWAKA_XYLEM_TOUCH_NAME names another device, and $JAWAKA_XYLEM_TOUCH_NODE
  * a file to read events from in place of a device found by name (tests: a
  * FIFO stands in for the touchscreen). */
@@ -25,6 +31,19 @@ typedef struct {
     int      fd;             /* -1 while the device isn't open */
     bool     touching;       /* a contact is down */
     uint64_t next_scan_ms;   /* when to look for the device again */
+    /* The panel's axes as the device declares them, and the last position. */
+    int      min_x, max_x, min_y, max_y;
+    int      x, y;
+    bool     have_x, have_y;
+    /* The contact that is down: where and when it landed, and what has
+       ruled it out as a tap. */
+    bool     contact_placed, contact_moved, contact_many;
+    int      start_x, start_y;
+    long long down_ms;
+    /* Kept until asked for. */
+    bool     began;
+    bool     tapped;
+    int      tap_x, tap_y;   /* in thousandths of the panel, from its left and top */
 } jw_xylem_touch_watch;
 
 /* Nothing is opened until the first tick. */
@@ -39,6 +58,16 @@ int  jw_xylem_touch_watch_fd(const jw_xylem_touch_watch *watch);
    nothing; a device that is missing or has gone is looked for again every
    few seconds. */
 bool jw_xylem_touch_watch_tick(jw_xylem_touch_watch *watch, uint64_t now_ms);
+
+/* True once for each contact that has begun since the last call: the moment
+   to note what the screen showed when the finger landed. */
+bool jw_xylem_touch_watch_began(jw_xylem_touch_watch *watch);
+
+/* A tap seen since the last call, and where: in thousandths of the panel's
+   width from its left edge and of its height from its top. The newest one
+   when there were several. */
+bool jw_xylem_touch_watch_take_tap(jw_xylem_touch_watch *watch, int *x_permille,
+                                   int *y_permille);
 
 void jw_xylem_touch_watch_shutdown(jw_xylem_touch_watch *watch);
 
