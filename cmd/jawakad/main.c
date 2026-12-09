@@ -15951,8 +15951,8 @@ static void jw__second_screen_touches(jw_daemon_state *state, long long now) {
     bool touched = jw_xylem_touch_watch_tick(&state->touch_watch, (uint64_t)now);
     bool standby = jw__standby_active(state);
     if (jw_xylem_touch_watch_began(&state->touch_watch)) {
-        second->touch_lit = second->lit == 1 && !standby && second->scene_sent &&
-                            second->scene_shows &&
+        second->touch_lit = second->lit == 1 && !standby && !second->claimed &&
+                            second->scene_sent && second->scene_shows &&
                             jw__second_screen_foreground(state) == JW_SECOND_FG_LAUNCHER;
     }
     if (touched && !standby) {
@@ -15972,6 +15972,21 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
         jw__second_screen_look(state);
     }
 
+    /* Another program may have the panel for itself (second_screen.h). */
+    if (now >= second->next_claim_ms) {
+        second->next_claim_ms = now + JW_SECOND_SCREEN_CLAIM_LOOK_MS;
+        char claim[512];
+        bool claimed = second->two && state->runtime_dir &&
+                       snprintf(claim, sizeof(claim), "%s/%s", state->runtime_dir,
+                                JW_SECOND_SCREEN_CLAIM_FILE) < (int)sizeof(claim) &&
+                       jw_second_screen_claim_holds(claim);
+        if (claimed != second->claimed) {
+            jw_log_info("second screen: %s", claimed ? "another program has it"
+                                                     : "nobody else has it any more");
+            second->claimed = claimed;
+        }
+    }
+
     jw__second_screen_touches(state, now);
 
     jw__second_screen_reap(state);
@@ -15985,7 +16000,7 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
     }
 
     jw_second_foreground fg = jw__second_screen_foreground(state);
-    if (jw_second_screen_wants_program(second->two, fg, shutting_down)) {
+    if (jw_second_screen_wants_program(second->two, fg, second->claimed, shutting_down)) {
         if (second->pid <= 0 && !state->direct_drm_active &&
             (!second->respawn.pending || jw_osd_respawn_due(&second->respawn, now))) {
             if (jw__osd_display_up()) {
@@ -16018,7 +16033,7 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
 
     bool showing = second->pid > 0 && !second->stopping && second->scene_sent &&
                    second->scene_shows;
-    bool lit = jw_second_screen_wants_light(second->two, fg, showing,
+    bool lit = jw_second_screen_wants_light(second->two, fg, second->claimed, showing,
                                             jw_input_proxy_idle_ms(&state->input_proxy));
     if (second->two && second->lit != (lit ? 1 : 0)) {
         jw_mlp1_xylem_second_panel(lit);

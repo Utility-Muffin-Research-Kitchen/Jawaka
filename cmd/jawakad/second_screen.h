@@ -29,13 +29,26 @@
    first: jawakad knows whether the panel was lit under the finger. A tap on
    a dark panel lights it and does nothing more.
 
+   Another program may have the second screen for itself, beside the
+   launcher and beside a game with one window: a browser that is left open
+   down there. It says so with a claim: a file, second-screen-claim in the
+   runtime directory, holding its process's number. For as long as that
+   process lives, the panel stays lit with the screen, jawaka-second-screen
+   doesn't run (its window would lie over the other program's), and a touch
+   there is that program's alone: the launcher is told the panel wasn't its
+   own. The claim ends with the process, or with the file. (A trial, 2026-12-09:
+   whether a file is how a program says this is still to be settled.)
+
    While the display runs on one screen none of this happens: no program, no
    scene, and the second panel as it always was.
 
    The decisions are here, apart from the daemon, so a host test can ask them. */
 
+#include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/types.h>
 
 #include "cmd/jawakad/osd_respawn.h"
@@ -49,6 +62,10 @@
    this many refusals in a row the program is ended and started again. */
 #define JW_SECOND_SCREEN_RESEND_MS    250LL
 #define JW_SECOND_SCREEN_SEND_TRIES   20
+
+/* The claim's file in the runtime directory, and how often it is looked at. */
+#define JW_SECOND_SCREEN_CLAIM_FILE "second-screen-claim"
+#define JW_SECOND_SCREEN_CLAIM_LOOK_MS 250LL
 
 typedef enum {
     JW_SECOND_FG_OTHER = 0,      /* a game or an app with one window, or nothing */
@@ -77,22 +94,46 @@ typedef struct {
     pid_t seen_child;          /* the foreground child all this was last decided for */
     int   lit;                 /* the second panel's backlight as last written: 1, 0, or -1 not yet */
     bool  touch_lit;           /* it was lit, on the launcher's scene, when the last contact began */
+    bool  claimed;             /* another program has the panel (the claim file) */
+    long long next_claim_ms;   /* when to look at the claim again */
     int   lit_told;            /* what the program was last told of the light: 1, 0, or -1 nothing */
 } jw_second_screen;
 
-/* Whether jawaka-second-screen should be running. */
+/* Whether the claim at `path` holds: the file names a process that lives. */
+static inline bool jw_second_screen_claim_holds(const char *path) {
+    FILE *file = path ? fopen(path, "r") : NULL;
+    if (!file) {
+        return false;
+    }
+    long pid = 0;
+    bool read = fscanf(file, "%ld", &pid) == 1;
+    fclose(file);
+    if (!read || pid <= 1) {
+        return false;
+    }
+    return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+}
+
+/* Whether jawaka-second-screen should be running. `claimed`: another program
+   has the panel. */
 static inline bool jw_second_screen_wants_program(bool two, jw_second_foreground fg,
-                                                  bool shutting_down) {
-    return two && fg == JW_SECOND_FG_LAUNCHER && !shutting_down;
+                                                  bool claimed, bool shutting_down) {
+    return two && fg == JW_SECOND_FG_LAUNCHER && !claimed && !shutting_down;
 }
 
 /* Whether the second panel should be lit, the screen not being blanked (the
    platform keeps it dark with the screen by itself). `showing`: the program
    has a scene that draws something. */
 static inline bool jw_second_screen_wants_light(bool two, jw_second_foreground fg,
-                                                bool showing, uint64_t idle_ms) {
+                                                bool claimed, bool showing,
+                                                uint64_t idle_ms) {
     if (!two) {
         return false;
+    }
+    if (claimed) {
+        /* The other program's, whatever is in front and however long since
+           a button: it may be used by touch alone. */
+        return true;
     }
     switch (fg) {
         case JW_SECOND_FG_TWO_SCREENS:
