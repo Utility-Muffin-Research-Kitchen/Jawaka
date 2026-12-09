@@ -16,6 +16,12 @@ typedef struct {
     int32_t deadzone;        /* center deadzone in raw units (>= center_noise) */
     int32_t out_min, out_max;/* normalized output range (default -32768..32767) */
     bool    radial_clamp;    /* clamp combined magnitude to out_max after scale */
+#ifdef JW_OS_XYLEM
+    bool    y_reversed;      /* the stick reads higher as it is pushed up: Y is
+                                turned round after scaling, so up is negative as
+                                on every pad. A board's fact (xylem_board.h),
+                                never a profile's */
+#endif
 } jw_stick_calibration;
 
 #ifdef JW_OS_XYLEM
@@ -28,7 +34,8 @@ typedef struct {
      - a profile off the board's scale, beyond twice its travel from its
        centre (stock's loong1-joystick reads +/-32768, the MLP1's
        rocknix-joypad +/-1800), is ignored;
-     - the output range is always the board's, the pad's stick range.
+     - the output range is always the board's, the pad's stick range, and
+       so is which way its Y runs.
    Returns true with loaded=true on success; false with loaded=false on any
    failure. */
 bool jw_calibration_load_board(jw_stick_calibration *out,

@@ -962,7 +962,9 @@ int main(void) {
         emitted_any any[16];
         int m;
 
-        /* Queued on their own devices, they come out in kernel order. */
+        /* Queued on their own devices, they come out in kernel order. The
+           stick's Y reads low when it is pushed down, which is the pad's down
+           (positive): this board's Y is turned round. */
         reset_proxy(false);
         ds_devices();
         ds_queue(DS_STICK, EV_ABS, ABS_X, 840, g_now + 2);
@@ -978,7 +980,7 @@ int main(void) {
                m == 5 && any[0].code == BTN_EAST && any[0].value == 1 &&
                any[1].type == EV_ABS && any[1].code == ABS_X && any[1].value == 32767 &&
                any[2].code == BTN_EAST && any[2].value == 0 &&
-               any[3].type == EV_ABS && any[3].code == ABS_Y && any[3].value == -32767 &&
+               any[3].type == EV_ABS && any[3].code == ABS_Y && any[3].value == 32767 &&
                any[4].code == ABS_HAT0Y && any[4].value == 1);
 
         /* Menu on the pad and Volume on its own device, queued volume first. */

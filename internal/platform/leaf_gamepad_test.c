@@ -403,9 +403,13 @@ int main(void) {
         const jw_stick_calibration *c = &rgdsplus()->left_stick;
         expect("rgdsplus stick: full throw",
                jw_calibration_axis(c, true, 840) == 32767 &&
-               jw_calibration_axis(c, true, 44) == -32767 &&
-               jw_calibration_axis(c, false, 894) == 32767 &&
-               jw_calibration_axis(c, false, 162) == -32767);
+               jw_calibration_axis(c, true, 44) == -32767);
+        /* Its Y reads higher as the stick goes up, and up is negative on the
+           pad: the high end is the pad's minimum. */
+        expect("rgdsplus stick: up is the pad's up",
+               c->y_reversed &&
+               jw_calibration_axis(c, false, 894) == -32767 &&
+               jw_calibration_axis(c, false, 162) == 32767);
         bool rest = true;
         for (int v = -44; v <= 44; v++)
             rest = rest && jw_calibration_axis(c, true, 426 + v) == 0 &&
@@ -414,7 +418,10 @@ int main(void) {
         expect("rgdsplus stick: the ramp starts at the deadzone",
                jw_calibration_axis(c, true, 426 + 49) > 0 &&
                jw_calibration_axis(c, true, 426 + 49) < 200 &&
-               jw_calibration_axis(c, false, 511 - 49) < 0);
+               jw_calibration_axis(c, false, 511 - 49) > 0 &&
+               jw_calibration_axis(c, false, 511 + 49) < 0);
+        expect("the MLP1's stick is as it reads", !mlp1()->left_stick.y_reversed &&
+               jw_calibration_axis(&mlp1()->left_stick, false, 1800) == 32767);
     }
 
     /* ── calibration ── */
@@ -496,6 +503,9 @@ int main(void) {
            cal.x_min == 44 && cal.x_zero == 440 && cal.deadzone == 48 &&
            jw_calibration_axis(&cal, true, 440) == 0 &&
            jw_calibration_axis(&cal, true, 840) == 32767);
+    expect("and keeps the way the board's Y runs: a profile doesn't say which way is up",
+           cal.y_reversed && jw_calibration_axis(&cal, false, 894) == -32767 &&
+           jw_calibration_axis(&cal, false, 162) == 32767);
     write_profile(leaf_path, -1700, 1750, -1720, 1790, 0);
     expect("but not the MLP1's",
            !jw_calibration_load_board(&cal, &rgdsplus()->left_stick));
