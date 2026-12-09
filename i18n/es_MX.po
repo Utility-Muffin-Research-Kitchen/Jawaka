@@ -2727,6 +2727,10 @@ msgstr "Grande"
 msgid "Last played"
 msgstr "Último jugado"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "Última actualización: %s"
@@ -3642,6 +3646,10 @@ msgstr "PlayStation"
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
 msgstr "PlayStation Portable"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -5925,6 +5933,10 @@ msgstr "Tiempo encendido"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "Usa Avanzado para editarlo en RetroArch."
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
 msgstr "Usa una conexión separada para la eliminación de ROMs."
@@ -6591,6 +6603,10 @@ msgstr "modo de reparación no válido"
 msgid "invalid request id"
 msgstr "ID de solicitud no válido"
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
 msgstr "ID de servicio no válido"
@@ -7071,6 +7087,10 @@ msgstr "falló la iniciación del scrapeo"
 msgid "scraping unavailable in this build"
 msgstr "scrapeo no disponible en esta versión"
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
 msgstr "falló la búsqueda"
@@ -7162,6 +7182,14 @@ msgstr "cambiando a 60 Hz"
 #: internal/ipc/ipc_client.c
 msgid "switching to 90 Hz"
 msgstr "cambiando a 90 Hz"
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
+msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "sync check could not safely proceed"

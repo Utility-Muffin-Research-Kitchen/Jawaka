@@ -13,6 +13,7 @@
 #include <glob.h>
 #include <limits.h>
 #include <linux/input.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,14 +77,71 @@ const char *jw_mlp1_xylem_backlight(const char *attr) {
     return path;
 }
 
+/* The second panel: whether something shows there (jawakad's word, and never
+   so while the display runs on one screen), and whether the screen is
+   blanked. Set from jawakad's loop, read by its threads. */
+static atomic_bool s_second_panel_shows;
+static atomic_bool s_screen_blanked;
+
+static int jw__xylem_backlight_read(const char *dir, const char *attr) {
+    char path[128];
+    snprintf(path, sizeof(path), "%s/%s", dir, attr);
+    FILE *fp = fopen(path, "re");
+    if (!fp) {
+        return -1;
+    }
+    int value = -1;
+    if (fscanf(fp, "%d", &value) != 1) {
+        value = -1;
+    }
+    fclose(fp);
+    return value;
+}
+
+/* Lit at the first panel's level, or dark. */
+static void jw__xylem_second_panel_light(const jw_xylem_board *board, bool lit) {
+    if (lit) {
+        int raw = jw__xylem_backlight_read(board->backlight, "brightness");
+        if (raw > 0) {
+            (void)jw__xylem_backlight_write(board->second_backlight, "brightness", raw);
+        }
+    }
+    if (jw__xylem_backlight_write(board->second_backlight, "bl_power", lit ? 0 : 4) != 0) {
+        jw_log_warn("platform: second panel's backlight %s failed: %s",
+                    lit ? "on" : "off", strerror(errno));
+    }
+}
+
 int jw_mlp1_xylem_blank(bool blank) {
-    /* FB_BLANK: 0 unblank, 4 powerdown. A panel Leaf doesn't use goes dark with
-       the screen and stays so: there is no picture behind its backlight. */
+    /* FB_BLANK: 0 unblank, 4 powerdown. A second panel goes dark with the
+       screen. It is lit again only when something shows there: with nothing
+       drawn, there is no picture behind its backlight. */
     const jw_xylem_board *board = jw_xylem_board_current();
-    if (blank && board->unused_backlight) {
-        (void)jw__xylem_backlight_write(board->unused_backlight, "bl_power", 4);
+    atomic_store(&s_screen_blanked, blank);
+    if (board->second_backlight) {
+        if (blank) {
+            (void)jw__xylem_backlight_write(board->second_backlight, "bl_power", 4);
+        } else if (atomic_load(&s_second_panel_shows)) {
+            jw__xylem_second_panel_light(board, true);
+        }
     }
     return jw__xylem_backlight_write(board->backlight, "bl_power", blank ? 4 : 0);
+}
+
+void jw_mlp1_xylem_second_panel(bool shows) {
+    const jw_xylem_board *board = jw_xylem_board_current();
+    if (!board->second_backlight) {
+        return;
+    }
+    atomic_store(&s_second_panel_shows, shows);
+    jw__xylem_second_panel_light(board, shows && !atomic_load(&s_screen_blanked));
+}
+
+void jw_mlp1_xylem_second_panel_level(int raw) {
+    const jw_xylem_board *board = jw_xylem_board_current();
+    if (board->second_backlight && raw > 0 && atomic_load(&s_second_panel_shows)) {
+        (void)jw__xylem_backlight_write(board->second_backlight, "brightness", raw);
+    }
 }
 
 /* ── Power supplies ─────────────────────────────────────────────────────── */
@@ -544,6 +602,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
         jw_log_warn("platform: brightness restore after suspend failed: %s",
                     strerror(errno));
     }
+    jw_mlp1_xylem_second_panel_level(restore_brightness_raw);
     jw_xylem_radio_resume();
     return rc;
 }

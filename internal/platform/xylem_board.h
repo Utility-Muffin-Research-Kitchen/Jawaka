@@ -1,7 +1,7 @@
 /* What differs between the boards Leaf runs on under xylem (OS=xylem,
  * -DJW_OS_XYLEM), in one table: the input devices behind the Leaf Gamepad, the
- * panel's backlight, the sound outputs, the second card slot and the rumble
- * motor. The code that reads it is shared. Add an entry for a new board; its
+ * panel's backlight, the sound outputs, the second card slot, the rumble
+ * motor and the touchscreen. The code that reads it is shared. Add an entry for a new board; its
  * id, name, screen size and whether it has the LED ring are compile-time facts
  * in platform_id.h.
  *
@@ -74,12 +74,14 @@ typedef struct {
     jw_leaf_pad_board pad;
 
     /* The panel Leaf draws on: its backlight's directory, and its ranges, one
-       per brightness table the board's trees have had (unused entries zero).
-       A second panel Leaf doesn't use is blanked with it and never lit; NULL
-       when there is none. */
+       per brightness table the board's trees have had (unused entries zero). */
     const char *backlight;
     jw_xylem_backlight_range backlight_ranges[JW_XYLEM_BACKLIGHT_RANGES];
-    const char *unused_backlight;
+    /* A second panel's backlight, on the same ranges; NULL when there is
+       none. While the display runs on one screen nothing draws behind it: it
+       goes dark with the screen and is never lit. While it runs on both, it
+       is lit when jawakad says something shows there (device_mlp1_xylem.h). */
+    const char *second_backlight;
     /* Its DRM connector, for finding its CRTC where there is more than one;
        NULL where there is only the one. */
     const char *connector;
@@ -101,6 +103,12 @@ typedef struct {
     /* The rumble motor's force-feedback device, by evdev name; NULL when the
        motor isn't one. */
     const char *rumble_name;
+
+    /* The touchscreen, by evdev name; NULL when there is none. Never grabbed
+       and never acted on: its touches are the game's or the app's. jawakad
+       only watches it, so that a touch counts as someone using the device
+       (xylem_touch_watch.h). */
+    const char *touch_name;
 } jw_xylem_board;
 
 extern const jw_xylem_board jw_xylem_boards[];

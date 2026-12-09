@@ -817,6 +817,9 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
     ui->color_temp_supported = false;
     ui->hdmi_supported = false;
     ui->hdmi_connected = -1;
+#ifdef JW_OS_XYLEM
+    ui->both_screens_supported = false;
+#endif
     if (!ui->socket_path[0]) {
         return;
     }
@@ -826,6 +829,17 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    /* What the running display started with, not a saved copy: the choice is
+       the OS's to keep, and it may have been made in its setup file. */
+    ui->both_screens_supported = status.screens_supported;
+    ui->both_screens = status.screens_supported && status.screens == 2;
+    /* The row comes and goes with the answer; the cursor never points past
+       the last one drawn. */
+    if (!ui->both_screens_supported && ui->display_list.cursor >= JW_DISPLAY_ROW_COUNT) {
+        ui->display_list.cursor = JW_DISPLAY_ROW_COUNT - 1;
+    }
+#endif
     ui->refresh_rate_supported = status.refresh_rate_supported;
     /* Reflect the panel's actual current rate when the daemon reports it
        (truth over the persisted mirror, e.g. after moving the card). Any
@@ -1958,6 +1972,10 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
     ui->system_icon_pack_index = JW_SYSTEM_ICON_PACK_AUTO;
     ui->refresh_rate_hz   = 60;
     ui->refresh_rate_supported = false;
+#ifdef JW_OS_XYLEM
+    ui->both_screens_supported = false;
+    ui->both_screens      = false;
+#endif
     ui->color_temp_kelvin = JW_PLATFORM_COLOR_TEMP_NEUTRAL_K;
     ui->color_temp_supported = false;
     ui->bfi_enabled       = false;
@@ -2566,12 +2584,23 @@ static void jw__render_list_row_vc(const cat_list_state *list, int x, int y,
    the glyphs — the rows are padding-heavy (28 units against the 12 a plain nav
    row uses), so there is a lot to give back before that floor is reached.
    Pass avail_h <= 0 to ask for the natural pitch without any fitting. */
-static int jw__display_row_h_fit(int avail_h) {
+#ifdef JW_OS_XYLEM
+/* The page's rows on this device: Use Both Screens only where there is a
+   second one. */
+static int jw__display_row_count(const jw_settings_ui *ui) {
+    return JW_DISPLAY_ROW_COUNT + (ui->both_screens_supported ? 1 : 0);
+}
+#define JW__DISPLAY_ROWS(ui) jw__display_row_count(ui)
+#else
+#define JW__DISPLAY_ROWS(ui) JW_DISPLAY_ROW_COUNT
+#endif
+
+static int jw__display_row_h_fit(int avail_h, int rows) {
     int natural = TTF_FontHeight(cat_get_font(CAT_FONT_MEDIUM)) + cat_scale(12);
-    if (avail_h <= 0 || JW_DISPLAY_ROW_COUNT * natural <= avail_h) {
+    if (avail_h <= 0 || rows * natural <= avail_h) {
         return natural;
     }
-    int fitted = avail_h / JW_DISPLAY_ROW_COUNT;
+    int fitted = avail_h / rows;
     int floor_h = TTF_FontHeight(cat_get_font(CAT_FONT_MEDIUM)) + cat_scale(10);
     return fitted < floor_h ? floor_h : fitted;
 }
@@ -3128,9 +3157,9 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
        drawn straight past their own bottom edge and end up underneath the hints. */
     SDL_Rect content = jw__settings_boxes(x, y, w, h, true, 0, NULL, NULL);
     int y_base = content.y;
-    int item_h = jw__display_row_h_fit(content.h);
+    int item_h = jw__display_row_h_fit(content.h, JW__DISPLAY_ROWS(ui));
     jw__begin_settings_rows_with_focus(&ui->display_list, x, y_base, w, y + h - y_base,
-                                       JW_DISPLAY_ROW_COUNT, item_h,
+                                       JW__DISPLAY_ROWS(ui), item_h,
                                        jw__draw_display_focus);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_BRIGHTNESS, "Brightness",
                         ui->brightness_percent, item_h);
@@ -3240,6 +3269,17 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_TEST_SOUND,
                           "Test Sound", ui->test_sound_playing ? "Stop" : "Play",
                           false, item_h);
+#ifdef JW_OS_XYLEM
+    /* A device with two panels: the display on the first alone, or on both.
+       Off until chosen. The OS keeps the choice and restarts the display with
+       it (xylem_display.h), so the row shows what the running one has. */
+    if (ui->both_screens_supported) {
+        jw__render_list_row_impl(&ui->display_list, x, y_base, w, JW_DISPLAY_BOTH_SCREENS,
+                                 JW_UI("Use Both Screens"),
+                                 ui->both_screens ? "On" : "Off", true, item_h,
+                                 NULL, ui->both_screens ? 1 : 0);
+    }
+#endif
 }
 
 static void jw__render_lighting(const jw_settings_ui *ui, int x, int y, int w, int h) {
@@ -7333,6 +7373,26 @@ static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
     jw__persist_int(ui, "refresh_rate_hz", hz);
 }
 
+#ifdef JW_OS_XYLEM
+static void jw__set_both_screens(jw_settings_ui *ui, bool both,
+                                 char *status_buf, size_t status_size) {
+    if (!ui || !status_buf || status_size == 0 || !ui->both_screens_supported) {
+        return;
+    }
+    status_buf[0] = '\0';
+    if (jw_ipc_set_screens(ui->socket_path, both ? 2 : 1, status_buf, (int)status_size) != 0) {
+        if (!status_buf[0]) {
+            snprintf(status_buf, status_size, "%s", T("screens change failed"));
+        }
+        return;
+    }
+    /* The daemon restarts the display and this launcher with it, as for a
+       refresh rate: show the choice until then. Nothing to persist here, the
+       OS keeps it. */
+    ui->both_screens = both;
+}
+#endif
+
 #ifndef JW_OS_XYLEM   /* no Color Temperature or HDMI Output rows there */
 static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
                                char *status_buf, size_t status_size) {
@@ -7884,8 +7944,8 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
     /* ── Display & Sound (brightness + volume) ───────────────────────── */
     case JW_SETTINGS_DISPLAY:
         switch (button) {
-            case CAT_BTN_UP:   cat_list_state_move(&ui->display_list, -1, JW_DISPLAY_ROW_COUNT); break;
-            case CAT_BTN_DOWN: cat_list_state_move(&ui->display_list, +1, JW_DISPLAY_ROW_COUNT); break;
+            case CAT_BTN_UP:   cat_list_state_move(&ui->display_list, -1, JW__DISPLAY_ROWS(ui)); break;
+            case CAT_BTN_DOWN: cat_list_state_move(&ui->display_list, +1, JW__DISPLAY_ROWS(ui)); break;
             case CAT_BTN_LEFT:
             case CAT_BTN_RIGHT:
             case CAT_BTN_A: {
@@ -7985,6 +8045,13 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     snprintf(status_buf, status_size, "%s",
                              was_playing ? T("Stopped test sound") : T("Playing test sound…"));
                 }
+#ifdef JW_OS_XYLEM
+                else if (ui->display_list.cursor == JW_DISPLAY_BOTH_SCREENS &&
+                         ui->both_screens_supported) {
+                    /* Left, right and A all flip it. */
+                    jw__set_both_screens(ui, !ui->both_screens, status_buf, status_size);
+                }
+#endif
                 break;
             }
             case CAT_BTN_B:

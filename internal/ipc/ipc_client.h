@@ -490,10 +490,20 @@ typedef struct {
     int  hdmi_connected;
     int  hdmi_output_mode;
     bool hdmi_supported;
+#ifdef JW_OS_XYLEM
+    int  screens;             /* panels the display runs on: 1 or 2 */
+    bool screens_supported;   /* the device has a second one to choose */
+#endif
 } jw_ipc_display_status;
 int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *out);
 int jw_ipc_set_refresh_rate(const char *socket_path, int hz,
                             char *status, int status_len);
+#ifdef JW_OS_XYLEM
+/* Run the display on `screens` panels, 1 or 2. The daemon restarts the display
+   and this launcher with it, as for a refresh rate. */
+int jw_ipc_set_screens(const char *socket_path, int screens,
+                       char *status, int status_len);
+#endif
 int jw_ipc_get_color_temp(const char *socket_path, int *out_kelvin,
                           bool *out_supported);
 int jw_ipc_set_color_temp(const char *socket_path, int kelvin,

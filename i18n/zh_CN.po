@@ -1526,6 +1526,10 @@ msgstr "大"
 msgid "Last played"
 msgstr "最近游玩"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "上次更新：%s"
@@ -2034,6 +2038,10 @@ msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -3317,6 +3325,10 @@ msgstr "运行时间"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "使用高级选项在 RetroArch 中编辑。"
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: internal/retroarch/shader_strings.c
 msgid "Use only for GBA content."
 msgstr "仅适用于 GBA 内容。"
@@ -3584,6 +3596,10 @@ msgid "font load failed"
 msgstr "字体加载失败"
 
 #: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
+#: cmd/jawakad/main.c
 msgid "invalid show-notice request"
 msgstr ""
 
@@ -3623,6 +3639,10 @@ msgstr "刷新率切换失败"
 msgid "refresh rate unavailable on this platform"
 msgstr "此平台不支持刷新率切换"
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "second SD card"
 msgstr "副 SD 卡"
@@ -3634,6 +3654,14 @@ msgstr "空格"
 #: cmd/jawaka-launcher/main.c
 msgid "status|Update"
 msgstr "有更新"
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
+msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "that scope"

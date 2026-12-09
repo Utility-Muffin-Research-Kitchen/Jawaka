@@ -1,0 +1,35 @@
+name: second screen
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  native-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make second-screen-scene-test
+      - run: make second-screen-daemon-test
+      - run: make second-screen-publisher-test
+
+  program-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Jawaka
+      - name: Check out the pinned UI toolkit
+        uses: actions/checkout@v4
+        with:
+          repository: Utility-Muffin-Research-Kitchen/Catastrophe
+          ref: 61a5de54893a369bbbc79760f7d70f3fc32f7715
+          path: Catastrophe
+      - name: Install the renderer's and the window's dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libsqlite3-dev libwayland-dev wayland-protocols weston
+      - run: make -C Jawaka second-screen-render-test
+      - run: make -C Jawaka second-screen-program-test

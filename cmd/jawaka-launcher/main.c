@@ -6,6 +6,7 @@
 #include "cJSON.h"
 #ifdef JW_OS_XYLEM
 #include "internal/core/app_settings.h"
+#include "internal/second_screen/publisher.h"
 #endif
 #include "internal/core/scraped_text.h"
 #include "internal/core/autodemo.h"
@@ -1501,6 +1502,10 @@ static void jw__footer_direct(cat_footer_item *items, int count) {
     cat_draw_footer(items, count);
 }
 
+#ifdef JW_OS_XYLEM
+static void jw__second_note_footer(const cat_footer_item *items, int count);
+#endif
+
 static void jw__draw_footer(const jw_launcher_state *state,
                             cat_footer_item *items, int count) {
     if (!jw_settings_show_hints(&state->settings)) return;
@@ -1510,6 +1515,9 @@ static void jw__draw_footer(const jw_launcher_state *state,
     for (int i = 0; i < count; i++) {
         if (items[i].label) items[i].label = T(items[i].label);
     }
+#ifdef JW_OS_XYLEM
+    jw__second_note_footer(items, count);
+#endif
     cat_draw_footer(items, count);
 }
 
@@ -2125,6 +2133,9 @@ typedef struct {
     atomic_int  bt;           /* 0=off, 1=on, 2=connected */
     atomic_int  battery;      /* 0..100, -1 = unknown */
     atomic_int  charging;     /* 0/1, -1 = unknown */
+#ifdef JW_OS_XYLEM
+    atomic_int  second_brightness; /* for the second screen: 0..100, -1 = unknown */
+#endif
     /* Seconds left on an armed HDMI 1080p120 revert, from the same reads:
        0 = none, -1 = not known (the render thread then asks jawakad itself). */
     atomic_int  hdmi_revert;
@@ -2234,6 +2245,16 @@ static void *jw__status_poll_worker(void *arg) {
                     atomic_store(&P->volume, percent > 100 ? 100 : percent);
                 atomic_store(&P->hdmi_revert, revert);
             }
+#ifdef JW_OS_XYLEM
+            /* The second screen shows the brightness as well, and jawakad
+               says when that moved too while one is in use. */
+            if (jw_second_publisher_active()) {
+                int brightness = -1;
+                if (jw_ipc_platform_brightness(P->socket_path, &brightness) == 0 &&
+                    brightness >= 0)
+                    atomic_store(&P->second_brightness, brightness);
+            }
+#endif
         }
         /* Display & Sound. Off the render thread these round trips cost the
            launcher nothing anyone can see, but not jawakad: it answers on the
@@ -2401,6 +2422,18 @@ static int jw__status_poll_mask(const jw_settings_ui *s) {
         mask |= JW_STATUS_POLL_WIFI;
     if (s->show_bluetooth && !jw_settings_ui_wants_bluetooth_poll(s))
         mask |= JW_STATUS_POLL_BT;
+#ifdef JW_OS_XYLEM
+    /* The second screen's status view shows all three, whatever the status
+       bar hides. A page that polls one live still does. */
+    if (jw_second_publisher_active()) {
+        if (!(mask & JW_STATUS_POLL_AV))
+            mask |= JW_STATUS_POLL_VOLUME;
+        if (!jw_settings_ui_wants_wifi_poll(s))
+            mask |= JW_STATUS_POLL_WIFI;
+        if (!jw_settings_ui_wants_bluetooth_poll(s))
+            mask |= JW_STATUS_POLL_BT;
+    }
+#endif
     return mask;
 }
 
@@ -2478,6 +2511,9 @@ static void jw__status_poller_start(const char *socket_path, jw_settings_ui *set
     atomic_store(&P->bt, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->battery, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->charging, JW_STATUS_SAMPLE_NONE);
+#ifdef JW_OS_XYLEM
+    atomic_store(&P->second_brightness, -1);
+#endif
     atomic_store(&P->hdmi_revert, -1);
     /* Seed the mask before the worker's first pass so startup doesn't skip a
        round of samples while waiting for the first sync. */
@@ -10436,6 +10472,202 @@ static bool jw__selected_home_system(const jw_launcher_state *state,
     return false;
 }
 
+#ifdef JW_OS_XYLEM
+/* ── The second screen (internal/second_screen/scene.h) ──────────────────────
+   On a board with two panels, while the display runs on both, the launcher
+   stays on the first and says what the second shows: the highlighted game in
+   a game list, the status and the button hints everywhere else. jawakad
+   lights the panel and passes the scene to the program that draws it. */
+
+/* The footer of the frame being drawn, and of the last frame drawn in full:
+   the scene is put together before a frame's footer exists. */
+typedef struct {
+    jw_second_hint hints[JW_SECOND_SCENE_HINTS];
+    int count;
+} jw_second_footer;
+static jw_second_footer jw__second_footer_drawing;
+static jw_second_footer jw__second_footer_drawn;
+
+/* Into a field of the scene, cut at a character and never inside one. */
+static void jw__second_text(char *dst, size_t size, const char *src) {
+    if (!dst || size == 0) return;
+    if (!src) src = "";
+    size_t n = strlen(src);
+    if (n >= size) {
+        n = size - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+/* jw__draw_footer's items, labels already translated. */
+static void jw__second_note_footer(const cat_footer_item *items, int count) {
+    if (!jw_second_publisher_active()) return;
+    jw_second_footer *footer = &jw__second_footer_drawing;
+    memset(footer, 0, sizeof(*footer));
+    for (int i = 0; i < count && footer->count < JW_SECOND_SCENE_HINTS; i++) {
+        if (!items[i].label || !items[i].label[0]) continue;
+        const char *button = items[i].button_text && items[i].button_text[0]
+                                 ? items[i].button_text
+                                 : cat_button_name(items[i].button);
+        jw_second_hint *hint = &footer->hints[footer->count++];
+        jw__second_text(hint->button, sizeof(hint->button), button);
+        jw__second_text(hint->label, sizeof(hint->label), items[i].label);
+    }
+    /* Other hints than the second screen has: the next frame says so, and
+       that frame should come now rather than with the next press. */
+    if (memcmp(footer, &jw__second_footer_drawn, sizeof(*footer)) != 0) {
+        cat_request_frame_in(16);
+    }
+}
+
+/* The game the second screen is about: the one highlighted where the first
+   screen shows a list of games, as jw__render_launcher picks the view. NULL
+   under any menu, in the apps and everywhere a row isn't a game. */
+static const jw_game_entry *jw__second_screen_game(const jw_launcher_state *state) {
+    if (state->focus_active || state->focus_setup_open || state->delete_open ||
+        state->switcher_open || state->pakrat_open || state->menu_open ||
+        state->search_open || state->actions_open) {
+        return NULL;
+    }
+    if (state->games_open) {
+        return jw__browse_selected_game(state);
+    }
+    if (state->apps_open) {
+        return NULL;
+    }
+    const jw_game_entry *game = NULL;
+    return jw__selected_home_game(state, &game) ? game : NULL;
+}
+
+static uint32_t jw__second_rgb(cat_draw_color color) {
+    return ((uint32_t)color.r << 16) | ((uint32_t)color.g << 8) | (uint32_t)color.b;
+}
+
+static void jw__second_item(jw_second_scene *scene, jw_second_icon icon, int level,
+                            const char *text) {
+    if (scene->item_count >= JW_SECOND_SCENE_ITEMS) return;
+    jw_second_item *item = &scene->items[scene->item_count++];
+    item->icon = icon;
+    item->level = level;
+    jw__second_text(item->text, sizeof(item->text), text);
+}
+
+static void jw__second_percent_item(jw_second_scene *scene, jw_second_icon icon, int percent) {
+    if (percent < 0) return;
+    if (percent > 100) percent = 100;
+    char text[16];
+    snprintf(text, sizeof(text), "%d%%", percent);
+    jw__second_item(scene, icon, percent, text);
+}
+
+static void jw__second_game_scene(const jw_launcher_state *state, const jw_game_entry *game,
+                                  jw_second_scene *scene) {
+    scene->view = JW_SECOND_VIEW_GAME;
+    jw__second_text(scene->title, sizeof(scene->title), game->name);
+    char art[PATH_MAX];
+    if (game->image_path[0] &&
+        jw__resolve_sdcard_path(state, game->image_path, art, sizeof(art)) == 0) {
+        jw__second_text(scene->art, sizeof(scene->art), art);
+    }
+
+    /* The system by the name its list row has. */
+    const char *system = game->system;
+    for (int i = 0; i < state->system_count; i++) {
+        if (strcmp(state->systems[i].name, game->system) == 0 &&
+            state->systems[i].display_name[0]) {
+            system = state->systems[i].display_name;
+            break;
+        }
+    }
+    jw__second_text(scene->lines[scene->line_count++], JW_SECOND_SCENE_TEXT_MAX, system);
+
+    /* Only what there is to say: a game never played has neither line. */
+    if (game->last_played > 0) {
+        char when[64];
+        long long days = ((long long)time(NULL) - (long long)game->last_played) / 86400;
+        if (days <= 0)        snprintf(when, sizeof(when), "%s", T("today"));
+        else if (days == 1)   snprintf(when, sizeof(when), "%s", T("yesterday"));
+        else if (days < 7)    snprintf(when, sizeof(when), T("%lld days ago"), days);
+        else if (days < 30)   snprintf(when, sizeof(when),
+                                       days / 7 == 1 ? T("%lld week ago") : T("%lld weeks ago"),
+                                       days / 7);
+        else if (days < 365)  snprintf(when, sizeof(when),
+                                       days / 30 == 1 ? T("%lld month ago") : T("%lld months ago"),
+                                       days / 30);
+        else                  snprintf(when, sizeof(when),
+                                       days / 365 == 1 ? T("%lld year ago") : T("%lld years ago"),
+                                       days / 365);
+        char line[JW_SECOND_SCENE_TEXT_MAX];
+        snprintf(line, sizeof(line), T("Last played %s"), when);
+        jw__second_text(scene->lines[scene->line_count++], JW_SECOND_SCENE_TEXT_MAX, line);
+    }
+    if (game->playtime_s >= 60) {
+        char played[32], line[JW_SECOND_SCENE_TEXT_MAX];
+        jw__gg_playtime(game->playtime_s, played, sizeof(played));
+        snprintf(line, sizeof(line), T("Played for %s"), played);
+        jw__second_text(scene->lines[scene->line_count++], JW_SECOND_SCENE_TEXT_MAX, line);
+    }
+}
+
+static void jw__second_status_scene(const jw_launcher_state *state, jw_second_scene *scene) {
+    const jw_settings_ui *s = &state->settings;
+    scene->view = JW_SECOND_VIEW_STATUS;
+    /* The clock as the status bar has it; hidden there, hidden here. In this
+       process's zone, which Settings changes while the launcher runs. */
+    scene->clock = s->clock_style_index == 0 ? 0 : s->clock_style_index == 1 ? 24 : 12;
+    scene->clock_suffix = s->clock_style_index != 3;
+    jw__second_text(scene->timezone, sizeof(scene->timezone), getenv("TZ"));
+
+    int battery = jw_cat_services_battery_percent();
+    if (battery >= 0) {
+        jw__second_percent_item(scene, jw_cat_services_charging() == 1
+                                           ? JW_SECOND_ICON_CHARGING : JW_SECOND_ICON_BATTERY,
+                                battery);
+    }
+    /* Strength 0 to 3; below 0 the device has no Wi-Fi to show. */
+    int wifi = jw_cat_services_wifi_strength();
+    if (wifi >= 0) {
+        jw__second_item(scene, JW_SECOND_ICON_WIFI, wifi >= 3 ? 100 : wifi * 33,
+                        wifi > 0 ? T("Connected") : T("Not connected"));
+    }
+    jw__second_item(scene, JW_SECOND_ICON_BLUETOOTH, -1,
+                    s->bt_state_cached == 2 ? T("Connected")
+                        : s->bt_state_cached == 1 ? T("On") : T("Off"));
+    jw__second_percent_item(scene, JW_SECOND_ICON_VOLUME, s->volume_percent);
+    jw__second_percent_item(scene, JW_SECOND_ICON_BRIGHTNESS,
+                            atomic_load(&jw__status_poller.second_brightness));
+
+    for (int i = 0; i < jw__second_footer_drawn.count; i++) {
+        scene->hints[scene->hint_count++] = jw__second_footer_drawn.hints[i];
+    }
+}
+
+/* Once for each pass of the main loop, before the frame is drawn. */
+static void jw__second_screen_update(const jw_launcher_state *state) {
+    if (!jw_second_publisher_active()) return;
+    jw__second_footer_drawn = jw__second_footer_drawing;
+    memset(&jw__second_footer_drawing, 0, sizeof(jw__second_footer_drawing));
+
+    jw_second_scene scene;
+    jw_second_scene_init(&scene);
+    const ap_theme *theme = cat_get_theme();
+    scene.colors.background = jw__second_rgb(theme->background);
+    scene.colors.text = jw__second_rgb(theme->text);
+    scene.colors.muted = jw__second_rgb(theme->hint);
+    scene.colors.accent = jw__second_rgb(theme->highlight);
+
+    const jw_game_entry *game = jw__second_screen_game(state);
+    if (game) {
+        jw__second_game_scene(state, game, &scene);
+    } else {
+        jw__second_status_scene(state, &scene);
+    }
+    jw_second_publisher_offer(&scene);
+}
+#endif
+
 static bool jw__open_context_actions(const char *db_path, jw_launcher_state *state) {
     if (!state) {
         return false;
@@ -15358,6 +15590,11 @@ int main(void) {
     }
 
     /* Move the status-bar/library polls off the render thread (see jw__status_poller). */
+#ifdef JW_OS_XYLEM
+    /* What the second screen shows, when one is in use. Before the status
+       worker, which then samples what that screen's status view needs. */
+    jw_second_publisher_start(socket_path);
+#endif
     jw__status_poller_start(socket_path, &state.settings);
 
     /* The System menu's "Search" item left a marker — open the search overlay now
@@ -15576,9 +15813,15 @@ int main(void) {
             cat_request_frame();   /* resume the normal scene */
         }
 
+#ifdef JW_OS_XYLEM
+        jw__second_screen_update(&state);
+#endif
         jw__render_launcher(&state);
     }
 
+#ifdef JW_OS_XYLEM
+    jw_second_publisher_stop();
+#endif
     jw__status_poller_shutdown();
     jw__delete_close(&state);
     jw_cover_loader_shutdown(jw__covers());

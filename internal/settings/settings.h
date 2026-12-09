@@ -154,6 +154,10 @@ typedef enum {
 #define JW_DISPLAY_OUTPUT       4
 #define JW_DISPLAY_TEST_SOUND   5
 #define JW_DISPLAY_ROW_COUNT    6
+/* One more row, after the rest, only on a device with a second panel the OS
+   can run the display on too (the RG DS Plus): the rows above keep their
+   numbers on every board, and a device with one screen never sees it. */
+#define JW_DISPLAY_BOTH_SCREENS 6
 #else
 #define JW_DISPLAY_BRIGHTNESS   0
 #define JW_DISPLAY_COLOR_TEMP   1   /* grouped with Brightness: both retune the panel image */
@@ -492,6 +496,10 @@ typedef struct {
     bool               test_sound_playing;  /* Display&Sound: Test Sound clip active */
     int                refresh_rate_hz;     /* display refresh: 60, 100, or 120 */
     bool               refresh_rate_supported; /* platform offers refresh-rate switching */
+#ifdef JW_OS_XYLEM
+    bool               both_screens_supported; /* a second panel the OS can run the display on */
+    bool               both_screens;        /* the display runs on both */
+#endif
     int                color_temp_kelvin;   /* display color-temperature target in K (6500 = neutral) */
     bool               color_temp_supported; /* platform offers color-temperature correction */
     bool               bfi_enabled;         /* Black Frame Insertion (RA): 100/120Hz only */

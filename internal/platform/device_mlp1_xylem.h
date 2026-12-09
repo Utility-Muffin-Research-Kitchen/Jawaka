@@ -41,9 +41,18 @@ int  jw_mlp1_xylem_charger_online(void);
 /* A file of the panel's backlight ("brightness", "actual_brightness", ...).
    Good until this thread's next call. */
 const char *jw_mlp1_xylem_backlight(const char *attr);
-/* Blank the screen, or light it again: a second panel goes dark with it and is
-   never lit. 0 on success. */
+/* Blank the screen, or light it again. A second panel goes dark with it, and
+   is lit again only while something shows there (below). 0 on success. */
 int  jw_mlp1_xylem_blank(bool blank);
+/* A board with a second panel, while the display runs on both: whether
+   something shows on the second one now. It is lit while that is so and the
+   screen isn't blanked, at the first panel's level, and dark otherwise. Writes
+   the backlight each time, so call it again after the display has restarted
+   (a panel the display turns on comes up lit). Nothing on a board with one
+   panel. */
+void jw_mlp1_xylem_second_panel(bool shows);
+/* The first panel's new raw level, for the second one while it is lit. */
+void jw_mlp1_xylem_second_panel_level(int raw);
 
 /* Actions stock's vendor services carried and xylem has nothing behind yet;
    the backend answers them UNSUPPORTED. */

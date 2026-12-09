@@ -108,7 +108,7 @@ const jw_xylem_board jw_xylem_boards[] = {
         .backlight_ranges = {
             { .max_brightness = 1666, .raw_min = 160, .raw_max = 1666 },
         },
-        .unused_backlight = "/sys/class/backlight/backlight0",
+        .second_backlight = "/sys/class/backlight/backlight0",
         .connector = "DSI-2",
         /* Two sound cards, aw88166 (speakers) and rk817hp (headphones). */
         .jack_name = "rk817_hp Headphones",
@@ -117,6 +117,8 @@ const jw_xylem_board jw_xylem_boards[] = {
         .headphone_sink = "leaf_headphones",
         .secondary_mmc = "fe2c0000.mmc",
         .rumble_name = "pwm-vibrator",
+        /* A Goodix GT911 under the bottom panel's glass. */
+        .touch_name = "Goodix Capacitive TouchScreen",
     },
 };
 const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);

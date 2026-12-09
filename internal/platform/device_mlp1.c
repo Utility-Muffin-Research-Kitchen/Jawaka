@@ -729,6 +729,10 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     ctx->capabilities.bluetooth = jw_xylem_radio_present();
     /* The panel's rates are the OS's (xylem_display.h). */
     ctx->capabilities.refresh_rate = jw_xylem_display_offered();
+    /* One screen or two is the OS's too, and asked only on a board with a
+       second panel: a board with one never pays for the question. */
+    ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
+                                    jw_xylem_display_screens_offered();
 #endif
     return 0;
 }
@@ -3658,6 +3662,9 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (ctx && ctx->capabilities.refresh_rate) {
         out->refresh_rate_hz = jw_xylem_display_rate();
     }
+    if (ctx && ctx->capabilities.two_screens) {
+        out->screens = jw_xylem_display_screens();
+    }
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
     if (jw_xylem_radio_present()) {
@@ -4191,6 +4198,30 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    if (action == JW_PLATFORM_ACTION_SET_SCREENS) {
+        if (!ctx || !ctx->capabilities.two_screens) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (value != 1 && value != 2) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "screens is 1 or 2");
+            return;
+        }
+        if (jw_xylem_display_set_screens(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   JW_UI("screens change failed"));
+            return;
+        }
+        jw_log_info("display: screens -> %d", value);
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
+                               value == 2 ? JW_UI("switching to both screens")
+                                          : JW_UI("switching to one screen"));
+        return;
+    }
+#endif
+
     if (action == JW_PLATFORM_ACTION_SET_REFRESH_RATE) {
 #ifdef JW_OS_XYLEM
         /* Only a rate the OS offers: it knows the panel's modes, and the
@@ -4316,6 +4347,9 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                "backlight brightness write failed");
         return;
     }
+#ifdef JW_OS_XYLEM
+    jw_mlp1_xylem_second_panel_level(raw);
+#endif
     {
         jw_mlp1_platform_data *data =
             ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
