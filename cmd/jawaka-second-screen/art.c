@@ -297,15 +297,6 @@ static bool jw__load(const char *path, const jw_second_art_place *place, jw_seco
                              : jw__scale(pixels, w, h, out->w, out->h);
         free(repeated);
     }
-    if (out->rgba && place->backdrop.w > 0 && place->backdrop.h > 0) {
-        /* The glow is behind the art's middle, wherever its height puts
-           that. Without a backdrop (no memory), the view's own background
-           shows. */
-        jw_second_backdrop_spec spec = place->backdrop;
-        spec.glow_y = jw_second_art_top(place, out->h) + out->h / 2;
-        out->backdrop = out->logo ? jw_second_backdrop_for_logo(&spec)
-                                  : jw_second_backdrop_for_cover(pixels, w, h, &spec);
-    }
     stbi_image_free(pixels);
     if (!out->rgba) {
         memset(out, 0, sizeof(*out));
@@ -316,7 +307,6 @@ static bool jw__load(const char *path, const jw_second_art_place *place, jw_seco
 
 static void jw__art_free(jw_second_art *art) {
     free(art->rgba);
-    free(art->backdrop);
     memset(art, 0, sizeof(*art));
 }
 

@@ -3,20 +3,17 @@
 
 /* A game's box art for the second screen: a PNG or JPEG decoded and scaled
    to fit the space the game view gives it, aspect kept, and kept for as long
-   as the same games stay near the selection. With it comes the picture that
-   lies behind the view (backdrop.h), which takes its color from the art.
+   as the same games stay near the selection.
  *
  * A picture that is see-through in places is a logo, not a cover: a
- * system's icon, an app's. It gets a box of its own, is never stretched
- * far, and its backdrop glows in the theme's accent color.
+ * system's icon, an app's. It gets a box of its own and is never stretched
+ * far.
  *
  * Decoding a large cover takes longer than the gap between two selections
  * while a list scrolls, so the program decodes on a thread of its own
  * (jw_second_art_async_start): the view draws without the art first and
  * again when it is ready. Without that call, as in the tests, a picture is
  * decoded where it is asked for. */
-
-#include "cmd/jawaka-second-screen/backdrop.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,8 +22,6 @@ typedef struct {
     int w, h;
     uint8_t *rgba;         /* premultiplied, w * h * 4 bytes */
     bool logo;             /* see-through in places */
-    uint32_t *backdrop;    /* the picture behind it, 0xRRGGBB, the size that
-                              was asked for; NULL when none was */
 } jw_second_art;
 
 /* Where the art goes. Plain ints, so two can be compared as bytes. */
@@ -36,7 +31,6 @@ typedef struct {
     int logo_w, logo_h;    /* a logo: three times at most */
     int room_y, room_h;    /* the rows it is centered in, */
     int below;             /*   together with this much under it (a button) */
-    jw_second_backdrop_spec backdrop;   /* its glow_y is worked out from the above */
 } jw_second_art_place;
 
 typedef enum {

@@ -4,6 +4,7 @@
 #include "cmd/jawaka-osd/osd_layout.h"
 #include "cmd/jawaka-osd/osd_screen.h"
 #include "cmd/jawaka-second-screen/art.h"
+#include "cmd/jawaka-second-screen/backdrop.h"
 #include "cmd/jawaka-second-screen/fonts.h"
 #include "cmd/jawaka-second-screen/icons.h"
 #include "cmd/jawaka-second-screen/paint.h"
@@ -70,7 +71,17 @@ static struct {
     int edge;               /* how tall the soft edge is where text is cut */
     int move_ms;            /* how long one pass takes */
     uint32_t text_rgb, back_rgb;
+    const uint32_t *back_rows;   /* on a backdrop: each row of the picture's own color */
 } s_scroll;
+
+/* The game view's backdrop (backdrop.h), kept for as long as the picture's
+   size and the theme stay the same. */
+static struct {
+    int w, h;
+    jw_second_colors colors;
+    uint32_t *pixels;       /* w x h */
+    uint32_t *rows;         /* h: each row's own color */
+} s_backdrop;
 
 static int jw__scaled(double scale, double value) {
     int out = (int)(value * scale + 0.5);
@@ -134,11 +145,32 @@ static void jw__text_centered(jw_second_canvas *canvas, TTF_Font *font, const ch
 
 /* ── The game ───────────────────────────────────────────────────────────── */
 
-/* The picture behind the art; without one, the view's own background stays. */
-static void jw__draw_backdrop(jw_second_canvas *canvas, const jw_second_art *art) {
-    if (!art->backdrop) return;
-    memcpy(canvas->pixels, art->backdrop,
-           (size_t)canvas->w * (size_t)canvas->h * sizeof(*canvas->pixels));
+static void jw__backdrop_drop(void) {
+    free(s_backdrop.pixels);
+    free(s_backdrop.rows);
+    memset(&s_backdrop, 0, sizeof(s_backdrop));
+}
+
+/* The picture behind the view. Without the memory for one, the view's own
+   background stays. */
+static void jw__draw_backdrop(jw_second_canvas *canvas, const jw_second_scene *scene) {
+    size_t count = (size_t)canvas->w * (size_t)canvas->h;
+    if (!s_backdrop.pixels || s_backdrop.w != canvas->w || s_backdrop.h != canvas->h ||
+        memcmp(&s_backdrop.colors, &scene->colors, sizeof(scene->colors)) != 0) {
+        jw__backdrop_drop();
+        s_backdrop.pixels = malloc(count * sizeof(*s_backdrop.pixels));
+        s_backdrop.rows = malloc((size_t)canvas->h * sizeof(*s_backdrop.rows));
+        if (!s_backdrop.pixels || !s_backdrop.rows) {
+            jw__backdrop_drop();
+            return;
+        }
+        s_backdrop.w = canvas->w;
+        s_backdrop.h = canvas->h;
+        s_backdrop.colors = scene->colors;
+        jw_second_backdrop_draw(&scene->colors, s_backdrop.pixels, canvas->w, canvas->h,
+                                s_backdrop.rows);
+    }
+    memcpy(canvas->pixels, s_backdrop.pixels, count * sizeof(*canvas->pixels));
     s_layout.backdrop = true;
 }
 
@@ -162,14 +194,6 @@ static void jw__draw_art(jw_second_canvas *canvas, const jw_second_scene *scene,
     jw_second_paint_shadow(canvas, x, y, art->w, art->h, metrics->radius, metrics->shadow,
                            jw__shadow_alpha(scene));
     jw_second_paint_image(canvas, art->rgba, art->w, art->h, x, y, metrics->radius);
-}
-
-static void jw__place_for(jw_second_art_place *place, const jw_second_canvas *canvas,
-                          const jw_second_scene *scene) {
-    memset(place, 0, sizeof(*place));
-    place->backdrop.w = canvas->w;
-    place->backdrop.h = canvas->h;
-    place->backdrop.colors = scene->colors;
 }
 
 /* A system or an app: its icon above, its name and a line or two under it,
@@ -209,20 +233,14 @@ static void jw__draw_centered(jw_second_canvas *canvas, const jw_second_scene *s
     jw_second_art_state state = JW_SECOND_ART_NONE;
     if (box_h >= canvas->h / 5) {
         jw_second_art_place place;
-        jw__place_for(&place, canvas, scene);
+        memset(&place, 0, sizeof(place));
         place.box_w = max_w;
         place.box_h = box_h;
         /* A logo: half the picture across at most, and air above and under. */
         place.logo_w = canvas->w / 2 < max_w ? canvas->w / 2 : max_w;
         place.logo_h = box_h * 4 / 5;
-        if (text_h) {
-            place.backdrop.text_x1 = canvas->w;
-            place.backdrop.text_y0 = text_y - metrics->gap / 2;
-            place.backdrop.text_y1 = canvas->h;
-        }
         place.room_y = metrics->margin;
         place.room_h = box_h;
-        place.backdrop.glow_x = canvas->w / 2;
         state = jw_second_art_get(scene->art, &place, &art);
     }
     s_art_pending = state == JW_SECOND_ART_PENDING;
@@ -234,7 +252,6 @@ static void jw__draw_centered(jw_second_canvas *canvas, const jw_second_scene *s
         /* The text keeps its place whether the art has arrived or not. */
         y = text_y;
         if (art) {
-            jw__draw_backdrop(canvas, art);
             jw__draw_art(canvas, scene, art, (canvas->w - art->w) / 2,
                          metrics->margin + (box_h - art->h) / 2, metrics);
         }
@@ -463,8 +480,8 @@ static void jw__synopsis_fill(uint32_t *dst, int count, uint32_t rgb) {
    pixels a step where the processor has the instructions, and the same
    pixels either way. */
 static void jw__synopsis_row(uint32_t *dst, const uint8_t *upper, const uint8_t *lower,
-                             int count, int part, int strength) {
-    uint32_t back = s_scroll.back_rgb & 0xFFFFFFu, text = s_scroll.text_rgb & 0xFFFFFFu;
+                             int count, int part, int strength, uint32_t back) {
+    uint32_t text = s_scroll.text_rgb & 0xFFFFFFu;
     int i = 0;
 #if defined(__ARM_NEON)
     const uint8x16_t part16 = vdupq_n_u8((uint8_t)part);
@@ -557,15 +574,17 @@ static void jw__synopsis_paint(uint32_t *pixels, int w, int h, uint64_t scroll_m
         if (from > s_synopsis.h) from = s_synopsis.h;
         int next = from + 1 > s_synopsis.h ? s_synopsis.h : from + 1;
         uint32_t *dst = pixels + (size_t)py * (size_t)w + (size_t)(s_scroll.x + x0);
+        /* On a backdrop a row's background is the row's own color. */
+        uint32_t back = (s_scroll.back_rows ? s_scroll.back_rows[py] : s_scroll.back_rgb) & 0xFFFFFFu;
         if (strength <= 0 || (!s_synopsis.inked[from] && (!part || !s_synopsis.inked[next]))) {
-            jw__synopsis_fill(dst, count, s_scroll.back_rgb & 0xFFFFFFu);
+            jw__synopsis_fill(dst, count, back);
             continue;
         }
         const uint8_t *upper = from < s_synopsis.h
             ? s_synopsis.mask + (size_t)from * (size_t)s_synopsis.w + (size_t)x0 : empty;
         const uint8_t *lower = next < s_synopsis.h
             ? s_synopsis.mask + (size_t)next * (size_t)s_synopsis.w + (size_t)x0 : empty;
-        jw__synopsis_row(dst, upper, lower, count, part, strength);
+        jw__synopsis_row(dst, upper, lower, count, part, strength, back);
     }
 }
 
@@ -605,16 +624,12 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
        the text has the right side from top to bottom, whatever the art's
        shape. */
     jw_second_art_place place;
-    jw__place_for(&place, canvas, scene);
+    memset(&place, 0, sizeof(place));
     place.box_w = place.logo_w = box_w;
     place.box_h = place.logo_h = box_h;
     place.room_y = metrics->margin;
     place.room_h = room_h;
     place.below = pill_gap + pill_h;
-    place.backdrop.text_x0 = side_w;
-    place.backdrop.text_x1 = canvas->w;
-    place.backdrop.text_y1 = canvas->h;
-    place.backdrop.glow_x = box_x + box_w / 2;
     const jw_second_art *art = NULL;
     jw_second_art_state state = jw_second_art_get(scene->art, &place, &art);
     s_art_pending = state == JW_SECOND_ART_PENDING;
@@ -630,7 +645,6 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
     int art_x = box_x + (box_w - art_w) / 2;
     int art_y = jw_second_art_top(&place, art_h);
     if (art) {
-        jw__draw_backdrop(canvas, art);
         jw__draw_art(canvas, scene, art, art_x, art_y, metrics);
     } else if (state == JW_SECOND_ART_NONE) {
         /* No art for this game: a quiet card where it would be. */
@@ -780,6 +794,7 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
                                  (JW_SCROLL_SPEED * jw__scale(canvas->w, canvas->h)));
         s_scroll.text_rgb = scene->colors.text;
         s_scroll.back_rgb = scene->colors.background;
+        s_scroll.back_rows = s_layout.backdrop ? s_backdrop.rows : NULL;
         jw__synopsis_paint(canvas->pixels, canvas->w, canvas->h, scroll_ms);
         y += s_scroll.h;
         s_layout.scroll_x = s_scroll.x;
@@ -806,6 +821,7 @@ static void jw__draw_game(jw_second_canvas *canvas, const jw_second_scene *scene
     int side_w = canvas->w * JW_SECOND_SCENE_ART_PERCENT / 100;
     bool room = side_w - metrics->shadow - metrics->margin >= metrics->body_px * 4 &&
                 canvas->w - metrics->margin - side_w >= metrics->body_px * 8;
+    jw__draw_backdrop(canvas, scene);
     if (jw__has_detail(scene) && room) jw__draw_detail(canvas, scene, metrics, scroll_ms);
     else jw__draw_centered(canvas, scene, metrics);
 }
@@ -1071,6 +1087,7 @@ bool jw_second_screen_render_scroll(uint64_t scroll_ms, uint32_t *picture, int w
 void jw_second_screen_render_shutdown(void) {
     jw_second_art_shutdown();
     jw_second_fonts_shutdown();
+    jw__backdrop_drop();
     free(s_synopsis.mask);
     free(s_synopsis.inked);
     memset(&s_synopsis, 0, sizeof(s_synopsis));

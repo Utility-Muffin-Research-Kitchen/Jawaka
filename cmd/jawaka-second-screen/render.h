@@ -14,7 +14,7 @@
  *            A scene with none of rating, facts, synopsis and action (a
  *            system, an app) is its icon with its title and lines under
  *            it, all in the middle; without art, the text alone.
- *            Behind either lies the art's backdrop (backdrop.h).
+ *            Behind either lies the view's backdrop (backdrop.h).
  *   status   the clock large, the items under it in rows with their icons,
  *            the button hints along the bottom.
  *   dark     black.
@@ -73,7 +73,7 @@ bool jw_second_screen_render_art_pending(void);
    isn't there has no width. */
 typedef struct {
     bool detail;                 /* art left, text right */
-    bool backdrop;               /* the art's backdrop lies behind it */
+    bool backdrop;               /* the backdrop lies behind it */
     bool logo;                   /* the art was drawn as a logo */
     int art_x, art_y, art_w, art_h;
     int action_x, action_y, action_w, action_h;   /* the button */

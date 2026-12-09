@@ -6,6 +6,7 @@
    Set JAWAKA_SECOND_SCREEN_DUMP=<dir> to write BMPs of the pictures.
    Built with -DJW_OS_XYLEM; any host with SDL2_ttf. */
 #include "cmd/jawaka-second-screen/art.h"
+#include "cmd/jawaka-second-screen/backdrop.h"
 #include "cmd/jawaka-second-screen/icons.h"
 #include "cmd/jawaka-second-screen/paint.h"
 #include "cmd/jawaka-second-screen/render.h"
@@ -69,29 +70,6 @@ static uint32_t art_frame(int x, int y, int w, int h) {
     return 0xFF000000u | ART_RGB;
 }
 
-/* One strong color, and not the theme's. */
-static uint32_t art_red(int x, int y, int w, int h) {
-    (void)x; (void)y; (void)w; (void)h;
-    return 0xFFD01818u;
-}
-
-static uint32_t art_white(int x, int y, int w, int h) {
-    (void)x; (void)y; (void)w; (void)h;
-    return 0xFFFFFFFFu;
-}
-
-static uint32_t art_black(int x, int y, int w, int h) {
-    (void)x; (void)y; (void)w; (void)h;
-    return 0xFF000000u;
-}
-
-/* The hardest for any theme: white beside black. */
-static uint32_t art_split(int x, int y, int w, int h) {
-    (void)h;
-    return (x * 4 / w + y * 4 / (h > 0 ? h : 1)) % 2 ? 0xFFFFFFFFu : 0xFF000000u;
-}
-
-
 static const char *write_file(const char *name, const void *data, size_t len) {
     return test_art_file(s_root, name, data, len);
 }
@@ -101,6 +79,9 @@ static const jw_second_colors kPaper = { 0xF4F1EAu, 0x1B1B1Bu, 0x6B6B6Bu, 0xD948
 /* A theme whose muted text is short of 4.5:1 on its own background, and
    whose accent is as light as a color gets. */
 static const jw_second_colors kDusk = { 0x202428u, 0xE6E6E6u, 0x5C6066u, 0xFFFFFFu };
+/* A theme of two colors: its text, its muted text and its accent are one,
+   and short of 7:1 on its background. */
+static const jw_second_colors kClay = { 0xD3D0CCu, 0x993B41u, 0x993B41u, 0x993B41u };
 
 static jw_second_scene game(const jw_second_colors *colors, const char *art,
                             const char *title, int lines) {
@@ -179,6 +160,37 @@ static bounds find(const uint32_t *picture, int w, int h, uint32_t rgb, bool oth
     return found;
 }
 
+/* The pixels of a game picture that aren't its backdrop's: what was drawn
+   on it. Left of `x1` only. A pixel of the backdrop is its row's color or a
+   level from it (the dither; the synopsis's area has the row's color
+   itself). */
+static bounds drawn_on(const uint32_t *picture, int w, int h, int x1,
+                       const jw_second_colors *colors) {
+    uint32_t *behind = malloc((size_t)w * (size_t)h * sizeof(*behind));
+    uint32_t *rows = malloc((size_t)h * sizeof(*rows));
+    assert(behind && rows);
+    jw_second_backdrop_draw(colors, behind, w, h, rows);
+    bounds found = { w, -1, h, -1, 0 };
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < x1; x++) {
+            uint32_t pixel = picture[(size_t)y * (size_t)w + (size_t)x];
+            bool same = true;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                if (abs((int)(pixel >> shift & 0xFF) - (int)(rows[y] >> shift & 0xFF)) > 1) same = false;
+            }
+            if (same) continue;
+            found.count++;
+            if (x < found.min_x) found.min_x = x;
+            if (x > found.max_x) found.max_x = x;
+            if (y < found.min_y) found.min_y = y;
+            if (y > found.max_y) found.max_y = y;
+        }
+    }
+    free(behind);
+    free(rows);
+    return found;
+}
+
 /* The same, in the columns left of `x1` only. */
 static bounds find_left(const uint32_t *picture, int w, int h, int x1, uint32_t rgb, bool other) {
     bounds found = { w, -1, h, -1, 0 };
@@ -242,9 +254,13 @@ static uint32_t *draw(const char *name, const jw_second_scene *scene, time_t now
         assert(layout->text_x + layout->text_w <= w - margin);
         assert(layout->text_y + layout->text_h <= h - margin);
     }
-    /* On a backdrop every pixel is drawn: the parts above say where. */
-    if (layout->backdrop) return picture;
-    bounds drawn = find(picture, w, h, scene->colors.background, true);
+    /* A game lies on its backdrop, the rest on the plain background. */
+    assert(layout->backdrop == (scene->view == JW_SECOND_VIEW_GAME));
+    /* Art has a shadow, which may reach into the margin: the parts above
+       say where the art itself is. */
+    if (layout->art_w) return picture;
+    bounds drawn = layout->backdrop ? drawn_on(picture, w, h, w, &scene->colors)
+                                    : find(picture, w, h, scene->colors.background, true);
     assert(drawn.max_x >= 0);
     assert(drawn.min_x >= margin && drawn.max_x < w - margin);
     assert(drawn.min_y >= margin && drawn.max_y < h - margin);
@@ -333,16 +349,16 @@ static void check_game(int w, int h) {
     assert(placed.art_y < h / 3);                               /* the art, in the upper part */
     assert(placed.text_y > placed.art_y + placed.art_h);        /* the text under it */
     assert(placed.text_y + placed.text_h == h - margin);        /* and down to the margin */
-    /* Behind them the backdrop: a glow beside the art, and the theme's
-       plain background under the text. */
-    assert((with_art[(size_t)(placed.art_y + placed.art_h / 2) * (size_t)w +
-                     (size_t)(placed.art_x - 4)] & 0xFFFFFFu) != kNight.background);
+    /* Behind them the backdrop: washed at the top, and the theme's plain
+       background at the bottom. */
+    assert((with_art[0] & 0xFFFFFFu) != kNight.background);
     assert((with_art[(size_t)w * (size_t)h - 1] & 0xFFFFFFu) == kNight.background);
 
     /* Without: the text alone, in the middle. */
     scene = game(&kNight, NULL, "Mario Kart DS", 3);
     uint32_t *plain = draw("game-plain", &scene, 0, w, h);
-    bounds text = find(plain, w, h, kNight.background, true);
+    assert(jw_second_screen_render_layout()->backdrop);   /* the same one, art or none */
+    bounds text = drawn_on(plain, w, h, w, &kNight);
     assert(abs((text.min_y + text.max_y) - (h - 1)) <= h / 12);
     assert(text.max_y - text.min_y < h / 2);
 
@@ -383,7 +399,7 @@ static void check_game(int w, int h) {
     /* The same without art, where every drawn pixel is text. */
     scene.art[0] = '\0';
     uint32_t *long_title = draw("game-long-plain", &scene, 0, w, h);
-    bounds long_all = find(long_title, w, h, kNight.background, true);
+    bounds long_all = drawn_on(long_title, w, h, w, &kNight);
     assert(long_all.min_y >= margin && long_all.max_y < h - margin);
     free(long_title);
     scene = game(&kNight, NULL,
@@ -490,8 +506,7 @@ static void check_art_shapes(int w, int h) {
     assert(orange > 1000);
     free(picture);
 
-    /* See-through in places: a logo. No wider than half the picture, with
-       its backdrop a glow of the accent color and nothing of its own. */
+    /* See-through in places: a logo. No wider than half the picture. */
     const char *badge = write_png("badge.png", 300, 300, art_badge);
     scene = game(&kNight, badge, "Mario Kart DS", 2);
     picture = draw("art-badge", &scene, 0, w, h);
@@ -506,12 +521,13 @@ static void check_art_shapes(int w, int h) {
         /* Nothing lighter than the text: the hidden white stayed hidden. */
         assert((picture[i] & 0xFFFFFFu) != 0xFFFFFFu);
     }
-    /* The glow: more of the accent's green behind the logo than in the
-       picture's corner, which is the background or close to it. */
-    uint32_t middle = picture[(size_t)(placed->art_y + 2) * (size_t)w + (size_t)placed->art_x + 2];
-    uint32_t corner = picture[0];
-    assert(((middle >> 8) & 0xFF) > ((corner >> 8) & 0xFF) + 8);
-    assert(contrast_of(corner, kNight.background) < 1.25);
+    /* Through its hidden parts, the backdrop as it is. */
+    uint32_t *behind = malloc((size_t)w * (size_t)h * sizeof(*behind));
+    assert(behind);
+    jw_second_backdrop_draw(&kNight, behind, w, h, NULL);
+    size_t corner = (size_t)(placed->art_y + 2) * (size_t)w + (size_t)placed->art_x + 2;
+    assert((picture[corner] & 0xFFFFFFu) == behind[corner]);
+    free(behind);
     free(picture);
 
     /* A logo keeps its own corners: no cover's rounding, no shadow's box. */
@@ -542,98 +558,96 @@ static void check_art_shapes(int w, int h) {
     remove(small);
 }
 
-/* The backdrop itself (backdrop.h), for art of every kind and three
-   themes. Under the text, measured on every single pixel, the text color
-   keeps 7:1 and the muted color 4.5:1, or what the theme's own background
-   gives them when that is less. Behind the art it glows: in the art's own
-   color where it has one, in the theme's accent, fainter, where it is gray
-   or dark, and in the accent behind a logo. */
+/* The backdrop itself (backdrop.h), on four themes. Against every single
+   pixel of it the text color keeps 7:1 and the muted color 4.5:1, or nine
+   tenths of what the theme's own background gives them, whichever is less.
+   The wash has the accent's hue and nothing of its strength, is strongest
+   in the top row, fades down the picture and is gone before the bottom
+   third. A row is one color, a level up or down for the dither. A gray
+   accent leaves the background plain. */
 static void check_backdrop(int w, int h) {
-    static const struct { const char *name; pixel_fn pixel; } arts[] = {
-        { "red", art_red }, { "white", art_white }, { "black", art_black },
-        { "split", art_split }, { "cover", art_cover }, { "badge", art_badge },
-    };
     static const struct { const char *name; const jw_second_colors *colors; } themes[] = {
-        { "night", &kNight }, { "paper", &kPaper }, { "dusk", &kDusk },
+        { "night", &kNight }, { "paper", &kPaper }, { "dusk", &kDusk }, { "clay", &kClay },
     };
-    for (size_t a = 0; a < sizeof(arts) / sizeof(arts[0]); a++) {
+    uint32_t *picture = malloc((size_t)w * (size_t)h * sizeof(*picture));
+    uint32_t *again = malloc((size_t)w * (size_t)h * sizeof(*again));
+    uint32_t *rows = malloc((size_t)h * sizeof(*rows));
+    assert(picture && again && rows);
+    for (size_t t = 0; t < sizeof(themes) / sizeof(themes[0]); t++) {
+        const jw_second_colors *colors = themes[t].colors;
+        uint32_t back = colors->background;
+        memset(picture, 0x5A, (size_t)w * (size_t)h * sizeof(*picture));
+        jw_second_backdrop_draw(colors, picture, w, h, rows);
         char name[64];
-        snprintf(name, sizeof(name), "backdrop-%s.png", arts[a].name);
-        const char *path = write_png(name, 480, 360, arts[a].pixel);
-        for (size_t t = 0; t < sizeof(themes) / sizeof(themes[0]); t++) {
-            const jw_second_colors *colors = themes[t].colors;
-            uint32_t glows[2] = { 0, 0 };
-            for (int side = 0; side < 2; side++) {
-                /* The text along the bottom, as under an icon; then down
-                   the right side, as beside a game's art. */
-                jw_second_art_place place;
-                memset(&place, 0, sizeof(place));
-                place.box_w = place.logo_w = w / 3;
-                place.box_h = place.logo_h = h / 2;
-                place.room_y = h / 12;
-                place.room_h = h / 2;
-                place.backdrop.w = w;
-                place.backdrop.h = h;
-                place.backdrop.colors = *colors;
-                place.backdrop.text_x0 = side ? w * JW_SECOND_SCENE_ART_PERCENT / 100 : 0;
-                place.backdrop.text_x1 = w;
-                place.backdrop.text_y0 = side ? 0 : h * 3 / 4;
-                place.backdrop.text_y1 = h;
-                place.backdrop.glow_x = side ? w / 4 : w / 2;
-                const jw_second_art *art = NULL;
-                assert(jw_second_art_get(path, &place, &art) == JW_SECOND_ART_READY);
-                assert(art && art->backdrop);
-                assert(art->logo == (arts[a].pixel == art_badge));
-                snprintf(name, sizeof(name), "backdrop-%s-%s-%s", arts[a].name, themes[t].name,
-                         side ? "side" : "under");
-                dump(name, art->backdrop, w, h);
+        snprintf(name, sizeof(name), "backdrop-%s", themes[t].name);
+        dump(name, picture, w, h);
+        /* The same picture every time, with the rows or without. */
+        jw_second_backdrop_draw(colors, again, w, h, NULL);
+        assert(same_picture(picture, again, w, h));
 
-                /* The rule, measured on every pixel under the text. */
-                double text = least_contrast(art->backdrop, w, place.backdrop.text_x0,
-                                             place.backdrop.text_y0, w, h, colors->text);
-                double muted = least_contrast(art->backdrop, w, place.backdrop.text_x0,
-                                              place.backdrop.text_y0, w, h, colors->muted);
-                double text_own = contrast_of(colors->text, colors->background);
-                double muted_own = contrast_of(colors->muted, colors->background);
-                assert(text >= (text_own < 7.0 ? text_own * 0.999 : 7.0));
-                assert(muted >= (muted_own < 4.5 ? muted_own * 0.999 : 4.5));
-                assert(fabs(jw_second_contrast(colors->text, colors->background) - text_own) < 0.01);
+        /* The rule, measured on every pixel. */
+        double text_own = contrast_of(colors->text, back);
+        double muted_own = contrast_of(colors->muted, back);
+        double text_kept = text_own * 0.9 < 7.0 ? text_own * 0.9 : 7.0;
+        double muted_kept = muted_own * 0.9 < 4.5 ? muted_own * 0.9 : 4.5;
+        assert(least_contrast(picture, w, 0, 0, w, h, colors->text) >= text_kept - 0.01);
+        assert(least_contrast(picture, w, 0, 0, w, h, colors->muted) >= muted_kept - 0.01);
+        assert(fabs(jw_second_backdrop_contrast_kept(colors->text, back, 7.0) - text_kept) < 0.01);
+        assert(fabs(jw_second_backdrop_contrast_kept(colors->muted, back, 4.5) - muted_kept) < 0.01);
 
-                /* The glow: strongest behind the art's middle, which is
-                   where the art's height puts it, and gone far from it. */
-                int glow_y = jw_second_art_top(&place, art->h) + art->h / 2;
-                uint32_t glow = art->backdrop[(size_t)glow_y * (size_t)w +
-                                              (size_t)place.backdrop.glow_x];
-                uint32_t far = art->backdrop[(size_t)(h - 1) * (size_t)w + (size_t)(w - 1)];
-                glows[side] = glow;
-                assert((far & 0xFFFFFFu) == colors->background);
-                assert(contrast_of(glow, colors->background) > 1.04);
-                /* Never the color at full strength: a glow on the theme. */
-                int red = (int)(glow >> 16 & 0xFF), green = (int)(glow >> 8 & 0xFF);
-                int back_red = (int)(colors->background >> 16 & 0xFF);
-                int back_green = (int)(colors->background >> 8 & 0xFF);
-                if (arts[a].pixel == art_red) {
-                    /* The art's red, toward which the green gives way. */
-                    assert(red - green > back_red - back_green + 20);
-                    assert(abs(red - back_red) < 100);
-                } else if (arts[a].pixel != art_cover) {
-                    /* No color of its own, or a logo: the accent's. */
-                    uint32_t accent = colors->accent;
-                    for (int shift = 0; shift <= 16; shift += 8) {
-                        int low = (int)(colors->background >> shift & 0xFF);
-                        int high = (int)(accent >> shift & 0xFF);
-                        int at = (int)(glow >> shift & 0xFF);
-                        if (low > high) { int swap = low; low = high; high = swap; }
-                        assert(at >= low - 1 && at <= high + 1);
-                    }
+        /* A row is its own color, give or take the dither's one level, and
+           the bottom third is the theme's background to the bit. */
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                uint32_t pixel = picture[(size_t)y * (size_t)w + (size_t)x];
+                assert((pixel >> 24) == 0);
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    assert(abs((int)(pixel >> shift & 0xFF) - (int)(rows[y] >> shift & 0xFF)) <= 1);
                 }
+                if (y >= h * 2 / 3) assert(pixel == back);
             }
-            /* The same glow wherever the text is. */
-            assert(glows[0] == glows[1] || contrast_of(glows[0], glows[1]) < 1.1);
+            if (y >= h * 2 / 3) assert(rows[y] == back);
         }
-        remove(path);
+
+        /* How far a row's color is from the background, all channels. */
+        int away[3];
+        const int at[3] = { 0, h / 3, h / 2 };
+        for (int i = 0; i < 3; i++) {
+            away[i] = 0;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                away[i] += abs((int)(rows[at[i]] >> shift & 0xFF) - (int)(back >> shift & 0xFF));
+            }
+        }
+        if (colors == &kDusk) {
+            /* A white accent: no hue, no wash. */
+            assert(away[0] == 0 && find(picture, w, h, back, true).count == 0);
+            continue;
+        }
+        /* Strongest at the top, less a third of the way down, less again
+           at the half; and something to see. */
+        assert(away[0] >= 12 && away[0] > away[1] && away[1] > away[2]);
+        assert(contrast_of(rows[0], back) > 1.03);
+        /* The accent's hue: its strongest channel has gained on its weakest
+           one. Not its strength: nowhere near the accent itself. */
+        int most = 16, least = 16;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            if ((colors->accent >> shift & 0xFF) > (colors->accent >> most & 0xFF)) most = shift;
+            if ((colors->accent >> shift & 0xFF) < (colors->accent >> least & 0xFF)) least = shift;
+        }
+        int spread = (int)(rows[0] >> most & 0xFF) - (int)(rows[0] >> least & 0xFF);
+        int spread_back = (int)(back >> most & 0xFF) - (int)(back >> least & 0xFF);
+        int spread_accent = (int)(colors->accent >> most & 0xFF) - (int)(colors->accent >> least & 0xFF);
+        assert(spread > spread_back + 8);
+        assert(spread < spread_accent);
+        /* A light theme's wash is deeper than its background, a dark
+           theme's lighter: toward the text, never past the rule above. */
+        bool light = contrast_of(back, 0x000000u) > contrast_of(back, 0xFFFFFFu);
+        assert(light ? contrast_of(rows[0], 0x000000u) < contrast_of(back, 0x000000u)
+                     : contrast_of(rows[0], 0x000000u) > contrast_of(back, 0x000000u));
     }
-    jw_second_screen_render_shutdown();
+    free(picture);
+    free(again);
+    free(rows);
 }
 
 /* A scene for the two-column view: a game with everything. */
@@ -724,8 +738,9 @@ static void check_detail(int w, int h, bool six_facts) {
         /* The text reads on the backdrop: the rule, on the picture as
            drawn, in the strip beside the text that no glyph covers. */
         assert(least_contrast(full, w, w - margin + 2, 0, w, h, colors->text) >=
-               (contrast_of(colors->text, colors->background) < 7.0 ? 0.0 : 7.0));
-        assert(least_contrast(full, w, w - margin + 2, 0, w, h, colors->muted) >= 4.5);
+               jw_second_backdrop_contrast_kept(colors->text, colors->background, 7.0) - 0.01);
+        assert(least_contrast(full, w, w - margin + 2, 0, w, h, colors->muted) >=
+               jw_second_backdrop_contrast_kept(colors->muted, colors->background, 4.5) - 0.01);
 
         /* The stars follow the rating, half by half. */
         scene.art[0] = '\0';
@@ -739,10 +754,10 @@ static void check_detail(int w, int h, bool six_facts) {
             placed = *jw_second_screen_render_layout();
             /* No art: the text keeps the right side, a card holds the art's
                place, and the capitals stand level with the card's top. */
-            assert(placed.detail && !placed.backdrop && placed.art_w == 0);
+            assert(placed.detail && placed.backdrop && placed.art_w == 0);
             assert(placed.text_y == text_top);
-            bounds left = find_left(picture, w, h, side_w, colors->background, true);
-            bounds whole = find(picture, w, h, colors->background, true);
+            bounds left = drawn_on(picture, w, h, side_w, colors);
+            bounds whole = drawn_on(picture, w, h, w, colors);
             assert(left.max_x >= 0 && left.max_x < side_w && left.min_x >= margin);
             assert(abs(whole.min_y - placed.text_y) <= 3);
             free(picture);
@@ -1011,7 +1026,14 @@ static void check_scroll(int w, int h, bool cjk) {
         assert(faded > 1.5 && faded < most_contrast(end, w, x0, y0, x1, y1, colors->background) * 0.7);
         assert(jw_second_screen_render_at(&scene, 0, out_ms + JW_SECOND_SCROLL_FADE_MS / 2, later,
                                           w, h) == 0);
-        assert(drawn_in(later, w, x0, y0, x1, y1, colors->background) == 0);
+        /* Faded out: each row of the area is the backdrop's color there. */
+        uint32_t *behind = malloc((size_t)w * (size_t)h * sizeof(*behind));
+        uint32_t *rows = malloc((size_t)h * sizeof(*rows));
+        assert(behind && rows);
+        jw_second_backdrop_draw(colors, behind, w, h, rows);
+        for (int y = y0; y < y1; y++) assert(drawn_in(later, w, x0, y, x1, y + 1, rows[y]) == 0);
+        free(behind);
+        free(rows);
         uint64_t round_ms = end_ms + JW_SECOND_SCROLL_END_MS + 2 * JW_SECOND_SCROLL_FADE_MS;
         assert(jw_second_screen_render_at(&scene, 0, round_ms, later, w, h) == 0);
         assert(same_picture(later, rest, w, h));
@@ -1172,10 +1194,10 @@ static void check_async(int w, int h) {
     assert(jw_second_screen_render_art_pending());
     dump("async-first", first, w, h);
     /* The text is where it will stay, and nothing is where the art goes. */
-    bounds text = find(first, w, h, kNight.background, true);
+    bounds text = drawn_on(first, w, h, w, &kNight);
     assert(text.min_y >= wanted_layout.text_y && text.min_y > h / 2);
     assert(text.max_y < wanted_layout.text_y + wanted_layout.text_h);
-    assert(!jw_second_screen_render_layout()->backdrop);
+    assert(jw_second_screen_render_layout()->backdrop);   /* it doesn't wait for the art */
 
     struct pollfd pfd = { .fd = pipe_fds[0], .events = POLLIN };
     assert(poll(&pfd, 1, 10000) == 1);
