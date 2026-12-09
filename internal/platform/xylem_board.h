@@ -1,7 +1,7 @@
 /* What differs between the boards Leaf runs on under xylem (OS=xylem,
  * -DJW_OS_XYLEM), in one table: the input devices behind the Leaf Gamepad, the
  * panel's backlight, the sound outputs, the second card slot, the rumble
- * motor and the touchscreen. The code that reads it is shared. Add an entry for a new board; its
+ * motor, the touchscreen and the lid. The code that reads it is shared. Add an entry for a new board; its
  * id, name, screen size and whether it has the LED ring are compile-time facts
  * in platform_id.h.
  *
@@ -109,6 +109,11 @@ typedef struct {
        only watches it, so that a touch counts as someone using the device
        (xylem_touch_watch.h). */
     const char *touch_name;
+
+    /* The lid's switch (SW_LID), by evdev name; NULL on a board that doesn't
+       fold shut. Never grabbed. jawakad sleeps when it closes
+       (xylem_lid_watch.h). */
+    const char *lid_name;
 } jw_xylem_board;
 
 extern const jw_xylem_board jw_xylem_boards[];

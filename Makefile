@@ -182,7 +182,7 @@ XYLEM_UI_SRC := internal/platform/xylem_ssh.c
 # launcher both speak, the watch each keeps on the touchscreen (jawakad for
 # activity, the launcher for a tap on its scene), and the launcher's thread
 # that sends its scenes.
-XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/second_screen/scene.c
+XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c
 XYLEM_UI_SRC += internal/second_screen/scene.c internal/second_screen/publisher.c
 XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
 endif
@@ -1582,6 +1582,12 @@ xylem-input-tests: app-settings-test pakrat-catalog-xylem-test | $(BUILD)/bin
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/xylem-touch-watch-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-lid-watch-test \
+		internal/platform/xylem_lid_watch_test.c internal/platform/xylem_lid_watch.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-lid-watch-test
 
 .PHONY: app-settings-test pakrat-catalog-xylem-test
 app-settings-test: | $(BUILD)/bin

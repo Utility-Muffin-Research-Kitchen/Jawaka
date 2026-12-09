@@ -122,6 +122,9 @@ const jw_xylem_board jw_xylem_boards[] = {
         .rumble_name = "pwm-vibrator",
         /* A Goodix GT911 under the bottom panel's glass. */
         .touch_name = "Goodix Capacitive TouchScreen",
+        /* A hall sensor in the lower half; it wakes the unit when the lid
+           opens (the device tree's wakeup-source). */
+        .lid_name = "gpio-keys-hall",
     },
 };
 const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);

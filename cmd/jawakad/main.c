@@ -39,6 +39,7 @@
 #include "internal/platform/rumble_ff.h"
 #include "internal/platform/xylem_board.h"
 #include "internal/platform/xylem_display.h"
+#include "internal/platform/xylem_lid_watch.h"
 #include "internal/platform/xylem_touch_watch.h"
 #include "internal/second_screen/scene.h"
 #include <arpa/inet.h>
@@ -488,6 +489,7 @@ typedef struct {
     jw_second_screen second_screen;
     char second_screen_socket[PATH_MAX];
     jw_xylem_touch_watch touch_watch;
+    jw_xylem_lid_watch lid_watch;
 #endif
     bool direct_drm_active;
     bool direct_drm_weston_stopped;
@@ -12071,6 +12073,36 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     state->autosleep_setting_next_ms = 0;   /* re-read the setting promptly after wake */
 }
 
+#ifdef JW_OS_XYLEM
+/* The lid (xylem_lid_watch.h). Closing it is a tap of the power key: sleep,
+   or only the screen off while something holds sleep back or the unit is on
+   a charger. Opening it is someone using the device, which lights a screen
+   that was only dark; from sleep the kernel wakes the unit by itself. */
+static void jw__tick_lid(jw_daemon_state *state) {
+    jw_xylem_lid_watch_tick(&state->lid_watch, (uint64_t)jw__monotonic_ms());
+    if (jw_xylem_lid_watch_take_opened(&state->lid_watch)) {
+        jw_log_info("lid: opened");
+        jw_input_proxy_mark_activity(&state->input_proxy);
+    }
+    if (!jw_xylem_lid_watch_take_closed(&state->lid_watch) || state->shutdown_requested) {
+        return;
+    }
+    int active_leases = jw_suspend_inhibitor_count(&state->suspend_inhibitor);
+    if (active_leases > 0) {
+        jw_suspend_policy_power_tap(&state->suspend_policy, active_leases);
+        jw_log_info("lid: closed; sleep deferred by %d suspend inhibitor lease(s)",
+                    active_leases);
+        jw__enter_standby_screen_off(state, JW_STANDBY_INHIBITED_POWER, true);
+    } else if (jw__charging_online(state, true)) {
+        jw_log_info("lid: closed; standby while charging");
+        jw__enter_standby_screen_off(state, JW_STANDBY_POWER_CHARGING, true);
+    } else {
+        jw_log_info("lid: closed; sleep");
+        jw__deep_suspend(state);
+    }
+}
+#endif
+
 static void jw__tick_suspend_inhibitors(jw_daemon_state *state) {
     int reaped = jw_suspend_inhibitor_reap(&state->suspend_inhibitor);
     if (reaped > 0) {
@@ -18390,7 +18422,7 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     /* Listen socket, connections, then the wake-only fds below. */
 #ifdef JW_OS_XYLEM
     /* And the touchscreen and the second screen's readiness. */
-    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 2 };
+    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 2 + 1 };
 #else
     enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 };
 #endif
@@ -18447,6 +18479,9 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     }
 #ifdef JW_OS_XYLEM
     wake_count += jw__second_screen_poll_fds(state, wake_fds + wake_count, 2);
+    if (jw_xylem_lid_watch_fd(&state->lid_watch) >= 0) {
+        wake_fds[wake_count++] = jw_xylem_lid_watch_fd(&state->lid_watch);
+    }
 #endif
     for (int i = 0; i < wake_count && count < poll_max; i++) {
         poll_fds[count].fd = wake_fds[i];
@@ -19415,6 +19450,7 @@ int main(int argc, char *argv[]) {
     state.second_screen.ready_fd = -1;
     state.second_screen.lit_told = -1;
     jw_xylem_touch_watch_init(&state.touch_watch);
+    jw_xylem_lid_watch_init(&state.lid_watch);
 #endif
     state.osd_ready_fd = -1;
     state.cached_brightness_percent = -1;
@@ -19925,6 +19961,7 @@ int main(int argc, char *argv[]) {
         jw__tick_suspend_inhibitors(&state);
         jw__tick_auto_sleep(&state);
 #ifdef JW_OS_XYLEM
+        jw__tick_lid(&state);
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
         jw__tick_wifi_result(&state);
         jw__tick_second_screen(&state);
