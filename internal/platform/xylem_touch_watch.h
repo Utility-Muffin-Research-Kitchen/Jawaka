@@ -14,9 +14,11 @@
  *
  * It also tells a tap from the rest: one finger, down and up within 0.4 s
  * where it landed. Where on the panel, as a share of its width and height,
- * is the caller's to use (jawakad: a tap on the second screen's art,
- * cmd/jawakad/second_screen.h). The game's touches are still the game's:
- * nothing is taken from the device.
+ * is the caller's to use (the launcher: a tap on the second screen's art,
+ * cmd/jawakad/second_screen.h). And a swipe: one finger that has left where
+ * it landed, along the panel's width or its height, whichever it set out
+ * along. The game's touches are still the game's: nothing is taken from the
+ * device.
  *
  * $JAWAKA_XYLEM_TOUCH_NAME names another device, and $JAWAKA_XYLEM_TOUCH_NODE
  * a file to read events from in place of a device found by name (tests: a
@@ -36,14 +38,21 @@ typedef struct {
     int      x, y;
     bool     have_x, have_y;
     /* The contact that is down: where and when it landed, and what has
-       ruled it out as a tap. */
-    bool     contact_placed, contact_moved, contact_many;
+       ruled it out as a tap (moved, many) or as anything (dead: its start
+       was never seen). */
+    bool     contact_placed, contact_moved, contact_many, contact_dead;
     int      start_x, start_y;
     long long down_ms;
+    /* The swipe it has become: 'x' or 'y' once it has set out, and where
+       along that axis it was last counted from. */
+    char     swipe_axis;
+    int      swipe_from;
     /* Kept until asked for. */
     bool     began;
     bool     tapped;
     int      tap_x, tap_y;   /* in thousandths of the panel, from its left and top */
+    char     swiped_axis;    /* 'x' or 'y': the axis `swiped` is along */
+    long     swiped;         /* how far, in thousandths of the device's own units */
 } jw_xylem_touch_watch;
 
 /* Nothing is opened until the first tick. */
@@ -68,6 +77,14 @@ bool jw_xylem_touch_watch_began(jw_xylem_touch_watch *watch);
    when there were several. */
 bool jw_xylem_touch_watch_take_tap(jw_xylem_touch_watch *watch, int *x_permille,
                                    int *y_permille);
+
+/* How far a swipe has gone since the last call: in thousandths of the
+   panel's width, to the right, or of its height, downward. A swipe keeps to
+   the axis it set out along, so one of the two is always 0. False when none
+   has moved a thousandth. What a finger did before it was lifted still
+   counts. */
+bool jw_xylem_touch_watch_take_swipe(jw_xylem_touch_watch *watch, int *right_permille,
+                                     int *down_permille);
 
 void jw_xylem_touch_watch_shutdown(jw_xylem_touch_watch *watch);
 

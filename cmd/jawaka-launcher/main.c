@@ -11003,8 +11003,9 @@ static void jw__second_screen_update(jw_launcher_state *state) {
 
 /* A tap on the second screen's art is A on the first (scene.h, "action").
    The launcher watches the touchscreen itself, taking nothing from it, and
-   reads it only here, in its own loop: a tap can't land in a prompt that has
-   the screen, nor on a highlight the second screen doesn't show yet. */
+   reads it only in its own loop (jw__second_touch_input): a tap can't land
+   in a prompt that has the screen, nor on a highlight the second screen
+   doesn't show yet. */
 static jw_xylem_touch_watch jw__second_touch = { .fd = -1 };
 
 /* What wakes the loop for a touch: the touchscreen itself. */
@@ -11013,8 +11014,6 @@ static int jw__second_touch_fd(void) {
 }
 
 static bool jw__second_tap_on_art(const char *socket_path, const jw_launcher_state *state) {
-    if (!jw_second_publisher_active()) return false;
-    (void)jw_xylem_touch_watch_tick(&jw__second_touch, (uint64_t)SDL_GetTicks());
     int x = 0;
     if (!jw_xylem_touch_watch_take_tap(&jw__second_touch, &x, NULL) ||
         x >= JW_SECOND_SCENE_ART_PERCENT * 10) {
@@ -11031,6 +11030,56 @@ static bool jw__second_tap_on_art(const char *socket_path, const jw_launcher_sta
     /* And only on a lit panel: jawakad knows (cmd/jawakad/second_screen.h). */
     bool lit = false;
     return jw_ipc_second_screen_tap(socket_path, &lit) == 0 && lit;
+}
+
+/* A swipe up or down the second screen moves the highlight on the first,
+   the way the finger goes: a press of Down or Up for every row's worth of
+   the way, for as long as the finger keeps going. So it works wherever the
+   D-pad does: a list, a grid, a menu. A row is this much of the panel's
+   height, in thousandths: the whole height is some sixteen rows. A swipe
+   across does nothing: the touch watcher keeps a swipe to the way it set
+   out, so one that wanders isn't taken for one up or down either. */
+#define JW_SECOND_SWIPE_ROW_PERMILLE 60
+/* No more presses than this from one pass of the loop: a finger can't be
+   that fast, and a list shouldn't run away from one that seems to be. */
+#define JW_SECOND_SWIPE_MOST 12
+
+static void jw__handle_input(const char *socket_path, const char *db_path,
+                             jw_launcher_state *state, cat_button button, bool *running);
+
+/* What the touchscreen has to say, once around the loop: a tap on the art
+   or a swipe's next steps. */
+static void jw__second_touch_input(const char *socket_path, const char *db_path,
+                                   jw_launcher_state *state, bool *running) {
+    /* What is left of the swipe's way, short of a row, and whether the
+       panel was lit when its finger landed: -1 until jawakad is asked. */
+    static int rest_down, lit = -1;
+    if (!jw_second_publisher_active()) return;
+    (void)jw_xylem_touch_watch_tick(&jw__second_touch, (uint64_t)SDL_GetTicks());
+    if (jw_xylem_touch_watch_began(&jw__second_touch)) {
+        rest_down = 0;
+        lit = -1;
+    }
+    if (jw__second_tap_on_art(socket_path, state)) {
+        jw__handle_input(socket_path, db_path, state, CAT_BTN_A, running);
+        return;
+    }
+    int down = 0;
+    if (!jw_xylem_touch_watch_take_swipe(&jw__second_touch, NULL, &down) || down == 0) return;
+    /* As a tap: a finger on a dark panel lights it and does nothing more. */
+    if (lit < 0) {
+        bool was_lit = false;
+        lit = jw_ipc_second_screen_tap(socket_path, &was_lit) == 0 && was_lit ? 1 : 0;
+    }
+    if (!lit) return;
+    rest_down += down;
+    int rows = rest_down / JW_SECOND_SWIPE_ROW_PERMILLE;
+    rest_down -= rows * JW_SECOND_SWIPE_ROW_PERMILLE;
+    cat_button button = rows > 0 ? CAT_BTN_DOWN : CAT_BTN_UP;
+    int presses = abs(rows) > JW_SECOND_SWIPE_MOST ? JW_SECOND_SWIPE_MOST : abs(rows);
+    for (int i = 0; i < presses && *running; i++) {
+        jw__handle_input(socket_path, db_path, state, button, running);
+    }
 }
 #endif
 
@@ -15987,9 +16036,7 @@ int main(void) {
             jw__handle_input(socket_path, db_path, &state, ev.button, &running);
         }
 #ifdef JW_OS_XYLEM
-        if (jw__second_tap_on_art(socket_path, &state)) {
-            jw__handle_input(socket_path, db_path, &state, CAT_BTN_A, &running);
-        }
+        jw__second_touch_input(socket_path, db_path, &state, &running);
 #endif
         jw__delete_tick(&state, &running);
 

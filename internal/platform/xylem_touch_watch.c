@@ -85,6 +85,8 @@ static void jw__touch_forget_contact(jw_xylem_touch_watch *watch) {
     watch->contact_placed = false;
     watch->contact_moved = false;
     watch->contact_many = false;
+    watch->contact_dead = false;
+    watch->swipe_axis = 0;
 }
 
 static void jw__touch_close(jw_xylem_touch_watch *watch) {
@@ -97,6 +99,8 @@ static void jw__touch_close(jw_xylem_touch_watch *watch) {
     jw__touch_forget_contact(watch);
     watch->began = false;
     watch->tapped = false;
+    watch->swiped_axis = 0;
+    watch->swiped = 0;
 }
 
 static long long jw__touch_event_ms(const struct input_event *ev) {
@@ -129,6 +133,22 @@ static void jw__touch_frame(jw_xylem_touch_watch *watch) {
     if (dx > limit || dx < -limit || dy > limit || dy < -limit) {
         watch->contact_moved = true;
     }
+    if (!watch->contact_moved || watch->contact_many || watch->contact_dead) {
+        return;
+    }
+    /* A swipe: along the axis it has gone further on as it sets out, and
+       counted from where it landed, so none of the way is lost. */
+    if (!watch->swipe_axis) {
+        watch->swipe_axis = (dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy) ? 'x' : 'y';
+        watch->swipe_from = watch->swipe_axis == 'x' ? watch->start_x : watch->start_y;
+        if (watch->swiped_axis != watch->swipe_axis) {
+            watch->swiped_axis = watch->swipe_axis;
+            watch->swiped = 0;
+        }
+    }
+    int at = watch->swipe_axis == 'x' ? watch->x : watch->y;
+    watch->swiped += (long)(at - watch->swipe_from) * 1000L;
+    watch->swipe_from = at;
 }
 
 static void jw__touch_event(jw_xylem_touch_watch *watch, const struct input_event *ev) {
@@ -213,6 +233,7 @@ bool jw_xylem_touch_watch_tick(jw_xylem_touch_watch *watch, uint64_t now_ms) {
         if (jw__touch_key_down(watch->fd)) {
             watch->touching = true;
             watch->contact_moved = true;
+            watch->contact_dead = true;
         }
     }
 
@@ -243,6 +264,7 @@ bool jw_xylem_touch_watch_tick(jw_xylem_touch_watch *watch, uint64_t now_ms) {
                 jw__touch_forget_contact(watch);
                 watch->touching = down;
                 watch->contact_moved = true;
+                watch->contact_dead = true;
                 touched = true;
                 continue;
             }
@@ -274,6 +296,37 @@ bool jw_xylem_touch_watch_take_tap(jw_xylem_touch_watch *watch, int *x_permille,
     }
     if (y_permille) {
         *y_permille = watch->tap_y;
+    }
+    return true;
+}
+
+bool jw_xylem_touch_watch_take_swipe(jw_xylem_touch_watch *watch, int *right_permille,
+                                     int *down_permille) {
+    if (right_permille) {
+        *right_permille = 0;
+    }
+    if (down_permille) {
+        *down_permille = 0;
+    }
+    if (!watch || !watch->swiped_axis || watch->swiped == 0) {
+        return false;
+    }
+    bool across = watch->swiped_axis == 'x';
+    long span = across ? (long)watch->max_x - watch->min_x : (long)watch->max_y - watch->min_y;
+    if (span <= 0) {
+        watch->swiped = 0;
+        return false;
+    }
+    /* Whole thousandths only; what is short of one waits for the next call. */
+    long permille = watch->swiped / span;
+    if (permille == 0) {
+        return false;
+    }
+    watch->swiped -= permille * span;
+    if (across && right_permille) {
+        *right_permille = (int)permille;
+    } else if (!across && down_permille) {
+        *down_permille = (int)permille;
     }
     return true;
 }
