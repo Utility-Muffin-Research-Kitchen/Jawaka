@@ -62,11 +62,17 @@
    headroom above the marginal 56-58 zone, yet still dimmer than the original
    raw-65 floor for night use. Percents below 5% (raw 56-59) are clamped away. */
 #ifdef JW_OS_XYLEM
-#define JW_MLP1_BACKLIGHT_RAW_MIN (jw_xylem_board_current()->backlight_raw_min)
-#define JW_MLP1_BACKLIGHT_RAW_MAX (jw_xylem_board_current()->backlight_raw_max)
+/* On xylem the range follows the device tree's brightness table, which the
+   backlight's max_brightness names (xylem_board.c). */
+#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) \
+    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_min)
+#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) \
+    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_max)
 #else
 #define JW_MLP1_BACKLIGHT_RAW_MIN 56
 #define JW_MLP1_BACKLIGHT_RAW_MAX 135
+#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MIN
+#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MAX
 #endif
 
 /* Stock's userspace daemon (/loong/loong_power) watches the charger and refuses
@@ -1128,27 +1134,28 @@ static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor set");
 }
 
-/* Map raw backlight value (56-135) to 0-100% for the user-facing OSD. */
+/* Map raw backlight value (56-135; on xylem the table's range) to 0-100% for
+   the user-facing OSD. */
 static int jw__brightness_raw_to_percent(int raw, int max_raw) {
     (void)max_raw;
     if (raw < 0) {
         return -1;
     }
-    if (raw <= JW_MLP1_BACKLIGHT_RAW_MIN) return 0;
-    if (raw >= JW_MLP1_BACKLIGHT_RAW_MAX) return 100;
+    if (raw <= JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) return 0;
+    if (raw >= JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw)) return 100;
 
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX - JW_MLP1_BACKLIGHT_RAW_MIN;
-    return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN) * 100 + range / 2) / range;
+    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
+    return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) * 100 + range / 2) / range;
 }
 
-/* Map 0-100% OSD value to the usable raw range (56-135). */
+/* Map 0-100% OSD value to the usable raw range (56-135; on xylem the table's). */
 static int jw__brightness_percent_to_raw(int percent, int max_raw) {
     (void)max_raw;
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
 
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX - JW_MLP1_BACKLIGHT_RAW_MIN;
-    return JW_MLP1_BACKLIGHT_RAW_MIN + (percent * range + 50) / 100;
+    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
+    return JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) + (percent * range + 50) / 100;
 }
 
 static int jw__mlp1_get_brightness_percent(void) {
