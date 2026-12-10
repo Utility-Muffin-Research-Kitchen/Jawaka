@@ -58,16 +58,27 @@ typedef struct {
 #define JW_LEAF_PAD_STICK_MIN (-32767)
 #define JW_LEAF_PAD_STICK_MAX 32767
 
+/* The raw values 0% and 100% stand for. What a raw value means is the device
+   tree's brightness table, which sysfs shows only by its max_brightness, so a
+   range belongs to the table with that max_brightness. */
+typedef struct {
+    int max_brightness;
+    int raw_min, raw_max;
+} jw_xylem_backlight_range;
+
+#define JW_XYLEM_BACKLIGHT_RANGES 2
+
 typedef struct {
     const char *id;                /* the platform id (JW_LEAF_DEVICE_ID) */
 
     jw_leaf_pad_board pad;
 
-    /* The panel Leaf draws on: its backlight's directory, and the raw values
-       0% and 100% stand for. A second panel Leaf doesn't use is blanked with
-       it and never lit; NULL when there is none. */
+    /* The panel Leaf draws on: its backlight's directory, and its ranges, one
+       per brightness table the board's trees have had (unused entries zero).
+       A second panel Leaf doesn't use is blanked with it and never lit; NULL
+       when there is none. */
     const char *backlight;
-    int         backlight_raw_min, backlight_raw_max;
+    jw_xylem_backlight_range backlight_ranges[JW_XYLEM_BACKLIGHT_RANGES];
     const char *unused_backlight;
     /* Its DRM connector, for finding its CRTC where there is more than one;
        NULL where there is only the one. */
@@ -100,5 +111,10 @@ const jw_xylem_board *jw_xylem_board_by_id(const char *id);
 
 /* The board this build is for; never NULL. */
 const jw_xylem_board *jw_xylem_board_current(void);
+
+/* The board's range for a backlight with this max_brightness; the first one
+   when none matches or the max couldn't be read (negative). Never NULL. */
+const jw_xylem_backlight_range *jw_xylem_board_backlight_range(const jw_xylem_board *board,
+                                                               int max_brightness);
 
 #endif /* JW_PLATFORM_XYLEM_BOARD_H */

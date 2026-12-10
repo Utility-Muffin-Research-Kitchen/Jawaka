@@ -33,9 +33,22 @@ const jw_xylem_board jw_xylem_boards[] = {
             },
             .right_stick = { .loaded = false },
         },
-        /* The usable range measured on stock; see device_mlp1.c. */
+        /* The usable range measured on stock (raw 56 to 135 of its table; see
+           device_mlp1.c) is PWM levels 55 to 123 of 220: the panel shows no
+           change above 123. Both tables drive the same PWM (25 us, scaled to
+           their top level, 220).
+           - Green Genes' tree (ROCKNIX's, xylem beta 1): 141 levels, 80 to
+             220, so max_brightness 140. Level 123 is raw 43; its lowest, 80,
+             is already stock's raw 86 (38% on stock), so the dark end isn't
+             reachable.
+             Stock's 56 to 135 here is levels 136 to 215, all past 123, and
+             every percent looked the same.
+           - Stock's tree: 256 levels, 0 to 220, max_brightness 255. */
         .backlight = "/sys/class/backlight/backlight",
-        .backlight_raw_min = 56, .backlight_raw_max = 135,
+        .backlight_ranges = {
+            { .max_brightness = 140, .raw_min = 0, .raw_max = 43 },
+            { .max_brightness = 255, .raw_min = 56, .raw_max = 135 },
+        },
         /* rk817_ext is card 0 on mainline. The one speaker is fed from the
            codec's headphone outputs, so "Playback Mux" stays HP whatever plays:
            SPK drives a path with nothing on it and gives only hiss. The speaker
@@ -92,7 +105,9 @@ const jw_xylem_board jw_xylem_boards[] = {
            isn't measured yet, so the floor is well above where a PWM backlight
            could stop lighting. */
         .backlight = "/sys/class/backlight/backlight1",
-        .backlight_raw_min = 160, .backlight_raw_max = 1666,
+        .backlight_ranges = {
+            { .max_brightness = 1666, .raw_min = 160, .raw_max = 1666 },
+        },
         .unused_backlight = "/sys/class/backlight/backlight0",
         .connector = "DSI-2",
         /* Two sound cards, aw88166 (speakers) and rk817hp (headphones). */
@@ -118,4 +133,17 @@ const jw_xylem_board *jw_xylem_board_by_id(const char *id) {
 const jw_xylem_board *jw_xylem_board_current(void) {
     const jw_xylem_board *board = jw_xylem_board_by_id(JW_LEAF_DEVICE_ID);
     return board ? board : &jw_xylem_boards[0];
+}
+
+const jw_xylem_backlight_range *jw_xylem_board_backlight_range(const jw_xylem_board *board,
+                                                               int max_brightness) {
+    if (!board) {
+        board = jw_xylem_board_current();
+    }
+    for (size_t i = 0; max_brightness > 0 && i < JW_XYLEM_BACKLIGHT_RANGES; i++) {
+        if (board->backlight_ranges[i].max_brightness == max_brightness) {
+            return &board->backlight_ranges[i];
+        }
+    }
+    return &board->backlight_ranges[0];
 }

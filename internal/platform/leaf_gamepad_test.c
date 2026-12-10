@@ -112,14 +112,39 @@ int main(void) {
         bool sinks = b->speaker_sink != NULL;
         expect("every board: id, pad, power key, backlight, jack and second card",
                b->id && b->pad.pad_name && b->pad.power_key_name && b->backlight &&
-               b->backlight_raw_min > 0 && b->backlight_raw_max > b->backlight_raw_min &&
+               b->backlight_ranges[0].max_brightness > 0 &&
                b->jack_name && b->secondary_mmc && b->pad.left_stick.loaded);
+        for (size_t r = 0; r < JW_XYLEM_BACKLIGHT_RANGES; r++) {
+            const jw_xylem_backlight_range *br = &b->backlight_ranges[r];
+            expect("every board: each backlight range lies inside its table",
+                   br->max_brightness == 0 ||
+                   (br->raw_min >= 0 && br->raw_max > br->raw_min &&
+                    br->raw_max <= br->max_brightness));
+        }
         expect("every board: sinks or mixer commands, never half of one",
                sinks == (b->headphone_sink != NULL) &&
                (sinks || (b->speaker_on_cmd && b->speaker_off_cmd)));
         expect("every board: the Leaf Gamepad is none of its devices",
                !jw_leaf_pad_is_pad(&b->pad, JW_LEAF_PAD_NAME, NULL) &&
                jw_leaf_pad_source_index(&b->pad, JW_LEAF_PAD_NAME) < 0);
+    }
+    /* The MLP1's backlight range follows the tree's brightness table: beta 1's
+       (ROCKNIX's, max 140) or stock's (max 255). */
+    {
+        const jw_xylem_board *m = jw_xylem_board_by_id("mlp1");
+        const jw_xylem_backlight_range *r140 = jw_xylem_board_backlight_range(m, 140);
+        const jw_xylem_backlight_range *r255 = jw_xylem_board_backlight_range(m, 255);
+        expect("mlp1 on Green Genes' table: raw 0 to 43 (PWM levels 80 to 123)",
+               r140->raw_min == 0 && r140->raw_max == 43);
+        expect("mlp1 on stock's table: stock's raw 56 to 135",
+               r255->raw_min == 56 && r255->raw_max == 135);
+        expect("mlp1 with an unknown or unreadable table: the first range",
+               jw_xylem_board_backlight_range(m, 1000) == r140 &&
+               jw_xylem_board_backlight_range(m, -1) == r140 &&
+               jw_xylem_board_backlight_range(m, 0) == r140);
+        const jw_xylem_backlight_range *ds =
+            jw_xylem_board_backlight_range(jw_xylem_board_by_id("rgdsplus"), 1666);
+        expect("rgdsplus keeps raw 160 to 1666", ds->raw_min == 160 && ds->raw_max == 1666);
     }
     expect("mlp1 is found by its pad's name",
            jw_leaf_pad_is_pad(mlp1(), "retrogame_joypad", NULL));
