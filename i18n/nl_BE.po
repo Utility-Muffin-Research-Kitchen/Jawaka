@@ -2580,6 +2580,10 @@ msgstr "Groot"
 msgid "Last played"
 msgstr "Laatst gespeeld"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "Laatste update: %s"
@@ -3476,6 +3480,10 @@ msgstr "Toch spelen"
 msgid "Play directly"
 msgstr "Direct spelen"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -3483,6 +3491,10 @@ msgstr "PlayStation"
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
 msgstr "PlayStation Portable"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -4984,6 +4996,14 @@ msgstr "Tabbladen"
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "Tempert kleuren die voor het originele Game Boy Advance-LCD zijn gemaakt."
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr "Testgeluid"
@@ -5680,6 +5700,10 @@ msgstr "Bedrijfstijd"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "Gebruik “Geavanceerd” om het in RetroArch te bewerken."
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
 msgstr "Gebruik een aparte verbinding om ROM's te verwijderen."
@@ -6296,6 +6320,10 @@ msgstr "ongeldige herstelmodus"
 msgid "invalid request id"
 msgstr "ongeldige aanvraag-id"
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
 msgstr "ongeldige dienst-id"
@@ -6776,6 +6804,10 @@ msgstr "scrape-start mislukt"
 msgid "scraping unavailable in this build"
 msgstr "coverart downloaden niet beschikbaar in deze build"
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
 msgstr "zoeken mislukt"
@@ -6867,6 +6899,14 @@ msgstr "overschakelen naar 60 Hz"
 #: internal/ipc/ipc_client.c
 msgid "switching to 90 Hz"
 msgstr "overschakelen naar 90 Hz"
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
+msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "sync check could not safely proceed"

@@ -2714,6 +2714,10 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
     out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
     out->hdmi_supported = false;
+#ifdef JW_OS_XYLEM
+    out->screens = -1;
+    out->screens_supported = false;
+#endif
 
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "platform-status");
@@ -2727,9 +2731,72 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
     (void)ipc__parse_color_temp(resp, &out->color_temp_kelvin, &out->color_temp_supported);
     (void)ipc__parse_hdmi_status(resp, &out->hdmi_connected, &out->hdmi_output_mode,
                                  &out->hdmi_supported);
+#ifdef JW_OS_XYLEM
+    {
+        const cJSON *cap = cJSON_GetObjectItemCaseSensitive(resp, "capabilities");
+        const cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
+        const cJSON *screens = cJSON_GetObjectItemCaseSensitive(status, "screens");
+        out->screens_supported =
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cap, "two_screens"));
+        if (cJSON_IsNumber(screens)) {
+            out->screens = screens->valueint;
+        }
+    }
+#endif
     cJSON_Delete(resp);
     return 0;
 }
+
+#ifdef JW_OS_XYLEM
+int jw_ipc_set_screens(const char *socket_path, int screens,
+                       char *status, int status_len) {
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "platform-action");
+    cJSON_AddStringToObject(req, "action", "set-screens");
+    cJSON_AddNumberToObject(req, "value", screens);
+
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        if (status && status_len > 0) {
+            snprintf(status, (size_t)status_len, "%s",
+                     JW_UI("screens change failed"));
+        }
+        return -1;
+    }
+
+    bool ok = ipc__type_is(resp, "ok");
+    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
+    if (status && status_len > 0) {
+        if (cJSON_IsString(message) && message->valuestring) {
+            snprintf(status, (size_t)status_len, "%s", message->valuestring);
+        } else {
+            snprintf(status, (size_t)status_len, "%s",
+                     ok ? "" : JW_UI("screens change failed"));
+        }
+    }
+    cJSON_Delete(resp);
+    return ok ? 0 : -1;
+}
+
+int jw_ipc_second_screen_tap(const char *socket_path, bool *out_lit) {
+    if (out_lit) {
+        *out_lit = false;
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "second-screen-tap");
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        return -1;
+    }
+    const cJSON *lit = cJSON_GetObjectItemCaseSensitive(resp, "lit");
+    int rc = cJSON_IsBool(lit) ? 0 : -1;
+    if (rc == 0 && out_lit) {
+        *out_lit = cJSON_IsTrue(lit);
+    }
+    cJSON_Delete(resp);
+    return rc;
+}
+#endif
 
 int jw_ipc_set_refresh_rate(const char *socket_path, int hz,
                             char *status, int status_len) {

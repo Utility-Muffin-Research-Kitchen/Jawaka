@@ -87,7 +87,9 @@ const jw_xylem_board jw_xylem_boards[] = {
                162..894; these are 2% inside that, so a full push reaches the
                pad's full range. At rest it read 426 and 511, wandering by 12:
                the deadzone is the fuzz, which can latch that far off, and the
-               wander. */
+               wander. The driver turns X round and leaves Y, which reads
+               higher as the stick is pushed up: up moved the launcher down
+               until Y was turned round here (y_reversed). */
             .left_stick = {
                 .loaded = true,
                 .x_min = 60, .x_max = 825,
@@ -96,6 +98,7 @@ const jw_xylem_board jw_xylem_boards[] = {
                 .deadzone = 48,
                 .out_min = JW_LEAF_PAD_STICK_MIN, .out_max = JW_LEAF_PAD_STICK_MAX,
                 .radial_clamp = false,
+                .y_reversed = true,
             },
             .right_stick = { .loaded = false },
         },
@@ -108,7 +111,7 @@ const jw_xylem_board jw_xylem_boards[] = {
         .backlight_ranges = {
             { .max_brightness = 1666, .raw_min = 160, .raw_max = 1666 },
         },
-        .unused_backlight = "/sys/class/backlight/backlight0",
+        .second_backlight = "/sys/class/backlight/backlight0",
         .connector = "DSI-2",
         /* Two sound cards, aw88166 (speakers) and rk817hp (headphones). */
         .jack_name = "rk817_hp Headphones",
@@ -117,6 +120,11 @@ const jw_xylem_board jw_xylem_boards[] = {
         .headphone_sink = "leaf_headphones",
         .secondary_mmc = "fe2c0000.mmc",
         .rumble_name = "pwm-vibrator",
+        /* A Goodix GT911 under the bottom panel's glass. */
+        .touch_name = "Goodix Capacitive TouchScreen",
+        /* A hall sensor in the lower half; it wakes the unit when the lid
+           opens (the device tree's wakeup-source). */
+        .lid_name = "gpio-keys-hall",
     },
 };
 const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);

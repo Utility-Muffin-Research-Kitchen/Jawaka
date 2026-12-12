@@ -33,10 +33,17 @@
 #include "internal/platform/ledd_spawn.h"
 #include "internal/platform/paths.h"
 #ifdef JW_OS_XYLEM
+#include "cmd/jawakad/second_screen.h"
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/drm_panel.h"
 #include "internal/platform/rumble_ff.h"
 #include "internal/platform/xylem_board.h"
+#include "internal/platform/xylem_display.h"
+#include "internal/platform/xylem_lid_watch.h"
+#include "internal/platform/xylem_touch_watch.h"
+#include "internal/second_screen/scene.h"
+#include <arpa/inet.h>
+#include <sys/uio.h>
 #endif
 #include "internal/platform/perf_boost.h"
 #include "internal/platform/perf_policy.h"
@@ -475,6 +482,15 @@ typedef struct {
     char osd_language[JW_I18N_CODE_MAX];
     char osd_font_path[256];
     char osd_font_bump[16];
+#ifdef JW_OS_XYLEM
+    /* A board with two panels (second_screen.h): Leaf's window on the second
+       one and that panel's backlight, and the touchscreen, watched so that a
+       touch counts as someone using the device. */
+    jw_second_screen second_screen;
+    char second_screen_socket[PATH_MAX];
+    jw_xylem_touch_watch touch_watch;
+    jw_xylem_lid_watch lid_watch;
+#endif
     bool direct_drm_active;
     bool direct_drm_weston_stopped;
     /* The output a standalone game was handed (jw__game_display_end). */
@@ -2457,6 +2473,9 @@ static cJSON *jw__platform_capabilities_json(const jw_platform_capabilities *cap
     cJSON_AddBoolToObject(root, "hdmi_output", cap && cap->hdmi_output);
     cJSON_AddBoolToObject(root, "led", cap && cap->led);
     cJSON_AddBoolToObject(root, "performance", cap && cap->performance);
+#ifdef JW_OS_XYLEM
+    cJSON_AddBoolToObject(root, "two_screens", cap && cap->two_screens);
+#endif
     cJSON_AddBoolToObject(root, "source-paths-v2",
                           jw_storage_source_paths_v2_valid());
     return root;
@@ -2513,6 +2532,9 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
     jw__json_add_int_or_null(root, "hdmi_connected", status->hdmi_connected);
     jw__json_add_int_or_null(root, "hdmi_output_mode", status->hdmi_output_mode);
+#ifdef JW_OS_XYLEM
+    jw__json_add_int_or_null(root, "screens", status->screens);
+#endif
     return root;
 }
 
@@ -5494,6 +5516,10 @@ static int jw__signal_tracked_game_group(jw_daemon_state *state, int signal) {
 }
 
 static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind);
+#ifdef JW_OS_XYLEM
+static void jw__second_screen_look(jw_daemon_state *state);
+static void jw__second_screen_stop(jw_second_screen *second);
+#endif
 static int jw__spawn_in_game_menu(jw_daemon_state *state, bool show_now);
 static int jw__spawn_osd(jw_daemon_state *state);
 static int jw__spawn_retroarch(jw_daemon_state *state,
@@ -8604,6 +8630,11 @@ static void jw__osd_refresh_appearance(jw_daemon_state *state, const char *why) 
     }
     jw_log_info("osd: appearance changed (%s); restarting jawaka-osd pid=%d",
                 why ? why : "refresh", (int)state->osd_pid);
+#ifdef JW_OS_XYLEM
+    /* The second screen's program opens its font once too. Ended here, it is
+       started again from the loop and given the launcher's scene again. */
+    jw__second_screen_stop(&state->second_screen);
+#endif
     jw_osd_client_prompt_lost(&state->pico8_exit_confirm_until_ms);
     if (kill(state->osd_pid, SIGTERM) != 0 && errno != ESRCH) {
         jw_log_warn("osd: could not restart pid=%d: %s", (int)state->osd_pid, strerror(errno));
@@ -8733,6 +8764,12 @@ static int jw__set_brightness(jw_daemon_state *state, int percent,
 
     int resolved = out->has_value ? out->value : clamped;
     state->cached_brightness_percent = jw_platform_clamp_brightness_percent(resolved);
+#ifdef JW_OS_XYLEM
+    /* The launcher's second screen shows the brightness beside the volume. */
+    if (state->second_screen.two) {
+        jw__notify_launcher_levels(state);
+    }
+#endif
     if (persist) {
         jw__persist_brightness(state, resolved);
     }
@@ -10284,6 +10321,14 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
                                                   &state->focus_cfg);
     }
 
+#ifdef JW_OS_XYLEM
+    /* A launcher is told at its start whether there is a second screen to
+       describe (second_screen.h): it starts again whenever that changes. */
+    if (kind == JW_CHILD_LAUNCHER) {
+        jw__second_screen_look(state);
+    }
+#endif
+
     pid_t pid = fork();
     if (pid < 0) {
         jw_log_error("fork failed: %s", strerror(errno));
@@ -10292,6 +10337,12 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
 
     if (pid == 0) {
         jw_appearance_apply_env(&appearance);
+#ifdef JW_OS_XYLEM
+        if (kind == JW_CHILD_LAUNCHER && state->second_screen.two)
+            setenv("JAWAKA_SECOND_SCREEN", "1", 1);
+        else
+            unsetenv("JAWAKA_SECOND_SCREEN");
+#endif
         if (kind == JW_CHILD_LAUNCHER && state->launch_input_failed)
             setenv("JAWAKA_LAUNCH_INPUT_FAILED", "1", 1);
         else
@@ -12021,6 +12072,36 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     state->autosleep_charging_logged = false;
     state->autosleep_setting_next_ms = 0;   /* re-read the setting promptly after wake */
 }
+
+#ifdef JW_OS_XYLEM
+/* The lid (xylem_lid_watch.h). Closing it is a tap of the power key: sleep,
+   or only the screen off while something holds sleep back or the unit is on
+   a charger. Opening it is someone using the device, which lights a screen
+   that was only dark; from sleep the kernel wakes the unit by itself. */
+static void jw__tick_lid(jw_daemon_state *state) {
+    jw_xylem_lid_watch_tick(&state->lid_watch, (uint64_t)jw__monotonic_ms());
+    if (jw_xylem_lid_watch_take_opened(&state->lid_watch)) {
+        jw_log_info("lid: opened");
+        jw_input_proxy_mark_activity(&state->input_proxy);
+    }
+    if (!jw_xylem_lid_watch_take_closed(&state->lid_watch) || state->shutdown_requested) {
+        return;
+    }
+    int active_leases = jw_suspend_inhibitor_count(&state->suspend_inhibitor);
+    if (active_leases > 0) {
+        jw_suspend_policy_power_tap(&state->suspend_policy, active_leases);
+        jw_log_info("lid: closed; sleep deferred by %d suspend inhibitor lease(s)",
+                    active_leases);
+        jw__enter_standby_screen_off(state, JW_STANDBY_INHIBITED_POWER, true);
+    } else if (jw__charging_online(state, true)) {
+        jw_log_info("lid: closed; standby while charging");
+        jw__enter_standby_screen_off(state, JW_STANDBY_POWER_CHARGING, true);
+    } else {
+        jw_log_info("lid: closed; sleep");
+        jw__deep_suspend(state);
+    }
+}
+#endif
 
 static void jw__tick_suspend_inhibitors(jw_daemon_state *state) {
     int reaped = jw_suspend_inhibitor_reap(&state->suspend_inhibitor);
@@ -15563,6 +15644,447 @@ static int jw__handle_service_ctl(jw_daemon_state *state,
     return jw__reply_ctl1_json(client, request->id, reply);
 }
 
+#ifdef JW_OS_XYLEM
+/* ── The second screen (second_screen.h) ──────────────────────────────────── */
+
+/* What is in front, as the second screen sees it. A Nintendo DS game in a
+   standalone emulator draws on both screens (the OS places its two windows);
+   a libretro DS core has one window, on the first screen, like any other
+   game. The in-game menu changes nothing: it is drawn over the game. */
+static jw_second_foreground jw__second_screen_foreground(const jw_daemon_state *state) {
+    if (jw__has_standalone_session(state) &&
+        strcmp(state->retroarch_session.system, "NDS") == 0) {
+        return JW_SECOND_FG_TWO_SCREENS;
+    }
+    return state->child_kind == JW_CHILD_LAUNCHER && state->child_pid > 0
+               ? JW_SECOND_FG_LAUNCHER
+               : JW_SECOND_FG_OTHER;
+}
+
+static void jw__second_screen_ready_reset(jw_second_screen *second) {
+    if (second->ready_fd >= 0) {
+        close(second->ready_fd);
+    }
+    second->ready_fd = -1;
+    second->ready = false;
+    second->lit_told = -1;   /* another program, or none: it knows nothing */
+}
+
+static void jw__second_screen_forget_scene(jw_second_screen *second);
+
+/* How many screens the running display uses: asked at start, before each
+   launcher, and every second in between. It changes only when the display
+   restarts, and Leaf's own switch restarts the launcher with it. */
+static void jw__second_screen_look(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    if (!second->offered) {
+        return;
+    }
+    bool two = jw_xylem_display_screens() == 2;
+    second->next_look_ms = jw__monotonic_ms() + 1000;
+    if (two == second->two) {
+        return;
+    }
+    jw_log_info("second screen: the display runs on %s", two ? "both screens" : "one screen");
+    second->two = two;
+    if (two) {
+        /* The display lit the panel as it started: decide again. */
+        second->lit = -1;
+    } else {
+        /* Back to one: the panel is nobody's again, as before there were two,
+           and from here nothing writes its backlight but the screen's blank. */
+        jw__second_screen_forget_scene(second);
+        jw_xylem_touch_watch_shutdown(&state->touch_watch);
+        jw_mlp1_xylem_second_panel(false);
+        second->lit = 0;
+    }
+}
+
+static void jw__second_screen_init(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    memset(second, 0, sizeof(*second));
+    second->pid = -1;
+    second->ready_fd = -1;
+    second->seen_child = -1;
+    second->lit = -1;
+    second->offered = state->platform.capabilities.two_screens;
+    jw_xylem_touch_watch_init(&state->touch_watch);
+    if (!second->offered) {
+        return;
+    }
+    if (!jw_second_screen_socket_path(state->runtime_dir, state->second_screen_socket,
+                                      sizeof(state->second_screen_socket))) {
+        jw_log_warn("second screen: socket path too long; the screen stays dark");
+        second->offered = false;
+        return;
+    }
+    setenv("JAWAKA_SECOND_SCREEN_SOCKET", state->second_screen_socket, 1);
+    jw__second_screen_look(state);
+}
+
+/* The launcher's scene, kept as the request the program takes. The launcher
+   that sent it is the one in front, so it shows from the next pass. */
+static void jw__second_screen_scene(jw_daemon_state *state, const cJSON *scene, bool shows) {
+    jw_second_screen *second = &state->second_screen;
+    if (!second->offered) {
+        return;
+    }
+    cJSON *request = cJSON_CreateObject();
+    char *text = NULL;
+    if (request) {
+        cJSON_AddStringToObject(request, "type", "show");
+        cJSON_AddItemToObject(request, "scene", cJSON_Duplicate(scene, true));
+        text = cJSON_PrintUnformatted(request);
+        cJSON_Delete(request);
+    }
+    if (!text) {
+        return;
+    }
+    free(second->request);
+    second->request = text;
+    second->scene_shows = shows;
+    second->scene_sent = false;
+    second->send_failures = 0;
+    second->next_send_ms = 0;
+}
+
+static void jw__second_screen_forget_scene(jw_second_screen *second) {
+    free(second->request);
+    second->request = NULL;
+    second->scene_shows = false;
+    second->scene_sent = false;
+    second->send_failures = 0;
+}
+
+/* One frame to the program's socket, and gone: no wait for an answer. This
+   loop is the one that forwards the D-pad, and the program may be busy
+   decoding box art. -1 when it isn't listening or has too much waiting. */
+static int jw__second_screen_post(const char *socket_path, const char *json) {
+    struct sockaddr_un addr;
+    size_t len = strlen(json);
+    if (strlen(socket_path) >= sizeof(addr.sun_path) || len > 64u * 1024u) {
+        return -1;
+    }
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, socket_path, strlen(socket_path) + 1);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    int rc;
+    do {
+        rc = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+    } while (rc != 0 && errno == EINTR);
+    if (rc == 0) {
+        uint32_t frame_len = htonl((uint32_t)len);
+        struct iovec parts[2] = {
+            { .iov_base = &frame_len, .iov_len = sizeof(frame_len) },
+            { .iov_base = (void *)json, .iov_len = len },
+        };
+        struct msghdr msg = { .msg_iov = parts, .msg_iovlen = 2 };
+        ssize_t sent;
+        do {
+            sent = sendmsg(fd, &msg, MSG_NOSIGNAL);
+        } while (sent < 0 && errno == EINTR);
+        rc = sent == (ssize_t)(sizeof(frame_len) + len) ? 0 : -1;
+    }
+    close(fd);
+    return rc;
+}
+
+static void jw__second_screen_spawn(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/jawaka-second-screen", state->bin_dir) >=
+        (int)sizeof(path) || !jw__path_exists(path)) {
+        /* An install without the program: the screen stays dark, and this is
+           asked again only after the longest wait. */
+        if (second->respawn.quick_exits == 0) {
+            jw_log_warn("second screen: no jawaka-second-screen in %s", state->bin_dir);
+        }
+        second->respawn.quick_exits = 1000;
+        jw_osd_respawn_after_exit(&second->respawn, false, 0, jw__monotonic_ms());
+        return;
+    }
+
+    /* As for the OSD: the appearance is read here, in the parent, and the
+       program draws no status bar of Leaf's, so no Bluetooth snapshot. */
+    jw_appearance_env appearance;
+    jw_appearance_resolve_settings(state->db_path, &appearance);
+
+    int ready_pipe[2] = { -1, -1 };
+    char ready_env[16] = "";
+    if (pipe(ready_pipe) == 0) {
+        (void)fcntl(ready_pipe[0], F_SETFD, FD_CLOEXEC);
+        (void)fcntl(ready_pipe[1], F_SETFD, FD_CLOEXEC);
+        snprintf(ready_env, sizeof(ready_env), "%d", ready_pipe[1]);
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        jw_log_warn("second screen: fork failed: %s", strerror(errno));
+        if (ready_pipe[0] >= 0) close(ready_pipe[0]);
+        if (ready_pipe[1] >= 0) close(ready_pipe[1]);
+        jw_osd_respawn_after_exit(&second->respawn, false, 0, jw__monotonic_ms());
+        return;
+    }
+    if (pid == 0) {
+        jw_appearance_apply_env(&appearance);
+        if (ready_pipe[1] >= 0 && fcntl(ready_pipe[1], F_SETFD, 0) == 0) {
+            setenv("JAWAKA_SECOND_SCREEN_READY_FD", ready_env, 1);
+        } else {
+            unsetenv("JAWAKA_SECOND_SCREEN_READY_FD");
+        }
+        char *const argv[] = { (char *)path, NULL };
+        execv(path, argv);
+        perror("execv");
+        _exit(127);
+    }
+
+    if (ready_pipe[1] >= 0) {
+        close(ready_pipe[1]);
+    }
+    second->pid = pid;
+    second->ready_fd = ready_pipe[0];
+    /* Without a pipe there is nothing to wait for: the first scene finds out. */
+    second->ready = ready_pipe[0] < 0;
+    second->stopping = false;
+    second->spawned_ms = jw__monotonic_ms();
+    second->scene_sent = false;
+    second->send_failures = 0;
+    second->next_send_ms = 0;
+    jw_osd_respawn_clear(&second->respawn);
+    jw_log_info("spawned jawaka-second-screen pid=%d", (int)pid);
+}
+
+/* Its readiness byte, when it has arrived. */
+static void jw__second_screen_check_ready(jw_second_screen *second) {
+    if (second->ready || second->pid <= 0 || second->ready_fd < 0) {
+        return;
+    }
+    struct pollfd pfd = { .fd = second->ready_fd, .events = POLLIN };
+    int rc;
+    do {
+        rc = poll(&pfd, 1, 0);
+    } while (rc < 0 && errno == EINTR);
+    if (rc <= 0) {
+        return;
+    }
+    char byte = 0;
+    ssize_t n;
+    do {
+        n = read(second->ready_fd, &byte, 1);
+    } while (n < 0 && errno == EINTR);
+    close(second->ready_fd);
+    second->ready_fd = -1;
+    if (n == 1) {
+        second->ready = true;
+        jw_log_info("jawaka-second-screen ready pid=%d spawn_to_ready_ms=%lld",
+                    (int)second->pid, jw__monotonic_ms() - second->spawned_ms);
+    }
+}
+
+/* Ask it to end; the reaper below notices when it has. */
+static void jw__second_screen_stop(jw_second_screen *second) {
+    if (second->pid > 0 && !second->stopping) {
+        second->stopping = true;
+        (void)kill(second->pid, SIGTERM);
+    }
+}
+
+static void jw__second_screen_reap(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    if (second->pid <= 0) {
+        return;
+    }
+    int status = 0;
+    pid_t waited = waitpid(second->pid, &status, WNOHANG);
+    if (waited == 0 || (waited < 0 && errno != ECHILD)) {
+        return;
+    }
+    long long now = jw__monotonic_ms();
+    bool asked = second->stopping;
+    bool was_ready = second->ready;
+    if (WIFSIGNALED(status) && !asked) {
+        jw_log_warn("jawaka-second-screen terminated signal=%d", WTERMSIG(status));
+    } else {
+        jw_log_info("jawaka-second-screen exited status=%d",
+                    WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    }
+    second->pid = -1;
+    second->stopping = false;
+    second->scene_sent = false;
+    jw__second_screen_ready_reset(second);
+    /* Its window is gone, and when the display went with it the panel comes
+       back lit: write the backlight again whatever was written last. */
+    second->lit = -1;
+    if (asked) {
+        jw_osd_respawn_clear(&second->respawn);
+    } else {
+        /* It ends by itself when the display restarts; the new one waits for
+           the display, and one that keeps failing backs off. */
+        jw_osd_respawn_after_exit(&second->respawn, was_ready, now - second->spawned_ms, now);
+    }
+}
+
+/* At shutdown: with the daemon, and waited for. */
+static void jw__second_screen_shutdown(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    if (second->pid > 0) {
+        (void)kill(second->pid, SIGTERM);
+        (void)waitpid(second->pid, NULL, 0);
+        second->pid = -1;
+    }
+    jw__second_screen_ready_reset(second);
+    jw__second_screen_forget_scene(second);
+    jw_xylem_touch_watch_shutdown(&state->touch_watch);
+}
+
+/* The descriptors that should wake the loop: a touch, and the program's
+   readiness. Returns how many were written. */
+static int jw__second_screen_poll_fds(const jw_daemon_state *state, int *fds, int max) {
+    int count = 0;
+    int touch_fd = jw_xylem_touch_watch_fd(&state->touch_watch);
+    if (touch_fd >= 0 && count < max) {
+        fds[count++] = touch_fd;
+    }
+    if (!state->second_screen.ready && state->second_screen.ready_fd >= 0 && count < max) {
+        fds[count++] = state->second_screen.ready_fd;
+    }
+    return count;
+}
+
+/* When the loop must wake for the second screen by itself, or -1. */
+static long long jw__second_screen_deadline_ms(const jw_daemon_state *state) {
+    const jw_second_screen *second = &state->second_screen;
+    if (!second->offered || !second->two) {
+        return -1;
+    }
+    long long at = jw_osd_respawn_deadline_ms(&second->respawn);
+    if (second->pid > 0 && second->ready && second->request && !second->scene_sent &&
+        (at < 0 || second->next_send_ms < at)) {
+        at = second->next_send_ms;
+    }
+    return at;
+}
+
+/* The touchscreen, read to its end. A touch is someone using the device,
+   while there is a screen under the touch to use. Not while the screen is
+   dark for standby: a brush against the glass shouldn't light a unit that
+   was put to rest. What the panel showed as the finger landed is kept for
+   the launcher's question (second-screen-tap), from before this touch lit
+   anything. */
+static void jw__second_screen_touches(jw_daemon_state *state, long long now) {
+    jw_second_screen *second = &state->second_screen;
+    if (!second->offered || !second->two) {
+        return;
+    }
+    bool touched = jw_xylem_touch_watch_tick(&state->touch_watch, (uint64_t)now);
+    bool standby = jw__standby_active(state);
+    if (jw_xylem_touch_watch_began(&state->touch_watch)) {
+        second->touch_lit = second->lit == 1 && !standby && !second->claimed &&
+                            second->scene_sent && second->scene_shows &&
+                            jw__second_screen_foreground(state) == JW_SECOND_FG_LAUNCHER;
+    }
+    if (touched && !standby) {
+        jw_input_proxy_mark_activity(&state->input_proxy);
+    }
+}
+
+static void jw__tick_second_screen(jw_daemon_state *state) {
+    jw_second_screen *second = &state->second_screen;
+    if (!second->offered) {
+        return;
+    }
+    long long now = jw__monotonic_ms();
+    bool shutting_down = state->shutdown_requested || g_shutdown_requested;
+
+    if (now >= second->next_look_ms) {
+        jw__second_screen_look(state);
+    }
+
+    /* Another program may have the panel for itself (second_screen.h). */
+    if (now >= second->next_claim_ms) {
+        second->next_claim_ms = now + JW_SECOND_SCREEN_CLAIM_LOOK_MS;
+        char claim[512];
+        bool claimed = second->two && state->runtime_dir &&
+                       snprintf(claim, sizeof(claim), "%s/%s", state->runtime_dir,
+                                JW_SECOND_SCREEN_CLAIM_FILE) < (int)sizeof(claim) &&
+                       jw_second_screen_claim_holds(claim);
+        if (claimed != second->claimed) {
+            jw_log_info("second screen: %s", claimed ? "another program has it"
+                                                     : "nobody else has it any more");
+            second->claimed = claimed;
+        }
+    }
+
+    jw__second_screen_touches(state, now);
+
+    jw__second_screen_reap(state);
+
+    /* Another program in front: what the last launcher asked for is over, and
+       whatever took the display may have lit the panel. */
+    if (state->child_pid != second->seen_child) {
+        second->seen_child = state->child_pid;
+        jw__second_screen_forget_scene(second);
+        second->lit = -1;
+    }
+
+    jw_second_foreground fg = jw__second_screen_foreground(state);
+    if (jw_second_screen_wants_program(second->two, fg, second->claimed, shutting_down)) {
+        if (second->pid <= 0 && !state->direct_drm_active &&
+            (!second->respawn.pending || jw_osd_respawn_due(&second->respawn, now))) {
+            if (jw__osd_display_up()) {
+                jw__second_screen_spawn(state);
+            } else {
+                second->respawn.pending = true;
+                jw_osd_respawn_display_down(&second->respawn, now);
+            }
+        }
+    } else {
+        jw__second_screen_stop(second);
+        jw_osd_respawn_clear(&second->respawn);
+    }
+
+    jw__second_screen_check_ready(second);
+    if (second->pid > 0 && !second->stopping && second->ready && second->request &&
+        !second->scene_sent && now >= second->next_send_ms) {
+        if (jw__second_screen_post(state->second_screen_socket, second->request) == 0) {
+            second->scene_sent = true;
+            second->send_failures = 0;
+        } else if (++second->send_failures >= JW_SECOND_SCREEN_SEND_TRIES) {
+            jw_log_warn("second screen: jawaka-second-screen pid=%d takes no scene; ending it",
+                        (int)second->pid);
+            (void)kill(second->pid, SIGKILL);
+            second->send_failures = 0;
+        } else {
+            second->next_send_ms = now + JW_SECOND_SCREEN_RESEND_MS;
+        }
+    }
+
+    bool showing = second->pid > 0 && !second->stopping && second->scene_sent &&
+                   second->scene_shows;
+    bool lit = jw_second_screen_wants_light(second->two, fg, second->claimed, showing,
+                                            jw_input_proxy_idle_ms(&state->input_proxy));
+    if (second->two && second->lit != (lit ? 1 : 0)) {
+        jw_mlp1_xylem_second_panel(lit);
+        second->lit = lit ? 1 : 0;
+    }
+
+    /* The program hears whether anyone can see what it draws: not on a dark
+       panel, nor while the whole screen is dark for standby. One it didn't
+       take is said again at the next pass. */
+    int seen = lit && !jw__standby_active(state) ? 1 : 0;
+    if (second->pid > 0 && !second->stopping && second->ready && second->lit_told != seen &&
+        jw__second_screen_post(state->second_screen_socket,
+                               seen ? "{\"type\":\"panel\",\"lit\":true}"
+                                    : "{\"type\":\"panel\",\"lit\":false}") == 0) {
+        second->lit_told = seen;
+    }
+}
+#endif
+
 static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
                               const char *body, size_t body_len) {
     cJSON *root = cJSON_ParseWithLength(body, body_len);
@@ -15723,6 +16245,33 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         cJSON_Delete(root);
         return valid ? jw__reply_ok(client, "show-notice", NULL)
                      : jw__reply_error(client, "invalid show-notice request");
+    }
+
+    /* xylem: what the launcher wants on the second screen
+       (internal/second_screen/scene.h). Kept and passed on from the loop. */
+    if (strcmp(type->valuestring, "second-screen") == 0) {
+        const cJSON *scene_json = cJSON_GetObjectItemCaseSensitive(root, "scene");
+        jw_second_scene scene;
+        bool valid = jw_second_scene_from_json(scene_json, &scene);
+        if (valid) {
+            jw__second_screen_scene(state, scene_json, scene.view != JW_SECOND_VIEW_DARK);
+        }
+        cJSON_Delete(root);
+        return valid ? jw__reply_ok(client, "second-screen", NULL)
+                     : jw__reply_error(client, "invalid second-screen request");
+    }
+
+    /* xylem: the launcher saw a tap on the second screen and asks whether it
+       is one to act on (second_screen.h). The touchscreen is read first: this
+       loop may not have seen that touch yet. */
+    if (strcmp(type->valuestring, "second-screen-tap") == 0) {
+        jw__second_screen_touches(state, jw__monotonic_ms());
+        bool lit = state->second_screen.touch_lit;
+        cJSON_Delete(root);
+        cJSON *reply = cJSON_CreateObject();
+        cJSON_AddStringToObject(reply, "type", "ok");
+        cJSON_AddBoolToObject(reply, "lit", lit);
+        return jw__reply_json(client, reply);
     }
 #endif
 
@@ -17803,6 +18352,11 @@ static bool jw__loop_busy(const jw_daemon_state *state) {
     if (state->power_held) return true;
     /* OSD start-up: readiness is also noticed per pass. */
     if (state->osd_pid > 0 && !state->osd_ready) return true;
+#ifdef JW_OS_XYLEM
+    /* The second screen's program the same way, and while it is ending. */
+    if (state->second_screen.pid > 0 &&
+        (!state->second_screen.ready || state->second_screen.stopping)) return true;
+#endif
     /* Update progress polling, and the update-check and scan threads, which
        finish by setting a flag nothing wakes the loop for. */
     if (state->update_download_job.active || state->update_install_job.active ||
@@ -17838,6 +18392,12 @@ static int jw__loop_timeout_ms(jw_daemon_state *state) {
             due = at;
         }
     }
+#ifdef JW_OS_XYLEM
+    at = jw__second_screen_deadline_ms(state);
+    if (at >= 0 && at < due) {
+        due = at;
+    }
+#endif
     /* A deadline that is already due gets the old cadence rather than 0: if
        its tick cannot act on it yet, 0 would spin. */
     if (due <= now) {
@@ -17860,7 +18420,12 @@ static void jw__drain_sigchld(jw_daemon_state *state) {
 
 static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     /* Listen socket, connections, then the wake-only fds below. */
+#ifdef JW_OS_XYLEM
+    /* And the touchscreen and the second screen's readiness. */
+    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 2 + 1 };
+#else
     enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 };
+#endif
     struct pollfd poll_fds[1 + JW_DAEMON_IPC_CONNECTION_MAX + JW_POLL_EXTRA];
     int slot_for_poll[1 + JW_DAEMON_IPC_CONNECTION_MAX + JW_POLL_EXTRA];
     const nfds_t poll_max = sizeof(poll_fds) / sizeof(poll_fds[0]);
@@ -17912,6 +18477,12 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     if (!state->osd_ready && state->osd_ready_fd >= 0) {
         wake_fds[wake_count++] = state->osd_ready_fd;
     }
+#ifdef JW_OS_XYLEM
+    wake_count += jw__second_screen_poll_fds(state, wake_fds + wake_count, 2);
+    if (jw_xylem_lid_watch_fd(&state->lid_watch) >= 0) {
+        wake_fds[wake_count++] = jw_xylem_lid_watch_fd(&state->lid_watch);
+    }
+#endif
     for (int i = 0; i < wake_count && count < poll_max; i++) {
         poll_fds[count].fd = wake_fds[i];
         poll_fds[count].events = POLLIN;
@@ -18573,6 +19144,9 @@ static void jw__cleanup(jw_daemon_state *state) {
         waitpid(state->osd_pid, NULL, 0);
         state->osd_pid = -1;
     }
+#ifdef JW_OS_XYLEM
+    jw__second_screen_shutdown(state);
+#endif
 
     jw__stop_ledd(state);
 
@@ -18870,6 +19444,14 @@ int main(int argc, char *argv[]) {
     state.child_group_kill_logged_ms = 0;
     state.menu_pid = -1;
     state.osd_pid = -1;
+#ifdef JW_OS_XYLEM
+    /* Nothing of the second screen is open until jw__second_screen_init. */
+    state.second_screen.pid = -1;
+    state.second_screen.ready_fd = -1;
+    state.second_screen.lit_told = -1;
+    jw_xylem_touch_watch_init(&state.touch_watch);
+    jw_xylem_lid_watch_init(&state.lid_watch);
+#endif
     state.osd_ready_fd = -1;
     state.cached_brightness_percent = -1;
     state.cached_volume_percent = -1;
@@ -19262,6 +19844,9 @@ int main(int argc, char *argv[]) {
     }
 
     jw__spawn_osd(&state);
+#ifdef JW_OS_XYLEM
+    jw__second_screen_init(&state);
+#endif
 
     /* Resume Game on Boot: before any launcher UI. A resume that started a
        game, or is still waiting on the achievements proxy or on service
@@ -19376,8 +19961,10 @@ int main(int argc, char *argv[]) {
         jw__tick_suspend_inhibitors(&state);
         jw__tick_auto_sleep(&state);
 #ifdef JW_OS_XYLEM
+        jw__tick_lid(&state);
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
         jw__tick_wifi_result(&state);
+        jw__tick_second_screen(&state);
 #endif
         jw__tick_hdmi(&state);
         jw__tick_storage_health(&state);

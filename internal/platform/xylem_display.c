@@ -22,12 +22,15 @@ extern char **environ;
 
 #define JW_XYLEM_DISPLAY_BIN        "/usr/sbin/xylem-display"
 #define JW_XYLEM_DISPLAY_RATE_FILE  "/run/xylem/display-rate"
+#define JW_XYLEM_DISPLAY_SCREENS_FILE "/run/xylem/display-screens"
 #define JW_XYLEM_DISPLAY_ASK_MS     2000
 #define JW_XYLEM_DISPLAY_MAX_RATES  8
 
 static bool s_display_asked;
 static int s_display_rates[JW_XYLEM_DISPLAY_MAX_RATES];
 static int s_display_rate_count;
+static bool s_screens_asked;
+static bool s_screens_offered;
 
 static const char *jw__display_bin(void) {
     const char *path = getenv("LEAF_XYLEM_DISPLAY");
@@ -39,6 +42,11 @@ static const char *jw__display_rate_file(void) {
     return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_RATE_FILE;
 }
 
+static const char *jw__display_screens_file(void) {
+    const char *path = getenv("LEAF_XYLEM_DISPLAY_SCREENS");
+    return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_SCREENS_FILE;
+}
+
 static long long jw__display_now_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
@@ -47,10 +55,13 @@ static long long jw__display_now_ms(void) {
     return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
 }
 
-/* `xylem-display rates`' line into buf; false when the script is missing,
+/* What `xylem-display VERB [ARG]` prints into buf (its stderr with
+   `want_stderr`, its stdout otherwise); false when the script is missing,
    fails or takes longer than JW_XYLEM_DISPLAY_ASK_MS. */
-static bool jw__display_ask_rates(char *buf, size_t size) {
+static bool jw__display_ask(const char *verb, const char *arg, bool want_stderr,
+                            char *buf, size_t size) {
     const char *bin = jw__display_bin();
+    buf[0] = '\0';
     if (access(bin, X_OK) != 0) {
         return false;
     }
@@ -58,16 +69,17 @@ static bool jw__display_ask_rates(char *buf, size_t size) {
     if (pipe2(fds, O_CLOEXEC) != 0) {
         return false;
     }
-    char *argv[] = { (char *)"xylem-display", (char *)"rates", NULL };
+    char *argv[] = { (char *)"xylem-display", (char *)verb, (char *)arg, NULL };
     posix_spawn_file_actions_t fa;
     if (posix_spawn_file_actions_init(&fa) != 0) {
         close(fds[0]);
         close(fds[1]);
         return false;
     }
-    posix_spawn_file_actions_adddup2(&fa, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&fa, fds[1], want_stderr ? STDERR_FILENO : STDOUT_FILENO);
     posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, want_stderr ? STDOUT_FILENO : STDERR_FILENO,
+                                     "/dev/null", O_WRONLY, 0);
     pid_t pid = -1;
     int rc = posix_spawn(&pid, bin, &fa, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&fa);
@@ -124,7 +136,7 @@ static void jw__display_load(void) {
     }
     s_display_asked = true;
     char line[256];
-    if (!jw__display_ask_rates(line, sizeof(line))) {
+    if (!jw__display_ask("rates", NULL, false, line, sizeof(line))) {
         return;
     }
     char *p = line;
@@ -185,6 +197,72 @@ int jw_xylem_display_set(int hz) {
                      "'%s' rate %d; kill -9 $(pidof jawaka-launcher) 2>/dev/null; exit 0",
                      jw__display_bin(), hz);
     if (n < 0 || (size_t)n >= sizeof(command) || strchr(jw__display_bin(), '\'')) {
+        return -1;
+    }
+    return jw_weston_initd_spawn_detached(command);
+}
+
+/* ── One screen or two ──────────────────────────────────────────────────── */
+
+bool jw_xylem_display_screens_offered(void) {
+    if (s_screens_asked) {
+        return s_screens_offered;
+    }
+    s_screens_asked = true;
+    char info[512];
+    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+        return false;
+    }
+    /* A line that starts "screens=": the choice, 1 or 2. */
+    for (const char *line = info; line && *line; ) {
+        if (strncmp(line, "screens=", 8) == 0) {
+            s_screens_offered = true;
+            break;
+        }
+        line = strchr(line, '\n');
+        if (line) {
+            line++;
+        }
+    }
+    if (s_screens_offered) {
+        jw_log_info("display: the OS offers one screen or two");
+    }
+    return s_screens_offered;
+}
+
+int jw_xylem_display_screens(void) {
+    FILE *fp = fopen(jw__display_screens_file(), "re");
+    if (!fp) {
+        return 1;
+    }
+    int count = 1;
+    if (fscanf(fp, "%d", &count) != 1 || count != 2) {
+        count = 1;
+    }
+    fclose(fp);
+    return count;
+}
+
+int jw_xylem_display_set_screens(int count) {
+    if ((count != 1 && count != 2) || !jw_xylem_display_screens_offered() ||
+        strchr(jw__display_bin(), '\'')) {
+        return -1;
+    }
+    /* The choice first, and here, so a refusal is one the settings row can
+       show and nothing restarts after it. */
+    char said[256];
+    if (!jw__display_ask("screens", count == 2 ? "2" : "1", true, said, sizeof(said))) {
+        size_t len = strcspn(said, "\n");
+        said[len] = '\0';
+        jw_log_warn("display: %d screen(s) refused: %s", count, said[0] ? said : "no answer");
+        return -1;
+    }
+    /* The launcher goes whatever the restart answered, as for a rate. */
+    char command[512];
+    int n = snprintf(command, sizeof(command),
+                     "'%s' restart; kill -9 $(pidof jawaka-launcher) 2>/dev/null; exit 0",
+                     jw__display_bin());
+    if (n < 0 || (size_t)n >= sizeof(command)) {
         return -1;
     }
     return jw_weston_initd_spawn_detached(command);

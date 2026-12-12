@@ -237,9 +237,12 @@ bool jw_calibration_load(jw_stick_calibration *out) {
         memset(out, 0, sizeof(*out));
         return false;
     }
-    /* The pad's stick range, whatever the profile asked for. */
+    /* The pad's stick range, whatever the profile asked for, and the way
+       the board's Y runs: a profile holds what the stick reads, not which
+       way is up. */
     out->out_min = board->out_min;
     out->out_max = board->out_max;
+    out->y_reversed = board->y_reversed;
 #endif
 
     out->deadzone = (center_noise > min_deadzone) ? center_noise : min_deadzone;
@@ -261,8 +264,24 @@ bool jw_calibration_load(jw_stick_calibration *out) {
     return true;
 }
 
+#ifdef JW_OS_XYLEM
+static int32_t jw__calibration_axis_as_read(const jw_stick_calibration *cal, bool is_x,
+                                            int32_t raw);
+
+/* On a board whose stick reads higher as it is pushed up, Y is turned round
+   here, after scaling, so every caller gets up as negative. */
 int32_t jw_calibration_axis(const jw_stick_calibration *cal, bool is_x,
                             int32_t raw) {
+    int32_t value = jw__calibration_axis_as_read(cal, is_x, raw);
+    return cal && cal->loaded && cal->y_reversed && !is_x ? -value : value;
+}
+
+static int32_t jw__calibration_axis_as_read(const jw_stick_calibration *cal, bool is_x,
+                                            int32_t raw) {
+#else
+int32_t jw_calibration_axis(const jw_stick_calibration *cal, bool is_x,
+                            int32_t raw) {
+#endif
     if (!cal || !cal->loaded) {
         return raw;
     }

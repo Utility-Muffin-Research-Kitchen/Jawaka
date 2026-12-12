@@ -46,6 +46,20 @@ void jw_cat_services_set_power(int battery_percent, int charging) {
     s_charging_state = charging;
 }
 
+#ifdef JW_OS_XYLEM
+int jw_cat_services_wifi_strength(void) {
+    return s_wifi_strength;
+}
+
+int jw_cat_services_battery_percent(void) {
+    return s_battery_percent;
+}
+
+int jw_cat_services_charging(void) {
+    return s_charging_state;
+}
+#endif
+
 static int jw__cat_power_suspend(void *userdata) {
     (void)userdata;
     return jw__cat_socket_ready() &&

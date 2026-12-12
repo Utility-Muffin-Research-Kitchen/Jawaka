@@ -178,6 +178,13 @@ INPUT_PROXY_SRC += internal/platform/leaf_gamepad.c
 WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 # Info > Device asks the OS's SSH script.
 XYLEM_UI_SRC := internal/platform/xylem_ssh.c
+# Two screens (internal/second_screen/scene.h): the scene jawakad and the
+# launcher both speak, the watch each keeps on the touchscreen (jawakad for
+# activity, the launcher for a tap on its scene), and the launcher's thread
+# that sends its scenes.
+XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c
+XYLEM_UI_SRC += internal/second_screen/scene.c internal/second_screen/publisher.c
+XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
 endif
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
 ifeq ($(OS),xylem)
@@ -260,6 +267,7 @@ DAEMON_SRCS := \
 	internal/discovery/delete_job.c \
 	cmd/jawakad/main.c \
 	cmd/jawakad/osd_client.c \
+	$(XYLEM_DAEMON_SRC) \
 	$(CONTENT_MANIFEST_SRC) \
 	internal/core/log.c \
 	internal/ipc/ipc.c \
@@ -379,6 +387,40 @@ OSD_SRCS := \
 	internal/retroarch/catalog.c \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	third_party/cjson/cJSON.c
+
+# jawaka-second-screen: what Leaf shows on a second panel, on xylem only
+# (internal/second_screen/scene.h). A Wayland client that draws with SDL_ttf
+# into a shm buffer, as the OSD does, and takes the OSD's text fitting and
+# wrapping. The views are apart from the program so a host test draws them.
+SECOND_SCREEN_VIEW_SRCS := \
+	cmd/jawaka-second-screen/render.c \
+	cmd/jawaka-second-screen/paint.c \
+	cmd/jawaka-second-screen/icons.c \
+	cmd/jawaka-second-screen/art.c \
+	cmd/jawaka-second-screen/backdrop.c \
+	cmd/jawaka-second-screen/fonts.c \
+	cmd/jawaka-osd/osd_layout.c \
+	cmd/jawaka-osd/osd_screen.c \
+	internal/second_screen/scene.c \
+	internal/core/log.c \
+	internal/i18n/i18n.c \
+	$(PLATFORM_ID_SRC) \
+	internal/platform/paths.c \
+	internal/retroarch/catalog.c \
+	$(EFFECTIVE_CATALOG_SRCS) \
+	third_party/cjson/cJSON.c
+SECOND_SCREEN_SRCS := \
+	cmd/jawaka-second-screen/main.c \
+	cmd/jawaka-second-screen/fade.c \
+	cmd/jawaka-second-screen/window_wayland.c \
+	$(BUILD)/generated/xdg-shell-protocol.c \
+	internal/ipc/ipc.c \
+	$(SECOND_SCREEN_VIEW_SRCS)
+# Asked of pkg-config only when one of its rules runs.
+SECOND_SCREEN_VIEW_CFLAGS = $(shell pkg-config --cflags sdl2 SDL2_ttf) -Ithird_party/stb
+SECOND_SCREEN_VIEW_LDLIBS = $(LDLIBS_COMMON) $(shell pkg-config --libs sdl2 SDL2_ttf) -lm -lpthread
+SECOND_SCREEN_CFLAGS = $(WAYLAND_CFLAGS) $(SECOND_SCREEN_VIEW_CFLAGS) -I$(BUILD)/generated
+SECOND_SCREEN_LDLIBS = $(WAYLAND_LDFLAGS) $(SECOND_SCREEN_VIEW_LDLIBS)
 
 SCAN_SMOKE_SRCS := \
 	cmd/jawaka-scan-smoke/main.c \
@@ -565,6 +607,13 @@ ALL_BINS := \
 ifeq ($(PLATFORM),mlp1)
 ALL_BINS += $(BUILD)/bin/jawaka-ledd
 endif
+# The second screen's program, where the OS can run the display on two
+# panels: xylem only. Stock's binaries and manifest are as they were.
+ifneq ($(LEAF_DEVICE),)
+ifeq ($(OS),xylem)
+ALL_BINS += $(BUILD)/bin/jawaka-second-screen
+endif
+endif
 ifneq ($(LEAF_DEVICE),)
 ALL_OUTPUTS := $(ALL_BINS) $(BUILD)/build-manifest.json
 else
@@ -588,6 +637,14 @@ jawaka-ledd: $(BUILD)/bin/jawaka-ledd
 else
 jawaka-ledd:
 	@echo "jawaka-ledd is MLP1-only; build with PLATFORM=mlp1." >&2
+	@exit 1
+endif
+.PHONY: jawaka-second-screen
+ifneq ($(filter $(BUILD)/bin/jawaka-second-screen,$(ALL_BINS)),)
+jawaka-second-screen: $(BUILD)/bin/jawaka-second-screen
+else
+jawaka-second-screen:
+	@echo "jawaka-second-screen is xylem-only; build with make mlp1 OS=xylem or make rgdsplus OS=xylem." >&2
 	@exit 1
 endif
 jawaka-scan-smoke: $(BUILD)/bin/jawaka-scan-smoke
@@ -1077,6 +1134,68 @@ osd-respawn-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-respawn-test cmd/jawakad/osd_respawn_test.c
 	$(BUILD)/bin/osd-respawn-test
 
+# The second screen (jawaka-second-screen, xylem only), with -DJW_OS_XYLEM set
+# here as for the other xylem host tests. The scene's JSON on any host. The
+# views drawn with the real font and no display, on any host with SDL2_ttf;
+# JAWAKA_SECOND_SCREEN_DUMP=<dir> writes BMPs of them. The fade between two
+# pictures on any host; JAWAKA_SECOND_SCREEN_BENCH=1 times a frame of it. The
+# program itself against a headless Weston, which it starts: Linux only, and
+# weston must be installed.
+.PHONY: second-screen-tests second-screen-scene-test second-screen-render-test second-screen-program-test
+.PHONY: second-screen-daemon-test second-screen-publisher-test
+second-screen-tests: second-screen-scene-test second-screen-daemon-test second-screen-publisher-test second-screen-fade-test second-screen-render-test second-screen-program-test second-screen-stats-test
+
+# What the second screen says of a system, from the library.
+.PHONY: second-screen-stats-test
+second-screen-stats-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-stats-test \
+		internal/db/system_stats_test.c internal/db/db.c internal/db/relocation.c \
+		internal/storage/sources.c $(LDLIBS_COMMON)
+	$(BUILD)/bin/second-screen-stats-test
+
+# What jawakad decides for the second screen, and the launcher's scenes on
+# their way to it, against a stand-in for jawakad's socket. Linux only.
+second-screen-daemon-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-daemon-test \
+		cmd/jawakad/second_screen_test.c
+	$(BUILD)/bin/second-screen-daemon-test
+
+second-screen-publisher-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-publisher-test \
+		internal/second_screen/publisher_test.c internal/second_screen/publisher.c \
+		internal/second_screen/scene.c internal/ipc/ipc.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lpthread
+	$(BUILD)/bin/second-screen-publisher-test
+
+second-screen-scene-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-scene-test \
+		internal/second_screen/scene_test.c internal/second_screen/scene.c \
+		third_party/cjson/cJSON.c
+	$(BUILD)/bin/second-screen-scene-test
+
+.PHONY: second-screen-fade-test
+second-screen-fade-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-fade-test \
+		cmd/jawaka-second-screen/fade_test.c cmd/jawaka-second-screen/fade.c
+	$(BUILD)/bin/second-screen-fade-test
+
+second-screen-render-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) $(SECOND_SCREEN_VIEW_CFLAGS) \
+		-o $(BUILD)/bin/second-screen-render-test \
+		cmd/jawaka-second-screen/render_test.c \
+		$(sort $(SECOND_SCREEN_VIEW_SRCS)) $(SECOND_SCREEN_VIEW_LDLIBS)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-render-test
+
+second-screen-program-test: $(BUILD)/generated/xdg-shell-protocol.c | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) $(SECOND_SCREEN_CFLAGS) \
+		-o $(BUILD)/bin/jawaka-second-screen-host \
+		$(sort $(SECOND_SCREEN_SRCS)) $(SECOND_SCREEN_LDLIBS)
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-program-test \
+		cmd/jawaka-second-screen/program_test.c internal/second_screen/scene.c \
+		internal/ipc/ipc.c internal/core/log.c third_party/cjson/cJSON.c
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-program-test \
+		$(BUILD)/bin/jawaka-second-screen-host
+
 osd-client-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-client-test \
 		cmd/jawakad/osd_client_test.c cmd/jawakad/osd_client.c \
@@ -1457,6 +1576,18 @@ xylem-input-tests: app-settings-test pakrat-catalog-xylem-test | $(BUILD)/bin
 		internal/platform/input_shortcuts_xylem_test.c \
 		internal/platform/input_shortcuts.c
 	$(BUILD)/bin/input-shortcuts-test-xylem
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-touch-watch-test \
+		internal/platform/xylem_touch_watch_test.c internal/platform/xylem_touch_watch.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-touch-watch-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-lid-watch-test \
+		internal/platform/xylem_lid_watch_test.c internal/platform/xylem_lid_watch.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-lid-watch-test
 
 .PHONY: app-settings-test pakrat-catalog-xylem-test
 app-settings-test: | $(BUILD)/bin
@@ -1887,8 +2018,8 @@ $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HE
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test
 
-$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
-	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(LDLIBS_UI)
 
 $(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(LDLIBS_UI)
@@ -1922,6 +2053,9 @@ $(BUILD)/generated/xdg-shell-protocol.c: $(BUILD)/generated/xdg-shell-client-pro
 
 $(BUILD)/bin/jawaka-osd: $(sort $(OSD_SRCS)) $(OSD_DEPS) $(CATASTROPHE_HEADER) | $(BUILD)/bin
 	$(CC) $(OSD_CFLAGS) -o $@ $(sort $(OSD_SRCS)) $(OSD_LDLIBS)
+
+$(BUILD)/bin/jawaka-second-screen: $(sort $(SECOND_SCREEN_SRCS)) | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) $(SECOND_SCREEN_CFLAGS) -o $@ $(sort $(SECOND_SCREEN_SRCS)) $(SECOND_SCREEN_LDLIBS)
 
 $(BUILD)/bin/jawaka-retroarchctl: $(sort $(RETROARCH_CTL_SRCS)) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(sort $(RETROARCH_CTL_SRCS))
@@ -2171,6 +2305,7 @@ help:
 	@echo "  make run-interactive         Alias for run-daemon-interactive"
 	@echo "  make run-menu                Run jawaka-menu directly"
 	@echo "  make jawaka-osd              Build the daemon-owned brightness OSD"
+	@echo "  make second-screen-tests     Test xylem's second-screen program (the program test needs Linux and weston)"
 	@echo "  make jawaka-platformctl      Build platform status/control helper"
 	@echo "  make jawaka-inhibitctl       Build suspend-inhibitor diagnostic helper"
 	@echo "  make suspend-inhibit-test suspend-inhibit-ipc-smoke  Run native lease/power tests"

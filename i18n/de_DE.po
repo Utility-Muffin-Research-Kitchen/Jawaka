@@ -2583,6 +2583,10 @@ msgstr "Groß"
 msgid "Last played"
 msgstr "Zuletzt gespielt"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "Letzte Aktualisierung: %s"
@@ -3479,6 +3483,10 @@ msgstr "Trotzdem spielen"
 msgid "Play directly"
 msgstr "Direkt spielen"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -3486,6 +3494,10 @@ msgstr "PlayStation"
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
 msgstr "PlayStation Portable"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -4987,6 +4999,14 @@ msgstr "Tabs"
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "Dämpft Farben, die für das LCD des originalen Game Boy Advance gestaltet wurden."
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr "Testton"
@@ -5683,6 +5703,10 @@ msgstr "Betriebszeit"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "Verwenden Sie „Erweitert“, um es in RetroArch zu bearbeiten."
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
 msgstr ""
@@ -6299,6 +6323,10 @@ msgstr ""
 msgid "invalid request id"
 msgstr ""
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
 msgstr ""
@@ -6779,6 +6807,10 @@ msgstr ""
 msgid "scraping unavailable in this build"
 msgstr ""
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
 msgstr ""
@@ -6869,6 +6901,14 @@ msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 90 Hz"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
 msgstr ""
 
 #: cmd/jawakad/main.c
