@@ -4,6 +4,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAWAKA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 UMRK_ROOT="${WORKSPACE_ROOT:-$(cd "$JAWAKA_DIR/.." && pwd)}"
+LEAF_DIR="${LEAF_DIR:-$UMRK_ROOT/Leaf}"
+if [[ -f "$LEAF_DIR/config/retroarch/mlp1/arcade_names.txt" ]]; then
+    DEFAULTS_DIR="$LEAF_DIR/config/retroarch/mlp1"
+elif [[ -f "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/arcade_names.txt" ]]; then
+    DEFAULTS_DIR="$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults"
+else
+    echo "FAIL: MLP1 defaults not found in $LEAF_DIR/config/retroarch/mlp1 or $UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults" >&2
+    exit 1
+fi
 BUILD_DIR="${BUILD:-build/phase3-fixture}"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jawaka-phase3-scan.XXXXXX")"
 if [[ "${KEEP_TEMP:-0}" != "1" ]]; then
@@ -66,11 +75,11 @@ mkdir -p \
     "$SECONDARY_ROOT/Roms/GBA/Imgs" \
     "$SECONDARY_ROOT/Images/GBA"
 
-cp "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/cores.json" \
+cp "$DEFAULTS_DIR/cores.json" \
    "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/cores.json"
-cp "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/systems.json" \
+cp "$DEFAULTS_DIR/systems.json" \
    "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/systems.json"
-cp "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/arcade_names.txt" \
+cp "$DEFAULTS_DIR/arcade_names.txt" \
    "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/arcade_names.txt"
 printf '#!/bin/sh\nexec "$1"\n' >"$SD_ROOT/.system/leaf/platforms/mlp1/emulators/ports/launch.sh"
 chmod 755 "$SD_ROOT/.system/leaf/platforms/mlp1/emulators/ports/launch.sh"

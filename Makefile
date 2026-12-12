@@ -1898,6 +1898,9 @@ i18n-ui-test: | $(BUILD)/bin check-catastrophe check-sdl
 	python3 tools/i18n-compile.py i18n/zh_CN.po -o $(BUILD)/i18n-ui/i18n/zh_CN.jwi
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/i18n-ui-test $(BUILD)/i18n-ui
 
+LEAF_DIR ?= ../Leaf
+JW_TEST_DEFAULTS_DIR ?= $(if $(wildcard $(LEAF_DIR)/config/retroarch/mlp1/arcade_names.txt),$(LEAF_DIR)/config/retroarch/mlp1,$(if $(wildcard ../miniloong-launcher-switcher/device/mlp1/defaults/arcade_names.txt),../miniloong-launcher-switcher/device/mlp1/defaults,))
+
 .PHONY: scrape-art-test
 scrape-art-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -Ithird_party/stb -Ithird_party/miniz -Ithird_party/md5 \
@@ -1914,7 +1917,9 @@ scrape-art-test: | $(BUILD)/bin
 		third_party/miniz/miniz_tdef.c third_party/miniz/miniz_tinfl.c \
 		third_party/miniz/miniz_zip.c third_party/cjson/cJSON.c \
 		$(LDLIBS_COMMON) -lpthread -lm
-	JW_TEST_DEFAULTS_DIR=../miniloong-launcher-switcher/device/mlp1/defaults \
+	@test -n "$(JW_TEST_DEFAULTS_DIR)" || { echo "MLP1 defaults not found in $(LEAF_DIR)/config/retroarch/mlp1 or ../miniloong-launcher-switcher/device/mlp1/defaults" >&2; exit 1; }
+	@test -f "$(JW_TEST_DEFAULTS_DIR)/systems.json" && test -f "$(JW_TEST_DEFAULTS_DIR)/cores.json" && test -f "$(JW_TEST_DEFAULTS_DIR)/arcade_names.txt" || { echo "Incomplete MLP1 defaults in $(JW_TEST_DEFAULTS_DIR)" >&2; exit 1; }
+	JW_TEST_DEFAULTS_DIR="$(JW_TEST_DEFAULTS_DIR)" \
 		$(BUILD)/bin/scrape-art-test
 
 .PHONY: cover-failure-test
