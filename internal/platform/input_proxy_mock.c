@@ -232,6 +232,12 @@ void jw_input_proxy_set_swallow(jw_input_proxy *proxy, bool swallow) {
     (void)swallow;
 }
 
+bool jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms) {
+    (void)proxy;
+    (void)since_ms;
+    return false;
+}
+
 void jw_input_proxy_release_buttons(jw_input_proxy *proxy) {
     (void)proxy;   /* mock: no virtual pad to release; safe no-op */
 }

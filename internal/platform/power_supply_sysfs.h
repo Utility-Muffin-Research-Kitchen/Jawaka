@@ -26,6 +26,7 @@
 #endif
 
 #define JW_POWER_SUPPLY_PATH_MAX 256
+#define JW_XYLEM_LOW_BATTERY_UV  3500000L
 
 /* <dir>/<attr> as one line without its trailing whitespace. 0 on success. */
 static inline int jw_power_supply_read_line(const char *dir, const char *attr,
@@ -89,13 +90,14 @@ static inline bool jw_power_supply_is_charger(const char *dir) {
     return jw_power_supply_type_is(dir, "USB") || jw_power_supply_type_is(dir, "Mains");
 }
 
-/* The first supply whose type is `type`, as its sysfs directory. */
-static inline bool jw_power_supply_find(const char *type, char *out, size_t out_size) {
-    if (!type || !out || out_size == 0) {
+/* The first supply whose type is `type` inside `sysfs_dir`, as its directory. */
+static inline bool jw_power_supply_find_in(const char *sysfs_dir, const char *type,
+                                           char *out, size_t out_size) {
+    if (!sysfs_dir || !sysfs_dir[0] || !type || !out || out_size == 0) {
         return false;
     }
     out[0] = '\0';
-    DIR *dir = opendir(JW_POWER_SUPPLY_SYSFS_DIR);
+    DIR *dir = opendir(sysfs_dir);
     if (!dir) {
         return false;
     }
@@ -106,8 +108,7 @@ static inline bool jw_power_supply_find(const char *type, char *out, size_t out_
             continue;
         }
         char path[JW_POWER_SUPPLY_PATH_MAX];
-        int n = snprintf(path, sizeof(path), "%s/%s", JW_POWER_SUPPLY_SYSFS_DIR,
-                         entry->d_name);
+        int n = snprintf(path, sizeof(path), "%s/%s", sysfs_dir, entry->d_name);
         if (n < 0 || (size_t)n >= sizeof(path) || (size_t)n >= out_size) {
             continue;
         }
@@ -121,17 +122,55 @@ static inline bool jw_power_supply_find(const char *type, char *out, size_t out_
     return found;
 }
 
+/* The first supply whose type is `type`, as its sysfs directory. */
+static inline bool jw_power_supply_find(const char *type, char *out, size_t out_size) {
+    return jw_power_supply_find_in(JW_POWER_SUPPLY_SYSFS_DIR, type, out, out_size);
+}
+
+/* The battery's directory inside `sysfs_dir`, cached in `cache`. */
+static inline const char *jw_power_supply_battery_dir_in(const char *sysfs_dir,
+                                                           char *cache) {
+    if (!cache || !sysfs_dir || !sysfs_dir[0]) {
+        return NULL;
+    }
+    size_t prefix_len = strlen(sysfs_dir);
+    if (cache[0] &&
+        strncmp(cache, sysfs_dir, prefix_len) == 0 &&
+        cache[prefix_len] == '/' &&
+        jw_power_supply_type_is(cache, "Battery")) {
+        return cache;
+    }
+    return jw_power_supply_find_in(sysfs_dir, "Battery", cache,
+                                   JW_POWER_SUPPLY_PATH_MAX) ? cache : NULL;
+}
+
 /* The battery's directory, looked up once into `cache` (a caller-owned buffer
    of JW_POWER_SUPPLY_PATH_MAX bytes, "" until found) and again whenever it
    stops answering, so a gauge that probes after the caller started is found. */
 static inline const char *jw_power_supply_battery_dir(char *cache) {
-    if (!cache) {
-        return NULL;
+    return jw_power_supply_battery_dir_in(JW_POWER_SUPPLY_SYSFS_DIR, cache);
+}
+
+/* Instant battery voltage in microvolts inside `sysfs_dir`, or false when
+   absent or <= 0. */
+static inline bool jw_power_supply_battery_voltage_uv_in(const char *sysfs_dir,
+                                                           char *cache,
+                                                           long *out_uv) {
+    long uv = 0;
+    const char *dir = jw_power_supply_battery_dir_in(sysfs_dir, cache);
+    if (!dir || !jw_power_supply_read_long(dir, "voltage_now", &uv) || uv <= 0) {
+        return false;
     }
-    if (cache[0] && jw_power_supply_type_is(cache, "Battery")) {
-        return cache;
+    if (out_uv) {
+        *out_uv = uv;
     }
-    return jw_power_supply_find("Battery", cache, JW_POWER_SUPPLY_PATH_MAX) ? cache : NULL;
+    return true;
+}
+
+/* Instant battery voltage in microvolts, or false when absent or <= 0. */
+static inline bool jw_power_supply_battery_voltage_uv(char *cache, long *out_uv) {
+    return jw_power_supply_battery_voltage_uv_in(JW_POWER_SUPPLY_SYSFS_DIR,
+                                                   cache, out_uv);
 }
 
 /* Charge in percent, 0-100, or -1 when unknown. */
@@ -158,11 +197,15 @@ static inline int jw_power_supply_battery_status(char *cache, char *out, size_t 
     return jw_power_supply_read_line(dir, "status", out, out_size);
 }
 
-/* Is any charger input online? 1 yes, 0 no, -1 when no charger supply exists.
-   Every USB and Mains supply counts: a USB-C port controller registers its own
-   beside the PMIC's charger, and either may be the one that says online. */
-static inline int jw_power_supply_charger_online(void) {
-    DIR *dir = opendir(JW_POWER_SUPPLY_SYSFS_DIR);
+/* Is any charger input online inside `sysfs_dir`? 1 yes, 0 no, -1 when no
+   charger supply exists. Every USB and Mains supply counts: a USB-C port
+   controller registers its own beside the PMIC's charger, and either may be
+   the one that says online. */
+static inline int jw_power_supply_charger_online_in(const char *sysfs_dir) {
+    if (!sysfs_dir || !sysfs_dir[0]) {
+        return -1;
+    }
+    DIR *dir = opendir(sysfs_dir);
     if (!dir) {
         return -1;
     }
@@ -173,8 +216,7 @@ static inline int jw_power_supply_charger_online(void) {
             continue;
         }
         char path[JW_POWER_SUPPLY_PATH_MAX];
-        int n = snprintf(path, sizeof(path), "%s/%s", JW_POWER_SUPPLY_SYSFS_DIR,
-                         entry->d_name);
+        int n = snprintf(path, sizeof(path), "%s/%s", sysfs_dir, entry->d_name);
         if (n < 0 || (size_t)n >= sizeof(path) || !jw_power_supply_is_charger(path)) {
             continue;
         }
@@ -190,6 +232,10 @@ static inline int jw_power_supply_charger_online(void) {
     }
     closedir(dir);
     return result;
+}
+
+static inline int jw_power_supply_charger_online(void) {
+    return jw_power_supply_charger_online_in(JW_POWER_SUPPLY_SYSFS_DIR);
 }
 
 #endif /* JW_POWER_SUPPLY_SYSFS_H */

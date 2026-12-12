@@ -116,6 +116,11 @@ typedef struct {
        fold shut. Never grabbed. jawakad sleeps when it closes
        (xylem_lid_watch.h). */
     const char *lid_name;
+
+    /* Awake low-battery voltage cutoff in microvolts (off-charger), or <= 0 to
+       disable awake voltage power-off until measured under load on hardware.
+       Asleep RTC wake checks still enforce JW_XYLEM_LOW_BATTERY_UV. */
+    long low_battery_awake_uv;
 } jw_xylem_board;
 
 extern const jw_xylem_board jw_xylem_boards[];

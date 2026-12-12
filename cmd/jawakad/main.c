@@ -11979,6 +11979,32 @@ static void jw__autosleep_sync_platform(jw_daemon_state *state) {
     state->autosleep_platform_synced_s = 0;
 }
 
+#ifdef JW_OS_XYLEM
+#include "internal/platform/device_mlp1_xylem.h"
+
+typedef struct {
+    jw_daemon_state *state;
+    long long        sleep_start_ms;
+} jw_xylem_wake_check_ctx;
+
+static bool jw__xylem_wake_pending(void *userdata) {
+    jw_xylem_wake_check_ctx *ctx = (jw_xylem_wake_check_ctx *)userdata;
+    if (!ctx || !ctx->state) {
+        return false;
+    }
+    jw_daemon_state *state = ctx->state;
+    long long now = jw__monotonic_ms();
+    jw_xylem_lid_watch_tick(&state->lid_watch, (uint64_t)now);
+    if (jw_xylem_lid_watch_opened(&state->lid_watch)) {
+        return true;
+    }
+    uint64_t since_ms = now > ctx->sleep_start_ms
+        ? (uint64_t)(now - ctx->sleep_start_ms)
+        : 0;
+    return jw_input_proxy_wake_pending(&state->input_proxy, since_ms);
+}
+#endif
+
 /* Real suspend-to-RAM and wake handling, shared by the auto-sleep timer and a power
    press. The proxy holds the power key exclusively, so loong_power can't re-suspend
    us on the wake press and the kernel wakes on a single press; we drop any input
@@ -12030,7 +12056,75 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw_input_proxy_release_buttons(&state->input_proxy);
     jw_input_proxy_set_swallow(&state->input_proxy, true);
     jw_platform_result result;
+#ifdef JW_OS_XYLEM
+    jw_xylem_wake_check_ctx wake_ctx = {
+        .state = state,
+        .sleep_start_ms = jw__monotonic_ms(),
+    };
+    jw_mlp1_xylem_set_wake_pending_cb(jw__xylem_wake_pending, &wake_ctx);
+#endif
     jw__platform_sleep_with_performance(state, &result);   /* blocks until resume */
+#ifdef JW_OS_XYLEM
+    jw_mlp1_xylem_set_wake_pending_cb(NULL, NULL);
+    bool low_battery_wake = result.code == JW_PLATFORM_RESULT_OK &&
+                            jw_mlp1_xylem_take_low_battery_wake();
+    bool suspend_failed = result.code != JW_PLATFORM_RESULT_OK;
+    bool cable_standby = suspend_failed && jw__charging_online(state, true);
+    if (state->services && !low_battery_wake) {
+        int service_count = jw_svc_supervisor_scan(state->services);
+        if (service_count < 0) {
+            jw_log_warn("sleep: post-resume service rescan failed; "
+                        "suspend-sensitive services remain stopped");
+        } else {
+            jw_log_info("sleep: post-resume service rescan found %d service(s)",
+                        service_count);
+        }
+    }
+    if (low_battery_wake) {
+        jw_log_warn("sleep: low battery on wake; powering off");
+    } else if (cable_standby) {
+        jw_log_info("sleep: suspend failed; staying in screen-off standby");
+    } else if (suspend_failed) {
+        jw_log_warn("sleep: suspend failed off-charger (%s); relighting screen",
+                    result.message[0] ? result.message
+                                      : jw_platform_result_code_name(result.code));
+    } else {
+        jw_log_info("sleep: resumed");
+    }
+    jw__rumble_off();   /* belt and braces if the quiesce above timed out */
+    if (!low_battery_wake && !cable_standby) {
+        jw__screen_set(state, true);
+    }
+    if (!low_battery_wake) {
+        jw__reconcile_audio(state, "wake", true);
+    }
+    jw_input_proxy_set_swallow(&state->input_proxy, false);
+    jw_input_proxy_flush(&state->input_proxy);             /* drop queued gamepad + wake press */
+    /* Clear the wake press's edges + disarm, so resuming doesn't read it as a new
+       sleep request. */
+    jw_power_edge edge;
+    while (jw_input_proxy_take_power_edge(&state->input_proxy, &edge)) {
+        /* discard */
+    }
+    state->power_sleep_armed = false;
+    state->power_held = false;
+    jw_input_proxy_mark_activity(&state->input_proxy);
+    state->standby_reason = JW_STANDBY_NONE;
+    /* This clears standby directly rather than via jw__leave_standby_screen_off,
+       so the rumble gate has to be released here too -- otherwise suspending out
+       of screen-off standby wakes with haptics silently dead for good. */
+    jw__rumble_set_gated(false);
+    state->standby_entered_ms = 0;
+    state->autosleep_charging_logged = false;
+    state->autosleep_setting_next_ms = 0;   /* re-read the setting promptly after wake */
+    if (low_battery_wake) {
+        if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_POWEROFF, "low-battery")) {
+            jw_log_error("sleep: low-battery power-off request refused");
+        }
+    } else if (cable_standby) {
+        jw__enter_standby_screen_off(state, JW_STANDBY_POWER_CHARGING, true);
+    }
+#else
     /* MLP1 firmware can detach/recreate an SD mount while asleep. The platform
        backend first repairs executable mount options and refreshes cwd; only
        after that succeeds may the supervisor rediscover packages on the live
@@ -12071,6 +12165,7 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     state->standby_entered_ms = 0;
     state->autosleep_charging_logged = false;
     state->autosleep_setting_next_ms = 0;   /* re-read the setting promptly after wake */
+#endif
 }
 
 #ifdef JW_OS_XYLEM
@@ -19302,6 +19397,7 @@ typedef struct {
     int warn_at[JW_LOW_BATTERY_WARNINGS];   /* highest first */
     bool warned[JW_LOW_BATTERY_WARNINGS];
     int low_samples;                        /* in a row, at or under the threshold */
+    int low_uv_samples;                     /* in a row, voltage_now < low_battery_awake_uv off-charger */
     long long next_ms;
     long long seen_resume_ms;
     char battery_dir[JW_POWER_SUPPLY_PATH_MAX];
@@ -19320,6 +19416,39 @@ static int jw__low_battery_threshold(void) {
         return JW_LOW_BATTERY_DEFAULT_PERCENT;
     }
     return (int)parsed;
+}
+
+static bool jw__tick_low_battery_voltage(jw_daemon_state *state,
+                                         jw_low_battery_monitor *mon,
+                                         long long now,
+                                         int charger) {
+    long threshold_uv = jw_xylem_board_current()->low_battery_awake_uv;
+    if (threshold_uv <= 0) {
+        mon->low_uv_samples = 0;
+        return false;
+    }
+    long voltage_uv = 0;
+    bool have_voltage = jw_power_supply_battery_voltage_uv(mon->battery_dir, &voltage_uv);
+    if (charger != 1 && have_voltage && voltage_uv < threshold_uv) {
+        if (++mon->low_uv_samples >= 3) {
+            jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V for %d checks; powering off",
+                        voltage_uv, (double)voltage_uv / 1000000.0,
+                        (double)threshold_uv / 1000000.0, mon->low_uv_samples);
+            if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_POWEROFF, "low-battery")) {
+                jw_log_error("low battery: power-off request refused; trying again in %lld s",
+                             JW_LOW_BATTERY_POLL_LOW_MS / 1000);
+                mon->low_uv_samples = 0;
+                mon->next_ms = now + JW_LOW_BATTERY_POLL_LOW_MS;
+            }
+            return true;
+        }
+        jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V (%d/3)",
+                    voltage_uv, (double)voltage_uv / 1000000.0,
+                    (double)threshold_uv / 1000000.0, mon->low_uv_samples);
+    } else {
+        mon->low_uv_samples = 0;
+    }
+    return false;
 }
 
 static void jw__tick_low_battery(jw_daemon_state *state) {
@@ -19353,14 +19482,22 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
         return;
     }
 
+    int charger = jw_power_supply_charger_online();
+    if (jw__tick_low_battery_voltage(state, &mon, now, charger)) {
+        return;
+    }
+
     int capacity = jw_power_supply_battery_capacity(mon.battery_dir);
     char status[32] = "";
     (void)jw_power_supply_battery_status(mon.battery_dir, status, sizeof(status));
     /* No status attribute: fall back on the charger inputs. */
     bool discharging = status[0] ? strcmp(status, "Discharging") == 0
-                                 : jw_power_supply_charger_online() == 0;
+                                 : charger == 0;
     mon.next_ms = now + (capacity >= 0 && capacity <= mon.warn_at[0]
                              ? JW_LOW_BATTERY_POLL_LOW_MS : JW_LOW_BATTERY_POLL_MS);
+    if (mon.low_uv_samples > 0 && mon.next_ms > now + JW_LOW_BATTERY_CONFIRM_MS) {
+        mon.next_ms = now + JW_LOW_BATTERY_CONFIRM_MS;
+    }
     if (!discharging) {
         /* On the charger: the next discharge warns again. */
         memset(mon.warned, 0, sizeof(mon.warned));
