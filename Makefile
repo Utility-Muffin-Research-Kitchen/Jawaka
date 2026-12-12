@@ -1620,7 +1620,7 @@ xylem-radio-tests: | $(BUILD)/bin
 	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-bt-audio-test \
 		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
 		internal/platform/xylem_board.c \
-		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lpthread
+		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
 
 # xylem's refresh rate against a fake display script (the OS's xylem-display)

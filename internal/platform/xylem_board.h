@@ -60,10 +60,12 @@ typedef struct {
 
 /* The raw values 0% and 100% stand for. What a raw value means is the device
    tree's brightness table, which sysfs shows only by its max_brightness, so a
-   range belongs to the table with that max_brightness. */
+   range belongs to the table with that max_brightness. gamma_x100 is the
+   perceptual exponent * 100 (0 or 100 = linear; 180 = 1.8 power curve). */
 typedef struct {
     int max_brightness;
     int raw_min, raw_max;
+    int gamma_x100;
 } jw_xylem_backlight_range;
 
 #define JW_XYLEM_BACKLIGHT_RANGES 2
@@ -129,5 +131,10 @@ const jw_xylem_board *jw_xylem_board_current(void);
    when none matches or the max couldn't be read (negative). Never NULL. */
 const jw_xylem_backlight_range *jw_xylem_board_backlight_range(const jw_xylem_board *board,
                                                                int max_brightness);
+
+/* Convert between user-facing 0-100% and a range's raw sysfs brightness,
+   applying the range's gamma_x100 curve when non-linear. */
+int jw_xylem_backlight_percent_to_raw(const jw_xylem_backlight_range *r, int percent);
+int jw_xylem_backlight_raw_to_percent(const jw_xylem_backlight_range *r, int raw);
 
 #endif /* JW_PLATFORM_XYLEM_BOARD_H */
