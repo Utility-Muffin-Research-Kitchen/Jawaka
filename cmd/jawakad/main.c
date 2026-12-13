@@ -12057,6 +12057,19 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw_input_proxy_set_swallow(&state->input_proxy, true);
     jw_platform_result result;
 #ifdef JW_OS_XYLEM
+    bool ledd_paused = false;
+    if (state->ledd_pid > 0 && kill(state->ledd_pid, SIGSTOP) == 0) {
+        int st = 0;
+        pid_t w;
+        while ((w = waitpid(state->ledd_pid, &st, WUNTRACED)) < 0 && errno == EINTR) {
+            /* retry */
+        }
+        if (w == state->ledd_pid && WIFSTOPPED(st)) {
+            ledd_paused = true;
+        } else if (w == state->ledd_pid) {
+            state->ledd_pid = -1;
+        }
+    }
     jw_xylem_wake_check_ctx wake_ctx = {
         .state = state,
         .sleep_start_ms = jw__monotonic_ms(),
@@ -12068,6 +12081,17 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw_mlp1_xylem_set_wake_pending_cb(NULL, NULL);
     bool low_battery_wake = result.code == JW_PLATFORM_RESULT_OK &&
                             jw_mlp1_xylem_take_low_battery_wake();
+    if (ledd_paused && state->ledd_pid > 0) {
+        if (low_battery_wake) {
+            kill(state->ledd_pid, SIGKILL);
+            while (waitpid(state->ledd_pid, NULL, 0) < 0 && errno == EINTR) {
+                /* retry */
+            }
+            state->ledd_pid = -1;
+        } else {
+            kill(state->ledd_pid, SIGCONT);
+        }
+    }
     bool suspend_failed = result.code != JW_PLATFORM_RESULT_OK;
     bool cable_standby = suspend_failed && jw__charging_online(state, true);
     if (state->services && !low_battery_wake) {
