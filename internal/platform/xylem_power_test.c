@@ -22,7 +22,7 @@ static void write_ps_file(const char *ps_dir, const char *rel, const char *text)
     CHECK(fclose(fp) == 0);
 }
 
-static void test_voltage_now_parsing(void) {
+static void test_voltage_parsing(void) {
     const char *ps_dir = t_path("ps_parse");
     CHECK(mkdir(ps_dir, 0755) == 0);
 
@@ -38,6 +38,7 @@ static void test_voltage_now_parsing(void) {
     write_ps_file(ps_dir, "rk817-battery/type", "Battery\n");
     CHECK(!jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
 
+    /* voltage_now-only cases: invalid/<=0 fail when voltage_avg is absent. */
     write_ps_file(ps_dir, "rk817-battery/voltage_now", "0\n");
     CHECK(!jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
 
@@ -51,6 +52,47 @@ static void test_voltage_now_parsing(void) {
     CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
     CHECK(uv == 3850000L);
     CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, NULL));
+
+    /* voltage_now is preferred over voltage_avg when both are > 0. */
+    write_ps_file(ps_dir, "rk817-battery/voltage_avg", "3720000\n");
+    uv = -1;
+    CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    CHECK(uv == 3850000L);
+
+    /* Falls back to voltage_avg when voltage_now is 0, negative, or invalid. */
+    write_ps_file(ps_dir, "rk817-battery/voltage_now", "0\n");
+    uv = -1;
+    CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    CHECK(uv == 3720000L);
+
+    write_ps_file(ps_dir, "rk817-battery/voltage_now", "-500\n");
+    uv = -1;
+    CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    CHECK(uv == 3720000L);
+
+    write_ps_file(ps_dir, "rk817-battery/voltage_now", "invalid\n");
+    uv = -1;
+    CHECK(jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    CHECK(uv == 3720000L);
+
+    /* Returns false when both voltage_now and voltage_avg are <= 0 or invalid. */
+    write_ps_file(ps_dir, "rk817-battery/voltage_avg", "0\n");
+    CHECK(!jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    write_ps_file(ps_dir, "rk817-battery/voltage_avg", "-100\n");
+    CHECK(!jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+    write_ps_file(ps_dir, "rk817-battery/voltage_avg", "bad\n");
+    CHECK(!jw_power_supply_battery_voltage_uv_in(ps_dir, cache, &uv));
+
+    /* voltage_avg-only supply (mainline rk817-battery has no voltage_now). */
+    const char *ps_avg_dir = t_path("ps_parse_avg_only");
+    CHECK(mkdir(ps_avg_dir, 0755) == 0);
+    write_ps_file(ps_avg_dir, "rk817-battery/type", "Battery\n");
+    write_ps_file(ps_avg_dir, "rk817-battery/voltage_avg", "3690000\n");
+    char avg_cache[JW_POWER_SUPPLY_PATH_MAX] = "";
+    uv = -1;
+    CHECK(jw_power_supply_battery_voltage_uv_in(ps_avg_dir, avg_cache, &uv));
+    CHECK(uv == 3690000L);
+
     CHECK(JW_XYLEM_LOW_BATTERY_UV == 3500000L);
     CHECK(jw_xylem_board_by_id("mlp1")->low_battery_awake_uv == 0);
     CHECK(jw_xylem_board_by_id("rgdsplus")->low_battery_awake_uv == 0);
@@ -67,18 +109,56 @@ typedef struct {
     bool current_wake_pending;
     bool saw_armed_5400[4];
     bool saw_cleared_0[4];
+    bool saw_zero_brightness[4];
+    bool saw_second_zero_brightness[4];
     bool skip_epoch_write;
     int fail_on_cycle;
     int fail_errno;
     const char *ps_dir;
+    const char *voltage_attr;
     const char *since_epoch_path;
     const char *wakealarm_path;
+    const char *backlight_dir;
+    const char *second_backlight_dir;
+    bool simulate_drm_resume;
+    bool drm_resume_before_fail;
     bool has_charger_supply;
 } test_suspend_ctx;
+
+static char *read_file_buf(const char *path, char *buf, size_t size);
+
+static void write_text_file(const char *path, const char *text) {
+    FILE *fp = fopen(path, "w");
+    CHECK(fp != NULL);
+    CHECK(fputs(text, fp) >= 0);
+    CHECK(fclose(fp) == 0);
+}
 
 static bool test_wake_pending_cb(void *userdata) {
     test_suspend_ctx *ctx = (test_suspend_ctx *)userdata;
     return ctx->current_wake_pending;
+}
+
+static void write_bl_attr(const char *dir, const char *attr, const char *text) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, attr);
+    write_text_file(path, text);
+}
+
+static bool bl_attr_eq(const char *dir, const char *attr, const char *expected) {
+    char path[512];
+    char buf[64];
+    snprintf(path, sizeof(path), "%s/%s", dir, attr);
+    return strcmp(read_file_buf(path, buf, sizeof(buf)), expected) == 0;
+}
+
+static void simulate_drm_resume_for(const test_suspend_ctx *ctx) {
+    if (ctx->backlight_dir) {
+        write_bl_attr(ctx->backlight_dir, "bl_power", "0\n");
+    }
+    if (ctx->second_backlight_dir) {
+        write_bl_attr(ctx->second_backlight_dir, "bl_power", "0\n");
+    }
 }
 
 static int test_write_mem_cb(const char *power_state_path, void *userdata) {
@@ -96,7 +176,18 @@ static int test_write_mem_cb(const char *power_state_path, void *userdata) {
     ctx->saw_armed_5400[idx] = strcmp(buf, "+5400\n") == 0;
     ctx->saw_cleared_0[idx] = strcmp(buf, "0\n") == 0;
 
+    if (ctx->backlight_dir) {
+        ctx->saw_zero_brightness[idx] = bl_attr_eq(ctx->backlight_dir, "brightness", "0\n");
+    }
+    if (ctx->second_backlight_dir) {
+        ctx->saw_second_zero_brightness[idx] =
+            bl_attr_eq(ctx->second_backlight_dir, "brightness", "0\n");
+    }
+
     if (ctx->fail_on_cycle == idx) {
+        if (ctx->simulate_drm_resume && ctx->drm_resume_before_fail) {
+            simulate_drm_resume_for(ctx);
+        }
         errno = ctx->fail_errno;
         return -1;
     }
@@ -105,6 +196,10 @@ static int test_write_mem_cb(const char *power_state_path, void *userdata) {
     CHECK(pfp != NULL);
     CHECK(fputs("mem\n", pfp) >= 0);
     CHECK(fclose(pfp) == 0);
+
+    if (ctx->simulate_drm_resume) {
+        simulate_drm_resume_for(ctx);
+    }
 
     if (!ctx->skip_epoch_write) {
         ctx->epoch += ctx->step_per_cycle[idx];
@@ -117,8 +212,11 @@ static int test_write_mem_cb(const char *power_state_path, void *userdata) {
     }
 
     char uv_str[32];
+    char uv_rel[64];
     snprintf(uv_str, sizeof(uv_str), "%ld\n", ctx->voltage_after[idx]);
-    write_ps_file(ctx->ps_dir, "rk817-battery/voltage_now", uv_str);
+    snprintf(uv_rel, sizeof(uv_rel), "rk817-battery/%s",
+             ctx->voltage_attr ? ctx->voltage_attr : "voltage_now");
+    write_ps_file(ctx->ps_dir, uv_rel, uv_str);
     if (ctx->has_charger_supply) {
         write_ps_file(ctx->ps_dir, "rk817-charger/online",
                       ctx->charger_online_after[idx] ? "1\n" : "0\n");
@@ -390,15 +488,289 @@ static void test_missing_since_epoch_never_arms_wakealarm(void) {
     CHECK(strcmp(read_file_buf(alarm, buf, sizeof(buf)), "0\n") == 0);
 }
 
+static void init_backlight_dir(const char *name, const char *subdir,
+                               const char *brightness, const char *bl_power,
+                               char *out_dir, size_t out_size) {
+    snprintf(out_dir, out_size, "%s/%s", t_path(name), subdir);
+    CHECK(mkdir(out_dir, 0755) == 0);
+    write_bl_attr(out_dir, "brightness", brightness);
+    write_bl_attr(out_dir, "bl_power", bl_power);
+}
+
+static void test_rtc_rearm_voltage_avg_only(void) {
+    char ps[256], state[256], epoch[256], alarm[256], buf[64];
+    jw_mlp1_xylem_suspend_paths paths;
+    init_sysfs_dir("rearm_avg_only", true, &paths, ps, state, epoch, alarm);
+
+    /* Mainline rk817-battery exposes voltage_avg only (no voltage_now). */
+    char vnow_path[512];
+    snprintf(vnow_path, sizeof(vnow_path), "%s/rk817-battery/voltage_now", ps);
+    CHECK(remove(vnow_path) == 0);
+    write_ps_file(ps, "rk817-battery/voltage_avg", "3800000\n");
+
+    test_suspend_ctx ctx = {
+        .epoch = 1000000,
+        .step_per_cycle = { 5400, 5400 },
+        .voltage_after = { 3650000L, 3499999L },
+        .charger_online_after = { false, false },
+        .wake_pending_after = { false, false },
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .voltage_attr = "voltage_avg",
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx;
+
+    bool low_batt = false;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, &low_batt) == 0);
+    CHECK(ctx.cycle == 2);
+    CHECK(ctx.saw_armed_5400[0] && ctx.saw_armed_5400[1]);
+    CHECK(low_batt);
+    CHECK(strcmp(read_file_buf(alarm, buf, sizeof(buf)), "0\n") == 0);
+}
+
+static void test_backlight_two_cycle_and_second_panel(void) {
+    char ps[256], state[256], epoch[256], alarm[256];
+    char bl1[256], bl0[256];
+    jw_mlp1_xylem_suspend_paths paths;
+    init_sysfs_dir("bl_two_cycle", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_two_cycle", "backlight1", "1200\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_two_cycle", "backlight0", "1200\n", "0\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx = {
+        .epoch = 1000000,
+        .step_per_cycle = { 5400, 120 },
+        .voltage_after = { 3750000L, 3750000L },
+        .charger_online_after = { false, false },
+        .wake_pending_after = { false, false },
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = 900;
+    paths.second_panel_shows = true;
+
+    bool low_batt = true;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, &low_batt) == 0);
+    CHECK(!low_batt);
+    CHECK(ctx.cycle == 2);
+    CHECK(ctx.saw_zero_brightness[0] && ctx.saw_zero_brightness[1]);
+    CHECK(ctx.saw_second_zero_brightness[0] && ctx.saw_second_zero_brightness[1]);
+
+    CHECK(bl_attr_eq(bl1, "brightness", "900\n"));
+    CHECK(bl_attr_eq(bl1, "bl_power", "0\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "900\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "0\n"));
+
+    /* Normal wake with second_panel_shows = false keeps secondary dark despite DRM resume. */
+    init_sysfs_dir("bl_second_off", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_second_off", "backlight1", "1200\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_second_off", "backlight0", "1200\n", "4\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx2 = {
+        .epoch = 1000000,
+        .step_per_cycle = { 60 },
+        .voltage_after = { 3750000L },
+        .charger_online_after = { false },
+        .wake_pending_after = { false },
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx2;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = 850;
+    paths.second_panel_shows = false;
+
+    low_batt = true;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx2, &low_batt) == 0);
+    CHECK(!low_batt);
+    CHECK(ctx2.cycle == 1);
+    CHECK(ctx2.saw_zero_brightness[0]);
+    CHECK(ctx2.saw_second_zero_brightness[0]);
+
+    CHECK(bl_attr_eq(bl1, "brightness", "850\n"));
+    CHECK(bl_attr_eq(bl1, "bl_power", "0\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "0\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "4\n"));
+}
+
+static void test_backlight_saved_fallback_low_batt_and_fail(void) {
+    char ps[256], state[256], epoch[256], alarm[256];
+    char bl1[256], bl0[256];
+    jw_mlp1_xylem_suspend_paths paths;
+
+    /* Normal wake with restore_brightness_raw <= 0 falls back to pre-suspend brightness. */
+    init_sysfs_dir("bl_saved", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_saved", "backlight1", "640\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_saved", "backlight0", "640\n", "0\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx = {
+        .epoch = 1000000,
+        .step_per_cycle = { 60 },
+        .voltage_after = { 3750000L },
+        .charger_online_after = { false },
+        .wake_pending_after = { false },
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = -1;
+    paths.second_panel_shows = true;
+
+    bool low_batt = true;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, &low_batt) == 0);
+    CHECK(!low_batt);
+    CHECK(bl_attr_eq(bl1, "brightness", "640\n"));
+    CHECK(bl_attr_eq(bl1, "bl_power", "0\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "640\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "0\n"));
+
+    /* Low-battery wake keeps both backlights dark (brightness == 0, bl_power == 4). */
+    init_sysfs_dir("bl_low_batt", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_low_batt", "backlight1", "1000\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_low_batt", "backlight0", "1000\n", "0\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx_low = {
+        .epoch = 1000000,
+        .step_per_cycle = { 5400 },
+        .voltage_after = { 3400000L },
+        .charger_online_after = { false },
+        .wake_pending_after = { false },
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx_low;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = 1000;
+    paths.second_panel_shows = true;
+
+    low_batt = false;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx_low, &low_batt) == 0);
+    CHECK(low_batt);
+    CHECK(bl_attr_eq(bl1, "brightness", "0\n"));
+    CHECK(bl_attr_eq(bl1, "bl_power", "4\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "0\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "4\n"));
+
+    /* Failed suspend (even after DRM resume cleared bl_power): bl_power == 4 and
+       brightness == target_raw restored so subsequent SCREEN_ON lights cleanly. */
+    init_sysfs_dir("bl_fail_on", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_fail_on", "backlight1", "700\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_fail_on", "backlight0", "700\n", "0\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx_fail = {
+        .epoch = 1000000,
+        .fail_on_cycle = 0,
+        .fail_errno = EBUSY,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .drm_resume_before_fail = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx_fail;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = 750;
+    paths.second_panel_shows = true;
+
+    low_batt = true;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx_fail, &low_batt) == -1);
+    CHECK(!low_batt);
+    CHECK(ctx_fail.saw_zero_brightness[0]);
+    CHECK(ctx_fail.saw_second_zero_brightness[0]);
+    CHECK(bl_attr_eq(bl1, "bl_power", "4\n"));
+    CHECK(bl_attr_eq(bl1, "brightness", "750\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "4\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "750\n"));
+
+    /* Failed suspend with second_panel_shows = false leaves secondary brightness at 0. */
+    init_sysfs_dir("bl_fail_off", true, &paths, ps, state, epoch, alarm);
+    init_backlight_dir("bl_fail_off", "backlight1", "700\n", "0\n", bl1, sizeof(bl1));
+    init_backlight_dir("bl_fail_off", "backlight0", "700\n", "0\n", bl0, sizeof(bl0));
+
+    test_suspend_ctx ctx_fail_off = {
+        .epoch = 1000000,
+        .fail_on_cycle = 0,
+        .fail_errno = EBUSY,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .backlight_dir = bl1,
+        .second_backlight_dir = bl0,
+        .simulate_drm_resume = true,
+        .drm_resume_before_fail = true,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx_fail_off;
+    paths.backlight_dir = bl1;
+    paths.second_backlight_dir = bl0;
+    paths.restore_brightness_raw = 750;
+    paths.second_panel_shows = false;
+
+    low_batt = true;
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx_fail_off, &low_batt) == -1);
+    CHECK(!low_batt);
+    CHECK(bl_attr_eq(bl1, "bl_power", "4\n"));
+    CHECK(bl_attr_eq(bl1, "brightness", "750\n"));
+    CHECK(bl_attr_eq(bl0, "bl_power", "4\n"));
+    CHECK(bl_attr_eq(bl0, "brightness", "0\n"));
+}
+
 int main(void) {
     t_init();
-    test_voltage_now_parsing();
+    test_voltage_parsing();
     test_user_wake_and_missing_rtc();
     test_rtc_rearm_then_low_battery_wake();
+    test_rtc_rearm_voltage_avg_only();
     test_rtc_coinciding_user_wake();
     test_low_battery_with_and_without_charger();
     test_suspend_failure_clears_wakealarm();
     test_missing_since_epoch_never_arms_wakealarm();
+    test_backlight_two_cycle_and_second_panel();
+    test_backlight_saved_fallback_low_batt_and_fail();
     printf("xylem-power-test: ok\n");
     return 0;
 }

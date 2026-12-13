@@ -19397,7 +19397,7 @@ typedef struct {
     int warn_at[JW_LOW_BATTERY_WARNINGS];   /* highest first */
     bool warned[JW_LOW_BATTERY_WARNINGS];
     int low_samples;                        /* in a row, at or under the threshold */
-    int low_uv_samples;                     /* in a row, voltage_now < low_battery_awake_uv off-charger */
+    int low_uv_samples;                     /* in a row, voltage < low_battery_awake_uv off-charger */
     long long next_ms;
     long long seen_resume_ms;
     char battery_dir[JW_POWER_SUPPLY_PATH_MAX];

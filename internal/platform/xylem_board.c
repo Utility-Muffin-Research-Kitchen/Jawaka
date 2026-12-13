@@ -61,8 +61,10 @@ const jw_xylem_board jw_xylem_boards[] = {
         .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
         /* sdmmc2 (sdmmc1 is the Wi-Fi). */
         .secondary_mmc = "fe000000.mmc",
-        /* Disabled until measured under load on hardware; asleep 90-minute
-           RTC wake checks still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
+        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
+           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
+           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
+           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
         .low_battery_awake_uv = 0,
     },
     {
@@ -127,8 +129,10 @@ const jw_xylem_board jw_xylem_boards[] = {
         /* A hall sensor in the lower half; it wakes the unit when the lid
            opens (the device tree's wakeup-source). */
         .lid_name = "gpio-keys-hall",
-        /* Disabled until measured under load on hardware; asleep 90-minute
-           RTC wake checks still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
+        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
+           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
+           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
+           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
         .low_battery_awake_uv = 0,
     },
 };

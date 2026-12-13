@@ -26,7 +26,9 @@
 #endif
 
 #define JW_POWER_SUPPLY_PATH_MAX 256
+#ifndef JW_XYLEM_LOW_BATTERY_UV
 #define JW_XYLEM_LOW_BATTERY_UV  3500000L
+#endif
 
 /* <dir>/<attr> as one line without its trailing whitespace. 0 on success. */
 static inline int jw_power_supply_read_line(const char *dir, const char *attr,
@@ -151,14 +153,20 @@ static inline const char *jw_power_supply_battery_dir(char *cache) {
     return jw_power_supply_battery_dir_in(JW_POWER_SUPPLY_SYSFS_DIR, cache);
 }
 
-/* Instant battery voltage in microvolts inside `sysfs_dir`, or false when
-   absent or <= 0. */
+/* Battery voltage in microvolts inside `sysfs_dir`, or false when absent or
+   <= 0. Reads `voltage_now` first and falls back to `voltage_avg` when
+   `voltage_now` is missing, unparseable, or <= 0 (mainline rk817-battery
+   exposes `voltage_avg` only). */
 static inline bool jw_power_supply_battery_voltage_uv_in(const char *sysfs_dir,
                                                            char *cache,
                                                            long *out_uv) {
     long uv = 0;
     const char *dir = jw_power_supply_battery_dir_in(sysfs_dir, cache);
-    if (!dir || !jw_power_supply_read_long(dir, "voltage_now", &uv) || uv <= 0) {
+    if (!dir) {
+        return false;
+    }
+    if ((!jw_power_supply_read_long(dir, "voltage_now", &uv) || uv <= 0) &&
+        (!jw_power_supply_read_long(dir, "voltage_avg", &uv) || uv <= 0)) {
         return false;
     }
     if (out_uv) {
@@ -167,7 +175,8 @@ static inline bool jw_power_supply_battery_voltage_uv_in(const char *sysfs_dir,
     return true;
 }
 
-/* Instant battery voltage in microvolts, or false when absent or <= 0. */
+/* Battery voltage in microvolts, or false when absent or <= 0 (reads
+   `voltage_now` with fallback to `voltage_avg`). */
 static inline bool jw_power_supply_battery_voltage_uv(char *cache, long *out_uv) {
     return jw_power_supply_battery_voltage_uv_in(JW_POWER_SUPPLY_SYSFS_DIR,
                                                    cache, out_uv);

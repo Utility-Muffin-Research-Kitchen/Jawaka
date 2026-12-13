@@ -122,8 +122,12 @@ void jw_mlp1_xylem_usb_storage_cancel(void);
 int  jw_mlp1_xylem_suspend(int restore_brightness_raw);
 
 /* Period (90 minutes) and slack for the asleep RTC battery-check wakealarm. */
+#ifndef JW_XYLEM_RTC_WAKEALARM_SECONDS
 #define JW_XYLEM_RTC_WAKEALARM_SECONDS       5400L
+#endif
+#ifndef JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS
 #define JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS 5L
+#endif
 
 /* Predicate checked after an RTC wakealarm wake before re-entering `mem`.
    Return true when user wake input (lid opened, power key, or gamepad event)
@@ -131,7 +135,8 @@ int  jw_mlp1_xylem_suspend(int restore_brightness_raw);
 typedef bool (*jw_mlp1_xylem_wake_pending_fn)(void *userdata);
 
 /* Overridable paths for testing the suspend + 90-minute RTC wakealarm loop
-   without hardware or root. NULL fields use the real sysfs paths. */
+   without hardware or root. NULL fields use the real sysfs paths. Optional
+   backlight fields manage panel blanking/brightness across suspend cycles. */
 typedef struct {
     const char *power_state_path;
     const char *rtc_since_epoch_path;
@@ -139,6 +144,10 @@ typedef struct {
     const char *power_supply_dir;
     int (*write_mem)(const char *path, void *userdata);
     void *write_mem_userdata;
+    const char *backlight_dir;
+    const char *second_backlight_dir;
+    int restore_brightness_raw;
+    bool second_panel_shows;
 } jw_mlp1_xylem_suspend_paths;
 
 /* Set or clear the wake-input predicate consulted by jw_mlp1_xylem_suspend(). */
