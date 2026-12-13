@@ -94,8 +94,8 @@ static void test_voltage_parsing(void) {
     CHECK(uv == 3690000L);
 
     CHECK(JW_XYLEM_LOW_BATTERY_UV == 3500000L);
-    CHECK(jw_xylem_board_by_id("mlp1")->low_battery_awake_uv == 0);
-    CHECK(jw_xylem_board_by_id("rgdsplus")->low_battery_awake_uv == 0);
+    CHECK(jw_xylem_board_by_id("mlp1")->low_battery_awake_uv == 3500000L);
+    CHECK(jw_xylem_board_by_id("rgdsplus")->low_battery_awake_uv == 3350000L);
 }
 
 typedef struct {
@@ -759,9 +759,57 @@ static void test_backlight_saved_fallback_low_batt_and_fail(void) {
     CHECK(bl_attr_eq(bl0, "brightness", "0\n"));
 }
 
+static void test_awake_voltage_cutoff(void) {
+    bool invalid = true;
+    CHECK(jw_power_supply_parse_awake_uv(NULL, 3350000L, &invalid) == 3350000L && !invalid);
+    CHECK(jw_power_supply_parse_awake_uv("", 3500000L, &invalid) == 3500000L && !invalid);
+    CHECK(jw_power_supply_parse_awake_uv("0", 3350000L, &invalid) == 0L && !invalid);
+    CHECK(jw_power_supply_parse_awake_uv("3350000", 0L, &invalid) == 3350000L && !invalid);
+    CHECK(jw_power_supply_parse_awake_uv("4500000", 3350000L, &invalid) == 4500000L && !invalid);
+    CHECK(jw_power_supply_parse_awake_uv("-1", 3350000L, &invalid) == 3350000L && invalid);
+    CHECK(jw_power_supply_parse_awake_uv("bad", 3500000L, &invalid) == 3500000L && invalid);
+    CHECK(jw_power_supply_parse_awake_uv("9999999", 3350000L, &invalid) == 3350000L && invalid);
+
+    /* 3 consecutive low samples trigger on sample 3; recovery resets the count. */
+    int samples = 0;
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3349999L));
+    CHECK(samples == 1);
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3340000L));
+    CHECK(samples == 2);
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3350000L));
+    CHECK(samples == 0);
+
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3340000L));
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3330000L));
+    CHECK(jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, true, 3320000L));
+    CHECK(samples == 3);
+
+    /* Charger online, non-discharging status, missing voltage, or disabled threshold resets. */
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 1, true, 3100000L));
+    CHECK(samples == 0);
+
+    samples = 2;
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, false, 0, true, 3100000L));
+    CHECK(samples == 0);
+
+    samples = 2;
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3350000L, true, 0, false, 0));
+    CHECK(samples == 0);
+
+    samples = 2;
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 0L, true, 0, true, 3100000L));
+    CHECK(samples == 0);
+
+    /* Missing charger supply (charger == -1) while discharging still triggers after 3 samples. */
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3500000L, true, -1, true, 3490000L));
+    CHECK(!jw_power_supply_awake_voltage_step(&samples, 3500000L, true, -1, true, 3490000L));
+    CHECK(jw_power_supply_awake_voltage_step(&samples, 3500000L, true, -1, true, 3490000L));
+}
+
 int main(void) {
     t_init();
     test_voltage_parsing();
+    test_awake_voltage_cutoff();
     test_user_wake_and_missing_rtc();
     test_rtc_rearm_then_low_battery_wake();
     test_rtc_rearm_voltage_avg_only();
