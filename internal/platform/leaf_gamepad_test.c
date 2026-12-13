@@ -144,7 +144,51 @@ int main(void) {
                jw_xylem_board_backlight_range(m, 0) == r140);
         const jw_xylem_backlight_range *ds =
             jw_xylem_board_backlight_range(jw_xylem_board_by_id("rgdsplus"), 1666);
-        expect("rgdsplus keeps raw 160 to 1666", ds->raw_min == 160 && ds->raw_max == 1666);
+        expect("rgdsplus uses raw 75 to 1666 with 1.8 power curve",
+               ds->raw_min == 75 && ds->raw_max == 1666 && ds->gamma_x100 == 180);
+        expect("rgdsplus endpoints and midpoint",
+               jw_xylem_backlight_percent_to_raw(ds, -5) == 75 &&
+               jw_xylem_backlight_percent_to_raw(ds, 0) == 75 &&
+               jw_xylem_backlight_percent_to_raw(ds, 50) == 532 &&
+               jw_xylem_backlight_percent_to_raw(ds, 100) == 1666 &&
+               jw_xylem_backlight_percent_to_raw(ds, 105) == 1666 &&
+               jw_xylem_backlight_raw_to_percent(ds, -1) == -1 &&
+               jw_xylem_backlight_raw_to_percent(ds, 0) == 0 &&
+               jw_xylem_backlight_raw_to_percent(ds, 75) == 0 &&
+               jw_xylem_backlight_raw_to_percent(ds, 532) == 50 &&
+               jw_xylem_backlight_raw_to_percent(ds, 1666) == 100 &&
+               jw_xylem_backlight_raw_to_percent(ds, 2000) == 100);
+        {
+            bool mono = true;
+            bool roundtrip = true;
+            int prev = -1;
+            for (int p = 0; p <= 100; p++) {
+                int raw = jw_xylem_backlight_percent_to_raw(ds, p);
+                if (raw <= prev) {
+                    mono = false;
+                }
+                prev = raw;
+                if (jw_xylem_backlight_raw_to_percent(ds, raw) != p) {
+                    roundtrip = false;
+                }
+            }
+            expect("rgdsplus curve is strictly monotonic across 0..100", mono);
+            expect("rgdsplus curve round-trips every integer percent 0..100", roundtrip);
+        }
+        expect("mlp1 stays linear",
+               r140->gamma_x100 == 0 && r255->gamma_x100 == 0 &&
+               jw_xylem_backlight_percent_to_raw(r140, 0) == 0 &&
+               jw_xylem_backlight_percent_to_raw(r140, 50) == 22 &&
+               jw_xylem_backlight_percent_to_raw(r140, 100) == 43 &&
+               jw_xylem_backlight_raw_to_percent(r140, 0) == 0 &&
+               jw_xylem_backlight_raw_to_percent(r140, 22) == 51 &&
+               jw_xylem_backlight_raw_to_percent(r140, 43) == 100 &&
+               jw_xylem_backlight_percent_to_raw(r255, 0) == 56 &&
+               jw_xylem_backlight_percent_to_raw(r255, 50) == 96 &&
+               jw_xylem_backlight_percent_to_raw(r255, 100) == 135 &&
+               jw_xylem_backlight_raw_to_percent(r255, 56) == 0 &&
+               jw_xylem_backlight_raw_to_percent(r255, 96) == 51 &&
+               jw_xylem_backlight_raw_to_percent(r255, 135) == 100);
     }
     expect("mlp1 is found by its pad's name",
            jw_leaf_pad_is_pad(mlp1(), "retrogame_joypad", NULL));

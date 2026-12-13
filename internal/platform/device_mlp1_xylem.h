@@ -121,4 +121,49 @@ void jw_mlp1_xylem_usb_storage_cancel(void);
    resumed. The caller suspends and resumes the PulseAudio sink around it. */
 int  jw_mlp1_xylem_suspend(int restore_brightness_raw);
 
+/* Period (90 minutes) and slack for the asleep RTC battery-check wakealarm. */
+#ifndef JW_XYLEM_RTC_WAKEALARM_SECONDS
+#define JW_XYLEM_RTC_WAKEALARM_SECONDS       5400L
+#endif
+#ifndef JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS
+#define JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS 5L
+#endif
+
+/* Predicate checked after an RTC wakealarm wake before re-entering `mem`.
+   Return true when user wake input (lid opened, power key, or gamepad event)
+   is pending so the device wakes instead of going back to sleep. */
+typedef bool (*jw_mlp1_xylem_wake_pending_fn)(void *userdata);
+
+/* Overridable paths for testing the suspend + 90-minute RTC wakealarm loop
+   without hardware or root. NULL fields use the real sysfs paths. Optional
+   backlight fields manage panel blanking/brightness across suspend cycles. */
+typedef struct {
+    const char *power_state_path;
+    const char *rtc_since_epoch_path;
+    const char *rtc_wakealarm_path;
+    const char *power_supply_dir;
+    int (*write_mem)(const char *path, void *userdata);
+    void *write_mem_userdata;
+    const char *backlight_dir;
+    const char *second_backlight_dir;
+    int restore_brightness_raw;
+    bool second_panel_shows;
+} jw_mlp1_xylem_suspend_paths;
+
+/* Set or clear the wake-input predicate consulted by jw_mlp1_xylem_suspend(). */
+void jw_mlp1_xylem_set_wake_pending_cb(jw_mlp1_xylem_wake_pending_fn cb,
+                                       void *userdata);
+
+/* Run the suspend + 90-minute RTC wakealarm loop. Sets `*out_low_battery` to
+   true when a wake measures battery < 3.50 V off-charger. Returns 0 when the
+   kernel suspended and exited cleanly, or -1 when suspend failed. */
+int  jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
+                                jw_mlp1_xylem_wake_pending_fn wake_pending,
+                                void *userdata,
+                                bool *out_low_battery);
+
+/* True once when the last jw_mlp1_xylem_suspend() exited because a wake
+   measured battery voltage < 3.50 V while not on a charger. */
+bool jw_mlp1_xylem_take_low_battery_wake(void);
+
 #endif /* JW_PLATFORM_DEVICE_MLP1_XYLEM_H */

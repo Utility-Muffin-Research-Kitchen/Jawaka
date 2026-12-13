@@ -45,6 +45,7 @@ void jw_xylem_lid_watch_tick(jw_xylem_lid_watch *watch, uint64_t now_ms);
    and the same for one that has opened and is still open. */
 bool jw_xylem_lid_watch_take_closed(jw_xylem_lid_watch *watch);
 bool jw_xylem_lid_watch_take_opened(jw_xylem_lid_watch *watch);
+bool jw_xylem_lid_watch_opened(const jw_xylem_lid_watch *watch);
 
 void jw_xylem_lid_watch_shutdown(jw_xylem_lid_watch *watch);
 

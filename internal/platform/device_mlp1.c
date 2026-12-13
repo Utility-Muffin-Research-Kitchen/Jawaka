@@ -1141,6 +1141,10 @@ static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
 /* Map raw backlight value (56-135; on xylem the table's range) to 0-100% for
    the user-facing OSD. */
 static int jw__brightness_raw_to_percent(int raw, int max_raw) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_backlight_raw_to_percent(
+        jw_xylem_board_backlight_range(NULL, max_raw), raw);
+#else
     (void)max_raw;
     if (raw < 0) {
         return -1;
@@ -1150,16 +1154,22 @@ static int jw__brightness_raw_to_percent(int raw, int max_raw) {
 
     int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
     return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) * 100 + range / 2) / range;
+#endif
 }
 
 /* Map 0-100% OSD value to the usable raw range (56-135; on xylem the table's). */
 static int jw__brightness_percent_to_raw(int percent, int max_raw) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_backlight_percent_to_raw(
+        jw_xylem_board_backlight_range(NULL, max_raw), percent);
+#else
     (void)max_raw;
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
 
     int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
     return JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) + (percent * range + 50) / 100;
+#endif
 }
 
 static int jw__mlp1_get_brightness_percent(void) {

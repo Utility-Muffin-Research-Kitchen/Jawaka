@@ -2341,6 +2341,43 @@ void jw_input_proxy_flush(jw_input_proxy *proxy) {
     jw__api_unlock(data);
 }
 
+static bool jw__fd_readable_now(int fd) {
+    if (fd < 0) {
+        return false;
+    }
+    struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+    return poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) != 0;
+}
+
+bool jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms) {
+    if (!proxy || !proxy->enabled || !proxy->backend_data) {
+        return false;
+    }
+    jw_mlp1_input_proxy_data *data = jw__api_lock(proxy);
+    bool pending = data->power_edge_count > 0 || data->power_held;
+    if (!pending && since_ms > 0) {
+        uint64_t now = jw__monotonic_ms();
+        if (now >= data->last_activity_ms && (now - data->last_activity_ms) < since_ms) {
+            pending = true;
+        }
+    }
+    if (!pending && !data->input_fd_failed && jw__fd_readable_now(data->input_fd)) {
+        pending = true;
+    }
+    if (!pending && !data->power_fd_failed && jw__fd_readable_now(data->power_fd)) {
+        pending = true;
+    }
+#ifdef JW_OS_XYLEM
+    for (int i = 0; !pending && i < data->source_count; i++) {
+        if (!data->sources[i].failed && jw__fd_readable_now(data->sources[i].fd)) {
+            pending = true;
+        }
+    }
+#endif
+    jw__api_unlock(data);
+    return pending;
+}
+
 void jw_input_proxy_configure_menu(jw_input_proxy *proxy,
                                   jw_input_menu_config config) {
     if (!proxy) return;

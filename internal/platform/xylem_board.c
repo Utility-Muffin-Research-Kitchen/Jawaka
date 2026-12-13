@@ -2,6 +2,7 @@
 
 #include "internal/platform/platform_id.h"
 
+#include <math.h>
 #include <string.h>
 
 /* Measured on the units; see umrk-workspace/plans/xylem/utilities.md for each
@@ -46,8 +47,8 @@ const jw_xylem_board jw_xylem_boards[] = {
            - Stock's tree: 256 levels, 0 to 220, max_brightness 255. */
         .backlight = "/sys/class/backlight/backlight",
         .backlight_ranges = {
-            { .max_brightness = 140, .raw_min = 0, .raw_max = 43 },
-            { .max_brightness = 255, .raw_min = 56, .raw_max = 135 },
+            { .max_brightness = 140, .raw_min = 0, .raw_max = 43, .gamma_x100 = 0 },
+            { .max_brightness = 255, .raw_min = 56, .raw_max = 135, .gamma_x100 = 0 },
         },
         /* rk817_ext is card 0 on mainline. The one speaker is fed from the
            codec's headphone outputs, so "Playback Mux" stays HP whatever plays:
@@ -60,6 +61,11 @@ const jw_xylem_board jw_xylem_boards[] = {
         .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
         /* sdmmc2 (sdmmc1 is the Wi-Fi). */
         .secondary_mmc = "fe000000.mmc",
+        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
+           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
+           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
+           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
+        .low_battery_awake_uv = 0,
     },
     {
         .id = "rgdsplus",
@@ -103,13 +109,11 @@ const jw_xylem_board jw_xylem_boards[] = {
             .right_stick = { .loaded = false },
         },
         /* The top panel (DSI-2) is backlight1's, the bottom one (DSI-1)
-           backlight0's. The kernel's own brightness table (no levels in the
-           tree) is perceptual, so percent maps straight onto it; the dark end
-           isn't measured yet, so the floor is well above where a PWM backlight
-           could stop lighting. */
+           backlight0's. Measured on burrow: the panels go dark below ~75 of
+           1666, and steps look even to the eye along a 1.8 power curve. */
         .backlight = "/sys/class/backlight/backlight1",
         .backlight_ranges = {
-            { .max_brightness = 1666, .raw_min = 160, .raw_max = 1666 },
+            { .max_brightness = 1666, .raw_min = 75, .raw_max = 1666, .gamma_x100 = 180 },
         },
         .second_backlight = "/sys/class/backlight/backlight0",
         .connector = "DSI-2",
@@ -125,6 +129,11 @@ const jw_xylem_board jw_xylem_boards[] = {
         /* A hall sensor in the lower half; it wakes the unit when the lid
            opens (the device tree's wakeup-source). */
         .lid_name = "gpio-keys-hall",
+        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
+           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
+           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
+           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
+        .low_battery_awake_uv = 0,
     },
 };
 const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);
@@ -154,4 +163,58 @@ const jw_xylem_backlight_range *jw_xylem_board_backlight_range(const jw_xylem_bo
         }
     }
     return &board->backlight_ranges[0];
+}
+
+int jw_xylem_backlight_percent_to_raw(const jw_xylem_backlight_range *r, int percent) {
+    if (!r) {
+        return -1;
+    }
+    if (percent <= 0) {
+        return r->raw_min;
+    }
+    if (percent >= 100) {
+        return r->raw_max;
+    }
+    int range = r->raw_max - r->raw_min;
+    if (range <= 0) {
+        return r->raw_min;
+    }
+    if (r->gamma_x100 > 0 && r->gamma_x100 != 100) {
+        double gamma = (double)r->gamma_x100 / 100.0;
+        int raw = r->raw_min + (int)ceil((double)range * pow((double)percent / 100.0, gamma) - 1e-9);
+        if (raw < r->raw_min) {
+            raw = r->raw_min;
+        }
+        if (raw > r->raw_max) {
+            raw = r->raw_max;
+        }
+        return raw;
+    }
+    return r->raw_min + (percent * range + 50) / 100;
+}
+
+int jw_xylem_backlight_raw_to_percent(const jw_xylem_backlight_range *r, int raw) {
+    if (raw < 0 || !r || r->raw_max <= r->raw_min) {
+        return -1;
+    }
+    if (raw <= r->raw_min) {
+        return 0;
+    }
+    if (raw >= r->raw_max) {
+        return 100;
+    }
+    int range = r->raw_max - r->raw_min;
+    if (r->gamma_x100 > 0 && r->gamma_x100 != 100) {
+        double gamma = (double)r->gamma_x100 / 100.0;
+        double norm = (double)(raw - r->raw_min) / (double)range;
+        int percent = (int)floor(100.0 * pow(norm, 1.0 / gamma) + 1e-9);
+        if (percent < 0) {
+            percent = 0;
+        }
+        if (percent > 100) {
+            percent = 100;
+        }
+        return percent;
+    }
+    return ((raw - r->raw_min) * 100 + range / 2) / range;
 }

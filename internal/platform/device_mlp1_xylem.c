@@ -119,9 +119,9 @@ int jw_mlp1_xylem_blank(bool blank) {
     const jw_xylem_board *board = jw_xylem_board_current();
     atomic_store(&s_screen_blanked, blank);
     if (board->second_backlight) {
-        if (blank) {
+        if (blank || !atomic_load(&s_second_panel_shows)) {
             (void)jw__xylem_backlight_write(board->second_backlight, "bl_power", 4);
-        } else if (atomic_load(&s_second_panel_shows)) {
+        } else {
             jw__xylem_second_panel_light(board, true);
         }
     }
@@ -558,7 +558,272 @@ bool jw_mlp1_xylem_sink_open(void) {
 
 /* ── Sleep ──────────────────────────────────────────────────────────────── */
 
+#ifndef JW_XYLEM_POWER_STATE_PATH
+#define JW_XYLEM_POWER_STATE_PATH "/sys/power/state"
+#endif
+#ifndef JW_XYLEM_RTC_SINCE_EPOCH_PATH
+#define JW_XYLEM_RTC_SINCE_EPOCH_PATH "/sys/class/rtc/rtc0/since_epoch"
+#endif
+#ifndef JW_XYLEM_RTC_WAKEALARM_PATH
+#define JW_XYLEM_RTC_WAKEALARM_PATH "/sys/class/rtc/rtc0/wakealarm"
+#endif
+
+static jw_mlp1_xylem_wake_pending_fn s_wake_pending_cb = NULL;
+static void *s_wake_pending_userdata = NULL;
+static atomic_bool s_xylem_low_battery_wake = false;
+
+static int jw__xylem_write_sysfs_str(const char *path, const char *str) {
+    if (!path || !str) {
+        return -1;
+    }
+    int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    size_t len = strlen(str);
+    ssize_t written = write(fd, str, len);
+    int saved_errno = errno;
+    if (close(fd) != 0 && written == (ssize_t)len) {
+        saved_errno = errno;
+        written = -1;
+    }
+    errno = saved_errno;
+    return written == (ssize_t)len ? 0 : -1;
+}
+
+static bool jw__xylem_read_long_long(const char *path, long long *out) {
+    if (!path || !out) {
+        return false;
+    }
+    FILE *fp = fopen(path, "re");
+    if (!fp) {
+        return false;
+    }
+    char line[64];
+    char *got = fgets(line, sizeof(line), fp);
+    fclose(fp);
+    if (!got || !line[0]) {
+        return false;
+    }
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' ||
+                       line[len - 1] == ' ' || line[len - 1] == '\t')) {
+        line[--len] = '\0';
+    }
+    if (!line[0]) {
+        return false;
+    }
+    char *end = NULL;
+    long long val = strtoll(line, &end, 10);
+    if (end == line || *end != '\0') {
+        return false;
+    }
+    *out = val;
+    return true;
+}
+
+static int jw__xylem_write_mem(const char *path, int *out_errno) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        if (out_errno) {
+            *out_errno = errno;
+        }
+        return -1;
+    }
+    ssize_t written = write(fd, "mem\n", 4);
+    int saved_errno = errno;
+    close(fd);
+    if (out_errno) {
+        *out_errno = saved_errno;
+    }
+    return written == 4 ? 0 : -1;
+}
+
+void jw_mlp1_xylem_set_wake_pending_cb(jw_mlp1_xylem_wake_pending_fn cb,
+                                       void *userdata) {
+    s_wake_pending_cb = cb;
+    s_wake_pending_userdata = userdata;
+}
+
+bool jw_mlp1_xylem_take_low_battery_wake(void) {
+    return atomic_exchange(&s_xylem_low_battery_wake, false);
+}
+
+int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
+                               jw_mlp1_xylem_wake_pending_fn wake_pending,
+                               void *userdata,
+                               bool *out_low_battery) {
+    if (out_low_battery) {
+        *out_low_battery = false;
+    }
+    const char *power_state = (paths && paths->power_state_path)
+        ? paths->power_state_path : JW_XYLEM_POWER_STATE_PATH;
+    const char *since_epoch_path = (paths && paths->rtc_since_epoch_path)
+        ? paths->rtc_since_epoch_path : JW_XYLEM_RTC_SINCE_EPOCH_PATH;
+    const char *wakealarm_path = (paths && paths->rtc_wakealarm_path)
+        ? paths->rtc_wakealarm_path : JW_XYLEM_RTC_WAKEALARM_PATH;
+    const char *ps_dir = (paths && paths->power_supply_dir)
+        ? paths->power_supply_dir : JW_POWER_SUPPLY_SYSFS_DIR;
+
+    char battery_dir[JW_POWER_SUPPLY_PATH_MAX] = "";
+    char alarm_buf[32];
+    snprintf(alarm_buf, sizeof(alarm_buf), "+%ld\n", JW_XYLEM_RTC_WAKEALARM_SECONDS);
+
+    const char *backlight_dir = (paths && paths->backlight_dir) ? paths->backlight_dir : NULL;
+    const char *second_backlight_dir =
+        (backlight_dir && paths->second_backlight_dir) ? paths->second_backlight_dir : NULL;
+    int target_raw = 0;
+    if (backlight_dir) {
+        int saved_raw = jw__xylem_backlight_read(backlight_dir, "brightness");
+        target_raw = paths->restore_brightness_raw > 0
+            ? paths->restore_brightness_raw : saved_raw;
+        if (jw__xylem_backlight_write(backlight_dir, "bl_power", 4) != 0) {
+            jw_log_warn("platform: backlight powerdown before suspend failed: %s",
+                        strerror(errno));
+        }
+        if (jw__xylem_backlight_write(backlight_dir, "brightness", 0) != 0) {
+            jw_log_warn("platform: backlight zero before suspend failed: %s",
+                        strerror(errno));
+        }
+        if (second_backlight_dir) {
+            if (jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4) != 0) {
+                jw_log_warn("platform: second panel's backlight off before suspend failed: %s",
+                            strerror(errno));
+            }
+            if (jw__xylem_backlight_write(second_backlight_dir, "brightness", 0) != 0) {
+                jw_log_warn("platform: second panel's backlight zero before suspend failed: %s",
+                            strerror(errno));
+            }
+        }
+    }
+
+    int loop_rc = 0;
+    bool loop_low_battery = false;
+
+    for (;;) {
+        long before_uv = 0;
+        if (jw_power_supply_battery_voltage_uv_in(ps_dir, battery_dir, &before_uv)) {
+            jw_log_info("sleep: battery before suspend: %ld uV (%.3f V)",
+                        before_uv, (double)before_uv / 1000000.0);
+        } else {
+            jw_log_info("sleep: battery voltage before suspend unavailable");
+        }
+
+        long long before_epoch = -1;
+        bool have_before_epoch = jw__xylem_read_long_long(since_epoch_path, &before_epoch);
+        (void)jw__xylem_write_sysfs_str(wakealarm_path, "0\n");
+        bool alarm_armed = have_before_epoch &&
+                           jw__xylem_write_sysfs_str(wakealarm_path, alarm_buf) == 0;
+
+        int saved_errno = 0;
+        int rc;
+        if (paths && paths->write_mem) {
+            errno = 0;
+            rc = paths->write_mem(power_state, paths->write_mem_userdata);
+            saved_errno = errno ? errno : EIO;
+        } else {
+            rc = jw__xylem_write_mem(power_state, &saved_errno);
+        }
+
+        /* Always clear wakealarm on return, whether `mem` suspended or failed. */
+        (void)jw__xylem_write_sysfs_str(wakealarm_path, "0\n");
+
+        if (rc != 0) {
+            jw_log_warn("platform: suspend to RAM failed: %s", strerror(saved_errno));
+            loop_rc = -1;
+            break;
+        }
+
+        long after_uv = 0;
+        bool have_after_uv = jw_power_supply_battery_voltage_uv_in(ps_dir, battery_dir, &after_uv);
+        if (have_after_uv) {
+            jw_log_info("sleep: battery after wake: %ld uV (%.3f V)",
+                        after_uv, (double)after_uv / 1000000.0);
+        } else {
+            jw_log_info("sleep: battery voltage after wake unavailable");
+        }
+
+        int charger = jw_power_supply_charger_online_in(ps_dir);
+        if (have_after_uv && after_uv < JW_XYLEM_LOW_BATTERY_UV && charger != 1) {
+            jw_log_warn("sleep: low battery on wake (%ld uV < %ld uV, charger=%d); powering off",
+                        after_uv, JW_XYLEM_LOW_BATTERY_UV, charger);
+            loop_low_battery = true;
+            loop_rc = 0;
+            break;
+        }
+
+        long long after_epoch = -1;
+        bool have_after_epoch = jw__xylem_read_long_long(since_epoch_path, &after_epoch);
+        bool rtc_deadline = alarm_armed && have_after_epoch &&
+                            after_epoch >= before_epoch + JW_XYLEM_RTC_WAKEALARM_SECONDS -
+                                           JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS;
+        if (rtc_deadline) {
+            if (wake_pending && wake_pending(userdata)) {
+                jw_log_info("sleep: RTC wakealarm coincided with user wake input; waking");
+                loop_rc = 0;
+                break;
+            }
+            jw_log_info("sleep: 90-minute RTC wakealarm check ok; returning to sleep");
+            continue;
+        }
+
+        loop_rc = 0;
+        break;
+    }
+
+    if (backlight_dir) {
+        if (loop_rc == 0 && !loop_low_battery) {
+            if (target_raw > 0 &&
+                jw__xylem_backlight_write(backlight_dir, "brightness", target_raw) != 0) {
+                jw_log_warn("platform: brightness restore after suspend failed: %s",
+                            strerror(errno));
+            }
+            if (second_backlight_dir) {
+                if (paths->second_panel_shows) {
+                    if (target_raw > 0) {
+                        (void)jw__xylem_backlight_write(second_backlight_dir,
+                                                        "brightness", target_raw);
+                    }
+                    if (jw__xylem_backlight_write(second_backlight_dir, "bl_power", 0) != 0) {
+                        jw_log_warn("platform: second panel's backlight on failed: %s",
+                                    strerror(errno));
+                    }
+                } else {
+                    (void)jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4);
+                }
+            }
+            if (jw__xylem_backlight_write(backlight_dir, "bl_power", 0) != 0) {
+                jw_log_warn("platform: backlight unblank after suspend failed: %s",
+                            strerror(errno));
+            }
+        } else if (loop_rc != 0) {
+            (void)jw__xylem_backlight_write(backlight_dir, "bl_power", 4);
+            if (second_backlight_dir) {
+                (void)jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4);
+            }
+            if (target_raw > 0) {
+                (void)jw__xylem_backlight_write(backlight_dir, "brightness", target_raw);
+                if (second_backlight_dir && paths->second_panel_shows) {
+                    (void)jw__xylem_backlight_write(second_backlight_dir,
+                                                    "brightness", target_raw);
+                }
+            }
+        } else {
+            (void)jw__xylem_backlight_write(backlight_dir, "bl_power", 4);
+            if (second_backlight_dir) {
+                (void)jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4);
+            }
+        }
+    }
+
+    if (out_low_battery) {
+        *out_low_battery = loop_low_battery;
+    }
+    return loop_rc;
+}
+
 int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
+    atomic_store(&s_xylem_low_battery_wake, false);
     /* The LED ring's chip stays powered through suspend (a GPIO hog holds its
        enable line), so it would stay lit: put it to sleep. jawaka-ledd sees
        the resume and sets the chip up again. No chip, or a kernel driver
@@ -579,31 +844,23 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
                     strerror(errno));
     }
     jw_xylem_radio_suspend();
-    int rc = -1;
-    int saved_errno = 0;
-    int fd = open("/sys/power/state", O_WRONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        rc = write(fd, "mem\n", 4) == 4 ? 0 : -1;   /* blocks until resume */
-        saved_errno = errno;
-        close(fd);
-    } else {
-        saved_errno = errno;
+    const jw_xylem_board *board = jw_xylem_board_current();
+    jw_mlp1_xylem_suspend_paths paths = {
+        .backlight_dir = board->backlight,
+        .second_backlight_dir = board->second_backlight,
+        .restore_brightness_raw = restore_brightness_raw,
+        .second_panel_shows = atomic_load(&s_second_panel_shows),
+    };
+    bool low_battery = false;
+    int rc = jw_mlp1_xylem_suspend_loop(&paths, s_wake_pending_cb,
+                                        s_wake_pending_userdata, &low_battery);
+    atomic_store(&s_xylem_low_battery_wake, low_battery);
+    if (rc == 0 && !low_battery) {
+        atomic_store(&s_screen_blanked, false);
     }
-    if (rc != 0) {
-        jw_log_warn("platform: suspend to RAM failed: %s", strerror(saved_errno));
+    if (!low_battery) {
+        jw_xylem_radio_resume();
     }
-    if (jw_mlp1_xylem_blank(false) != 0) {
-        jw_log_warn("platform: backlight unblank after suspend failed: %s",
-                    strerror(errno));
-    }
-    if (restore_brightness_raw > 0 &&
-        jw__xylem_backlight_write(jw_xylem_board_current()->backlight, "brightness",
-                                  restore_brightness_raw) != 0) {
-        jw_log_warn("platform: brightness restore after suspend failed: %s",
-                    strerror(errno));
-    }
-    jw_mlp1_xylem_second_panel_level(restore_brightness_raw);
-    jw_xylem_radio_resume();
     return rc;
 }
 

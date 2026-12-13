@@ -164,6 +164,10 @@ bool jw_xylem_lid_watch_take_opened(jw_xylem_lid_watch *watch) {
     return true;
 }
 
+bool jw_xylem_lid_watch_opened(const jw_xylem_lid_watch *watch) {
+    return watch && watch->opened;
+}
+
 void jw_xylem_lid_watch_shutdown(jw_xylem_lid_watch *watch) {
     if (watch) {
         jw__lid_close(watch);
