@@ -19418,10 +19418,11 @@ static void jw__read_boot_id(char *out, size_t out_size) {
 typedef struct {
     bool init;
     int threshold;
+    long threshold_uv;
     int warn_at[JW_LOW_BATTERY_WARNINGS];   /* highest first */
     bool warned[JW_LOW_BATTERY_WARNINGS];
     int low_samples;                        /* in a row, at or under the threshold */
-    int low_uv_samples;                     /* in a row, voltage < low_battery_awake_uv off-charger */
+    int low_uv_samples;                     /* in a row, voltage < threshold_uv off-charger */
     long long next_ms;
     long long seen_resume_ms;
     char battery_dir[JW_POWER_SUPPLY_PATH_MAX];
@@ -19442,35 +19443,47 @@ static int jw__low_battery_threshold(void) {
     return (int)parsed;
 }
 
+static long jw__low_battery_awake_uv(void) {
+    long board_uv = jw_xylem_board_current()->low_battery_awake_uv;
+    const char *value = getenv("JAWAKA_LOW_BATTERY_AWAKE_UV");
+    bool invalid = false;
+    long uv = jw_power_supply_parse_awake_uv(value, board_uv, &invalid);
+    if (invalid) {
+        jw_log_warn("low battery: ignoring JAWAKA_LOW_BATTERY_AWAKE_UV=%s; using %ld uV",
+                    value, board_uv);
+    }
+    return uv;
+}
+
 static bool jw__tick_low_battery_voltage(jw_daemon_state *state,
                                          jw_low_battery_monitor *mon,
                                          long long now,
-                                         int charger) {
-    long threshold_uv = jw_xylem_board_current()->low_battery_awake_uv;
-    if (threshold_uv <= 0) {
+                                         int charger,
+                                         bool discharging) {
+    if (mon->threshold_uv <= 0) {
         mon->low_uv_samples = 0;
         return false;
     }
     long voltage_uv = 0;
     bool have_voltage = jw_power_supply_battery_voltage_uv(mon->battery_dir, &voltage_uv);
-    if (charger != 1 && have_voltage && voltage_uv < threshold_uv) {
-        if (++mon->low_uv_samples >= 3) {
-            jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V for %d checks; powering off",
-                        voltage_uv, (double)voltage_uv / 1000000.0,
-                        (double)threshold_uv / 1000000.0, mon->low_uv_samples);
-            if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_POWEROFF, "low-battery")) {
-                jw_log_error("low battery: power-off request refused; trying again in %lld s",
-                             JW_LOW_BATTERY_POLL_LOW_MS / 1000);
-                mon->low_uv_samples = 0;
-                mon->next_ms = now + JW_LOW_BATTERY_POLL_LOW_MS;
-            }
-            return true;
-        }
-        jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V (%d/3)",
+    if (jw_power_supply_awake_voltage_step(&mon->low_uv_samples, mon->threshold_uv,
+                                           discharging, charger, have_voltage, voltage_uv)) {
+        jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V for %d checks; powering off",
                     voltage_uv, (double)voltage_uv / 1000000.0,
-                    (double)threshold_uv / 1000000.0, mon->low_uv_samples);
-    } else {
-        mon->low_uv_samples = 0;
+                    (double)mon->threshold_uv / 1000000.0, mon->low_uv_samples);
+        if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_POWEROFF, "low-battery")) {
+            jw_log_error("low battery: power-off request refused; trying again in %lld s",
+                         JW_LOW_BATTERY_POLL_LOW_MS / 1000);
+            mon->low_uv_samples = 0;
+            mon->next_ms = now + JW_LOW_BATTERY_POLL_LOW_MS;
+        }
+        return true;
+    }
+    if (mon->low_uv_samples > 0) {
+        jw_log_warn("low battery: voltage %ld uV (%.3f V) below %.2f V (%d/%d)",
+                    voltage_uv, (double)voltage_uv / 1000000.0,
+                    (double)mon->threshold_uv / 1000000.0,
+                    mon->low_uv_samples, JW_LOW_BATTERY_AWAKE_UV_SAMPLES);
     }
     return false;
 }
@@ -19484,14 +19497,25 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
     if (!mon.init) {
         mon.init = true;
         mon.threshold = jw__low_battery_threshold();
+        mon.threshold_uv = jw__low_battery_awake_uv();
         mon.warn_at[0] = mon.threshold + 7 > 10 ? mon.threshold + 7 : 10;
         mon.warn_at[1] = mon.threshold + 2 > 5 ? mon.threshold + 2 : 5;
         mon.next_ms = now + JW_LOW_BATTERY_CONFIRM_MS;
         mon.seen_resume_ms = state->last_resume_ms;
-        if (mon.threshold > 0) {
+        if (mon.threshold > 0 && mon.threshold_uv > 0) {
+            jw_log_info("low battery: power-off at %d%% or < %.2f V while discharging; "
+                        "warnings at %d%% and %d%%",
+                        mon.threshold, (double)mon.threshold_uv / 1000000.0,
+                        mon.warn_at[0], mon.warn_at[1]);
+        } else if (mon.threshold > 0) {
             jw_log_info("low battery: power-off at %d%% while discharging; "
                         "warnings at %d%% and %d%%",
                         mon.threshold, mon.warn_at[0], mon.warn_at[1]);
+        } else if (mon.threshold_uv > 0) {
+            jw_log_info("low battery: power-off at < %.2f V while discharging; "
+                        "warnings at %d%% and %d%%",
+                        (double)mon.threshold_uv / 1000000.0,
+                        mon.warn_at[0], mon.warn_at[1]);
         } else {
             jw_log_info("low battery: power-off disabled; warnings at %d%% and %d%%",
                         mon.warn_at[0], mon.warn_at[1]);
@@ -19507,16 +19531,18 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
     }
 
     int charger = jw_power_supply_charger_online();
-    if (jw__tick_low_battery_voltage(state, &mon, now, charger)) {
-        return;
-    }
-
-    int capacity = jw_power_supply_battery_capacity(mon.battery_dir);
     char status[32] = "";
     (void)jw_power_supply_battery_status(mon.battery_dir, status, sizeof(status));
     /* No status attribute: fall back on the charger inputs. */
     bool discharging = status[0] ? strcmp(status, "Discharging") == 0
                                  : charger == 0;
+    bool voltage_discharging = status[0] ? strcmp(status, "Discharging") == 0
+                                         : charger != 1;
+    if (jw__tick_low_battery_voltage(state, &mon, now, charger, voltage_discharging)) {
+        return;
+    }
+
+    int capacity = jw_power_supply_battery_capacity(mon.battery_dir);
     mon.next_ms = now + (capacity >= 0 && capacity <= mon.warn_at[0]
                              ? JW_LOW_BATTERY_POLL_LOW_MS : JW_LOW_BATTERY_POLL_MS);
     if (mon.low_uv_samples > 0 && mon.next_ms > now + JW_LOW_BATTERY_CONFIRM_MS) {

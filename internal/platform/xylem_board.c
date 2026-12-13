@@ -61,11 +61,11 @@ const jw_xylem_board jw_xylem_boards[] = {
         .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
         /* sdmmc2 (sdmmc1 is the Wi-Fi). */
         .secondary_mmc = "fe000000.mmc",
-        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
-           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
-           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
-           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
-        .low_battery_awake_uv = 0,
+        /* Awake voltage cutoff: 3.50 V (2026-12-13 load run at -1.03 to -1.09 A
+           stayed at 3.614-3.630 V at 6% and 3.615 V at 5%, idle 3.678 V; 114 mV
+           below the 6% load trough and 100 mV above DTS voltage-min-design
+           3.40 V). Asleep 90-minute RTC wake checks enforce 3.50 V too. */
+        .low_battery_awake_uv = 3500000L,
     },
     {
         .id = "rgdsplus",
@@ -129,11 +129,11 @@ const jw_xylem_board jw_xylem_boards[] = {
         /* A hall sensor in the lower half; it wakes the unit when the lid
            opens (the device tree's wakeup-source). */
         .lid_name = "gpio-keys-hall",
-        /* Keep disabled (2026-12-13 load-curve finding: 3.50 V under load is
-           ~10% on DS Plus and never hit above 5% on MLP1; per-board awake
-           thresholds deferred to a follow-up). Asleep 90-minute RTC wake checks
-           still enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
-        .low_battery_awake_uv = 0,
+        /* Awake voltage cutoff: 3.35 V (2026-12-13 load run at -1.5 to -1.7 A
+           dipped to 3.467 V at 10% and 3.415 V at 6%, while idling down to
+           3.089 V at 0%; 65 mV below the worst 6% heavy-load trough). Asleep
+           90-minute RTC wake checks enforce JW_XYLEM_LOW_BATTERY_UV (3.50 V). */
+        .low_battery_awake_uv = 3350000L,
     },
 };
 const size_t jw_xylem_board_count = sizeof(jw_xylem_boards) / sizeof(jw_xylem_boards[0]);

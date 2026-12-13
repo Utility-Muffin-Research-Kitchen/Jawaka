@@ -16,6 +16,7 @@
 #define JW_POWER_SUPPLY_SYSFS_H
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@
 #ifndef JW_XYLEM_LOW_BATTERY_UV
 #define JW_XYLEM_LOW_BATTERY_UV  3500000L
 #endif
+#define JW_LOW_BATTERY_AWAKE_UV_SAMPLES 3
 
 /* <dir>/<attr> as one line without its trailing whitespace. 0 on success. */
 static inline int jw_power_supply_read_line(const char *dir, const char *attr,
@@ -245,6 +247,52 @@ static inline int jw_power_supply_charger_online_in(const char *sysfs_dir) {
 
 static inline int jw_power_supply_charger_online(void) {
     return jw_power_supply_charger_online_in(JW_POWER_SUPPLY_SYSFS_DIR);
+}
+
+/* Parse an awake low-voltage cutoff override (microvolts, 0 disables, max 6 V).
+   Returns `fallback_uv` when `env_val` is NULL/empty or invalid; sets
+   `*out_invalid` true only when a non-empty string fails validation. */
+static inline long jw_power_supply_parse_awake_uv(const char *env_val,
+                                                  long fallback_uv,
+                                                  bool *out_invalid) {
+    if (out_invalid) {
+        *out_invalid = false;
+    }
+    if (!env_val || !env_val[0]) {
+        return fallback_uv;
+    }
+    char *end = NULL;
+    errno = 0;
+    long parsed = strtol(env_val, &end, 10);
+    if (errno == ERANGE || end == env_val || *end != '\0' ||
+        parsed < 0 || parsed > 6000000L) {
+        if (out_invalid) {
+            *out_invalid = true;
+        }
+        return fallback_uv;
+    }
+    return parsed;
+}
+
+/* Advance the awake low-voltage confirmation counter (`*samples`). Resets
+   and returns false unless `threshold_uv > 0`, off-charger (`charger != 1`),
+   `discharging`, and `have_voltage && voltage_uv < threshold_uv`. Returns true
+   once JW_LOW_BATTERY_AWAKE_UV_SAMPLES consecutive low samples are seen. */
+static inline bool jw_power_supply_awake_voltage_step(int *samples,
+                                                      long threshold_uv,
+                                                      bool discharging,
+                                                      int charger,
+                                                      bool have_voltage,
+                                                      long voltage_uv) {
+    if (!samples) {
+        return false;
+    }
+    if (threshold_uv <= 0 || charger == 1 || !discharging ||
+        !have_voltage || voltage_uv >= threshold_uv) {
+        *samples = 0;
+        return false;
+    }
+    return ++(*samples) >= JW_LOW_BATTERY_AWAKE_UV_SAMPLES;
 }
 
 #endif /* JW_POWER_SUPPLY_SYSFS_H */
