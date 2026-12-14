@@ -8,7 +8,16 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAWAKA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-UMRK_ROOT="$(cd "$JAWAKA_DIR/.." && pwd)"
+UMRK_ROOT="${WORKSPACE_ROOT:-$(cd "$JAWAKA_DIR/.." && pwd)}"
+LEAF_DIR="${LEAF_DIR:-$UMRK_ROOT/Leaf}"
+if [[ -f "$LEAF_DIR/config/retroarch/mlp1/arcade_names.txt" ]]; then
+    DEFAULTS_DIR="$LEAF_DIR/config/retroarch/mlp1"
+elif [[ -f "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/arcade_names.txt" ]]; then
+    DEFAULTS_DIR="$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults"
+else
+    echo "FAIL: MLP1 defaults not found in $LEAF_DIR/config/retroarch/mlp1 or $UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults" >&2
+    exit 1
+fi
 BUILD_DIR="${BUILD:-build/phase3-dedup-meta}"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jawaka-dedup-meta.XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -20,10 +29,12 @@ mkdir -p \
     "$SD_ROOT/.system/leaf/platforms/mlp1/defaults" \
     "$SD_ROOT/Roms/FC"
 
-cp "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/cores.json" \
+cp "$DEFAULTS_DIR/cores.json" \
    "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/cores.json"
-cp "$UMRK_ROOT/miniloong-launcher-switcher/device/mlp1/defaults/systems.json" \
+cp "$DEFAULTS_DIR/systems.json" \
    "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/systems.json"
+cp "$DEFAULTS_DIR/arcade_names.txt" \
+   "$SD_ROOT/.system/leaf/platforms/mlp1/defaults/arcade_names.txt"
 
 # Only the legacy alias folder exists at first (canonical is Roms/NES).
 printf 'rom\n' >"$SD_ROOT/Roms/FC/Mario.nes"

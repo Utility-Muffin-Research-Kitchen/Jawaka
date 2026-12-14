@@ -17,10 +17,9 @@ jobs:
           path: Jawaka
       - uses: actions/checkout@v4
         with:
-          repository: Utility-Muffin-Research-Kitchen/miniloong-launcher-switcher
+          repository: Utility-Muffin-Research-Kitchen/Leaf
           # scrape-art-test scans against the MLP1 release catalog defaults.
-          ref: 97f7b98de4b150ddfa353c2e2645ca06d2275f66
-          path: miniloong-launcher-switcher
+          path: Leaf
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libcurl4-openssl-dev
       - name: Lookup names, ScreenScraper client and art paths
