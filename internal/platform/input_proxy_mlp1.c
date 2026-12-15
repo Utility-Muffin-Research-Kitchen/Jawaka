@@ -129,6 +129,11 @@ typedef struct {
     bool menu_up_pending;
     uint64_t last_brightness_ms;
     uint64_t last_activity_ms;     /* monotonic ms of the last EV_KEY (auto-sleep) */
+#ifdef JW_OS_XYLEM
+    uint64_t last_press_ms;        /* monotonic ms of the last press read or dropped. A resume
+                                      moves last_activity_ms but never this, so the battery
+                                      check while asleep can tell a person from its alarm */
+#endif
     bool ui_input;                 /* this batch forwarded input for proxy->activity */
     bool ui_held;                  /* held state proxy->activity last reported */
     bool swallow;                  /* screen-off stage: wake on input but don't forward it */
@@ -1966,11 +1971,30 @@ static bool jw__xylem_event_after(const struct input_event *a, const struct inpu
 }
 #endif
 
+/* Keeps the time of a press, whether it is then forwarded or dropped, for
+   jw_input_proxy_wake_pending(). Releases and stick noise are not presses. */
+static inline void jw__note_press(jw_mlp1_input_proxy_data *data,
+                                  const struct input_event *ev) {
+#ifdef JW_OS_XYLEM
+    if ((ev->type == EV_KEY && ev->value == 1) ||
+        (ev->type == EV_ABS && (ev->code == ABS_HAT0X || ev->code == ABS_HAT0Y) &&
+         ev->value != 0)) {
+        data->last_press_ms = jw__monotonic_ms();
+    }
+#else
+    (void)data;
+    (void)ev;
+#endif
+}
+
 static bool jw__read_input_edge(jw_input_proxy *proxy, int fd, struct input_event *ev) {
     if (fd < 0) return false;
     ssize_t got;
     do { got = read(fd, ev, sizeof(*ev)); } while (got < 0 && errno == EINTR);
-    if (got == (ssize_t)sizeof(*ev)) return true;
+    if (got == (ssize_t)sizeof(*ev)) {
+        jw__note_press(proxy->backend_data, ev);
+        return true;
+    }
     if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return false;
     jw_mlp1_input_proxy_data *data = proxy->backend_data;
     data->physical_state_valid = false;
@@ -2305,12 +2329,12 @@ static void jw__flush(jw_input_proxy *proxy) {
        while suspended so they don't replay into the launcher on wake. */
     struct input_event ev;
     while (read(data->input_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
-        /* discard */
+        jw__note_press(data, &ev);   /* discard */
     }
     if (data->power_fd >= 0) {
         struct input_event pev;
         while (read(data->power_fd, &pev, sizeof(pev)) == (ssize_t)sizeof(pev)) {
-            /* discard */
+            jw__note_press(data, &pev);   /* discard */
         }
     }
 #ifdef JW_OS_XYLEM
@@ -2318,6 +2342,7 @@ static void jw__flush(jw_input_proxy *proxy) {
         struct input_event sev;
         while (read(data->sources[i].fd, &sev, sizeof(sev)) == (ssize_t)sizeof(sev)) {
             /* discard */
+            if (data->sources[i].role != JW_LEAF_SOURCE_IGNORED) jw__note_press(data, &sev);
         }
         data->sources[i].dropped = false;
     }
@@ -2341,40 +2366,28 @@ void jw_input_proxy_flush(jw_input_proxy *proxy) {
     jw__api_unlock(data);
 }
 
-static bool jw__fd_readable_now(int fd) {
-    if (fd < 0) {
-        return false;
-    }
-    struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
-    return poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) != 0;
-}
-
+/* Only jawakad's battery check on xylem asks this. last_activity_ms can't
+   answer it: the resume itself moves that, so the alarm would pass for a
+   person. Whatever is queued is read here rather than only looked for, since a
+   stick's noise is not a press; nothing in it is wanted, whether the device
+   wakes or goes back to sleep. The forwarding thread may have dropped the same
+   queue a moment earlier, and a press it dropped counts too. */
 bool jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms) {
+    bool pending = false;
+#ifdef JW_OS_XYLEM
     if (!proxy || !proxy->enabled || !proxy->backend_data) {
         return false;
     }
     jw_mlp1_input_proxy_data *data = jw__api_lock(proxy);
-    bool pending = data->power_edge_count > 0 || data->power_held;
-    if (!pending && since_ms > 0) {
-        uint64_t now = jw__monotonic_ms();
-        if (now >= data->last_activity_ms && (now - data->last_activity_ms) < since_ms) {
-            pending = true;
-        }
-    }
-    if (!pending && !data->input_fd_failed && jw__fd_readable_now(data->input_fd)) {
-        pending = true;
-    }
-    if (!pending && !data->power_fd_failed && jw__fd_readable_now(data->power_fd)) {
-        pending = true;
-    }
-#ifdef JW_OS_XYLEM
-    for (int i = 0; !pending && i < data->source_count; i++) {
-        if (!data->sources[i].failed && jw__fd_readable_now(data->sources[i].fd)) {
-            pending = true;
-        }
-    }
-#endif
+    jw__flush(proxy);
+    uint64_t now = jw__monotonic_ms();
+    pending = data->power_held ||
+              (data->last_press_ms > 0 && now - data->last_press_ms < since_ms);
     jw__api_unlock(data);
+#else
+    (void)proxy;
+    (void)since_ms;
+#endif
     return pending;
 }
 

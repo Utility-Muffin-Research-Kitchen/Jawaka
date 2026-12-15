@@ -717,6 +717,7 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
 
         int saved_errno = 0;
         int rc;
+        long long before_ms = jw__xylem_monotonic_ms();
         if (paths && paths->write_mem) {
             errno = 0;
             rc = paths->write_mem(power_state, paths->write_mem_userdata);
@@ -758,7 +759,9 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
                             after_epoch >= before_epoch + JW_XYLEM_RTC_WAKEALARM_SECONDS -
                                            JW_XYLEM_RTC_WAKEALARM_SLACK_SECONDS;
         if (rtc_deadline) {
-            if (wake_pending && wake_pending(userdata)) {
+            long long awake_ms = jw__xylem_monotonic_ms() - before_ms;
+            if (wake_pending &&
+                wake_pending(userdata, awake_ms > 0 ? (uint64_t)awake_ms : 0)) {
                 jw_log_info("sleep: RTC wakealarm coincided with user wake input; waking");
                 loop_rc = 0;
                 break;
