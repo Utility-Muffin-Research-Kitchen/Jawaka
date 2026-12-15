@@ -11982,25 +11982,15 @@ static void jw__autosleep_sync_platform(jw_daemon_state *state) {
 #ifdef JW_OS_XYLEM
 #include "internal/platform/device_mlp1_xylem.h"
 
-typedef struct {
-    jw_daemon_state *state;
-    long long        sleep_start_ms;
-} jw_xylem_wake_check_ctx;
-
-static bool jw__xylem_wake_pending(void *userdata) {
-    jw_xylem_wake_check_ctx *ctx = (jw_xylem_wake_check_ctx *)userdata;
-    if (!ctx || !ctx->state) {
+static bool jw__xylem_wake_pending(void *userdata, uint64_t since_ms) {
+    jw_daemon_state *state = (jw_daemon_state *)userdata;
+    if (!state) {
         return false;
     }
-    jw_daemon_state *state = ctx->state;
-    long long now = jw__monotonic_ms();
-    jw_xylem_lid_watch_tick(&state->lid_watch, (uint64_t)now);
+    jw_xylem_lid_watch_tick(&state->lid_watch, (uint64_t)jw__monotonic_ms());
     if (jw_xylem_lid_watch_opened(&state->lid_watch)) {
         return true;
     }
-    uint64_t since_ms = now > ctx->sleep_start_ms
-        ? (uint64_t)(now - ctx->sleep_start_ms)
-        : 0;
     return jw_input_proxy_wake_pending(&state->input_proxy, since_ms);
 }
 #endif
@@ -12070,11 +12060,7 @@ static void jw__deep_suspend(jw_daemon_state *state) {
             state->ledd_pid = -1;
         }
     }
-    jw_xylem_wake_check_ctx wake_ctx = {
-        .state = state,
-        .sleep_start_ms = jw__monotonic_ms(),
-    };
-    jw_mlp1_xylem_set_wake_pending_cb(jw__xylem_wake_pending, &wake_ctx);
+    jw_mlp1_xylem_set_wake_pending_cb(jw__xylem_wake_pending, state);
 #endif
     jw__platform_sleep_with_performance(state, &result);   /* blocks until resume */
 #ifdef JW_OS_XYLEM

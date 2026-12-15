@@ -130,9 +130,11 @@ int  jw_mlp1_xylem_suspend(int restore_brightness_raw);
 #endif
 
 /* Predicate checked after an RTC wakealarm wake before re-entering `mem`.
-   Return true when user wake input (lid opened, power key, or gamepad event)
-   is pending so the device wakes instead of going back to sleep. */
-typedef bool (*jw_mlp1_xylem_wake_pending_fn)(void *userdata);
+   Return true when user wake input (lid opened, power key, or a button) came
+   since then, so the device wakes instead of going back to sleep. `since_ms` is
+   the time awake since just before this `mem`, sleep not included: a press from
+   before it, or from an earlier round of the loop, is not a reason to wake. */
+typedef bool (*jw_mlp1_xylem_wake_pending_fn)(void *userdata, uint64_t since_ms);
 
 /* Overridable paths for testing the suspend + 90-minute RTC wakealarm loop
    without hardware or root. NULL fields use the real sysfs paths. Optional

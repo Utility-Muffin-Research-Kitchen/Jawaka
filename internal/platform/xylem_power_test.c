@@ -107,6 +107,9 @@ typedef struct {
     bool charger_online_after[4];
     bool wake_pending_after[4];
     bool current_wake_pending;
+    long mem_takes_ms;
+    uint64_t since_ms[4];
+    int since_count;
     bool saw_armed_5400[4];
     bool saw_cleared_0[4];
     bool saw_zero_brightness[4];
@@ -134,8 +137,11 @@ static void write_text_file(const char *path, const char *text) {
     CHECK(fclose(fp) == 0);
 }
 
-static bool test_wake_pending_cb(void *userdata) {
+static bool test_wake_pending_cb(void *userdata, uint64_t since_ms) {
     test_suspend_ctx *ctx = (test_suspend_ctx *)userdata;
+    if (ctx->since_count < 4) {
+        ctx->since_ms[ctx->since_count++] = since_ms;
+    }
     return ctx->current_wake_pending;
 }
 
@@ -222,6 +228,10 @@ static int test_write_mem_cb(const char *power_state_path, void *userdata) {
                       ctx->charger_online_after[idx] ? "1\n" : "0\n");
     }
     ctx->current_wake_pending = ctx->wake_pending_after[idx];
+    if (ctx->mem_takes_ms > 0) {
+        struct timespec ts = { 0, ctx->mem_takes_ms * 1000000L };
+        nanosleep(&ts, NULL);
+    }
     return 0;
 }
 
@@ -313,6 +323,49 @@ static void test_rtc_rearm_then_low_battery_wake(void) {
     CHECK(ctx.saw_armed_5400[0] && ctx.saw_armed_5400[1]);
     CHECK(low_batt);
     CHECK(strcmp(read_file_buf(alarm, buf, sizeof(buf)), "0\n") == 0);
+}
+
+static long long test_now_ms(void) {
+    struct timespec ts;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L;
+}
+
+/* Each check is told the time since its own `mem`, not since the sleep began:
+   from the second check on, the first one's wake would fall inside the latter. */
+static void test_each_check_counts_from_its_own_mem(void) {
+    char ps[256], state[256], epoch[256], alarm[256];
+    jw_mlp1_xylem_suspend_paths paths;
+    init_sysfs_dir("since", true, &paths, ps, state, epoch, alarm);
+
+    test_suspend_ctx ctx = {
+        .epoch = 1000000,
+        .step_per_cycle = { 5400, 5400, 5400, 300 },
+        .voltage_after = { 3900000L, 3890000L, 3880000L, 3870000L },
+        .charger_online_after = { false, false, false, false },
+        .wake_pending_after = { false, false, false, false },
+        .mem_takes_ms = 30,
+        .fail_on_cycle = -1,
+        .ps_dir = ps,
+        .since_epoch_path = epoch,
+        .wakealarm_path = alarm,
+        .has_charger_supply = true,
+    };
+    paths.write_mem = test_write_mem_cb;
+    paths.write_mem_userdata = &ctx;
+
+    bool low_batt = true;
+    long long start = test_now_ms();
+    CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, &low_batt) == 0);
+    long long total = test_now_ms() - start;
+    CHECK(ctx.cycle == 4 && !low_batt);   /* three checks, then a press woke it */
+    CHECK(ctx.since_count == 3);
+    long long sum = 0;
+    for (int i = 0; i < 3; i++) {
+        CHECK(ctx.since_ms[i] >= 29);
+        sum += (long long)ctx.since_ms[i];
+    }
+    CHECK(sum <= total + 3);   /* they don't overlap; 3 for the rounding */
 }
 
 static void test_rtc_coinciding_user_wake(void) {
@@ -813,6 +866,7 @@ int main(void) {
     test_user_wake_and_missing_rtc();
     test_rtc_rearm_then_low_battery_wake();
     test_rtc_rearm_voltage_avg_only();
+    test_each_check_counts_from_its_own_mem();
     test_rtc_coinciding_user_wake();
     test_low_battery_with_and_without_charger();
     test_suspend_failure_clears_wakealarm();

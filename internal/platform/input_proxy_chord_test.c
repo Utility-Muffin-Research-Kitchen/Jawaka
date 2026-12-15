@@ -1012,6 +1012,50 @@ int main(void) {
                g_data.last_activity_ms == g_now && drain_any(any, 16) == 0 &&
                !jw__bit_is_set(g_data.physical_keys, BTN_BACK));
 
+        /* The battery check while asleep: the alarm's own wake is not a person,
+           on this check or on any later one, and neither is stick noise, a
+           release, or a press from before the device went to sleep. */
+        reset_proxy(false);
+        ds_devices();
+        g_data.power_fd = g_ds[DS_KEYS][0];   /* any pipe will do */
+        g_data.source_count = DS_KEYS;        /* the stick and the volume keys */
+        g_data.swallow = true;
+        queue_key(BTN_SOUTH, 1, g_now);       /* pressed on the way to sleep */
+        queue_key(BTN_SOUTH, 0, g_now);
+        jw_input_proxy_tick(&g_proxy);
+        bool woke = false;
+        for (int check = 0; check < 4; check++) {
+            g_now += 2000;                    /* awake 600 ms since `mem` at the check */
+            g_data.io_sleep_ref_ms = -20000;  /* the resume, seen by the forwarding thread */
+            if (check % 2 == 0) jw__io_check_resume(&g_proxy);
+            ds_queue(DS_STICK, EV_ABS, ABS_X, 438, g_now);
+            ds_queue(DS_STICK, EV_SYN, SYN_REPORT, 0, g_now);
+            queue_key(BTN_EAST, 0, g_now);
+            woke = jw_input_proxy_wake_pending(&g_proxy, 600) || woke;
+            if (check % 2 == 1) jw__io_check_resume(&g_proxy);
+        }
+        expect("rgdsplus: the alarm alone never counts as a press", !woke);
+
+        /* A press does, read by the check or dropped just before it. */
+        struct { int source; uint16_t code; } presses[] = {
+            { -1, BTN_SOUTH }, { DS_VOLUME, KEY_VOLUMEUP }, { DS_KEYS, KEY_POWER },
+        };
+        for (size_t i = 0; i < sizeof(presses) / sizeof(presses[0]); i++) {
+            for (int dropped = 0; dropped < 2; dropped++) {
+                g_now += 2000;
+                g_data.io_sleep_ref_ms = -20000;
+                if (presses[i].source < 0) queue_key(presses[i].code, 1, g_now);
+                else ds_queue(presses[i].source, EV_KEY, presses[i].code, 1, g_now);
+                if (dropped) jw__io_check_resume(&g_proxy);
+                expect("rgdsplus: a press at the alarm wakes it",
+                       jw_input_proxy_wake_pending(&g_proxy, 600));
+                g_now += 2000;
+                expect("rgdsplus: and only that once",
+                       !jw_input_proxy_wake_pending(&g_proxy, 600));
+            }
+        }
+        g_data.power_fd = -1;
+
         /* A resting stick's noise leaves a Menu tap alone; a push cancels it. */
         reset_proxy(false);
         ds_devices();

@@ -148,8 +148,9 @@ void     jw_input_proxy_mark_activity(jw_input_proxy *proxy);
  * to drop button/d-pad presses that queued while asleep so they don't replay into
  * the launcher on wake). Safe to call when disabled. */
 void     jw_input_proxy_flush(jw_input_proxy *proxy);
-/* True when a power-key edge or gamepad/source input is queued or readable
- * (used after an RTC wakealarm wake to tell user input apart from the alarm). */
+/* True when a button or the power key was pressed in the last since_ms of time
+ * awake, or the power key is held. Drops whatever input is queued. xylem only:
+ * after an RTC wakealarm it tells a person's wake apart from the alarm's. */
 bool     jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms);
 /* While "swallow" is on (the auto-sleep screen-off stage), gamepad input still
  * resets the idle timer (so a press wakes the screen) but is NOT forwarded to the
