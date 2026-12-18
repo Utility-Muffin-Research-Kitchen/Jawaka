@@ -32,13 +32,31 @@ typedef enum {
     /* Resume Game on Boot: the saved state loaded and play continues. Over
        the game, so it dismisses itself. */
     JW_OSD_BOOT_RESUME,
+#ifdef JW_OS_XYLEM
+    /* xylem, where no loong_power warns: the battery is low (pending_items is
+       its charge, in percent). Over whatever is on screen; it dismisses
+       itself. */
+    JW_OSD_BATTERY_LOW,
+    /* xylem: switching Wi-Fi on or off failed. The switch runs in the
+       background for up to 30 s, so the page that started it may be gone. */
+    JW_OSD_WIFI_ON_FAILED,
+    JW_OSD_WIFI_OFF_FAILED,
+#endif
 } jw_osd_game_stage;
 
 /* Stages that dismiss themselves instead of waiting for hide-game-launch. */
+#ifdef JW_OS_XYLEM
+#define JW_OSD_GAME_STAGE_IS_TRANSIENT(stage) \
+    ((stage) == JW_OSD_GAME_SETTINGS_NOT_SAVED || (stage) == JW_OSD_GAME_STORAGE_READ_ONLY || (stage) == JW_OSD_PICO8_EXIT_CONFIRM || (stage) == JW_OSD_PICO8_IMPORT_FAILED || \
+     (stage) == JW_OSD_POWER_SAVE_SAVED || (stage) == JW_OSD_POWER_SAVE_FAILED || \
+     (stage) == JW_OSD_BOOT_RESUME || (stage) == JW_OSD_BATTERY_LOW || \
+     (stage) == JW_OSD_WIFI_ON_FAILED || (stage) == JW_OSD_WIFI_OFF_FAILED)
+#else
 #define JW_OSD_GAME_STAGE_IS_TRANSIENT(stage) \
     ((stage) == JW_OSD_GAME_SETTINGS_NOT_SAVED || (stage) == JW_OSD_GAME_STORAGE_READ_ONLY || (stage) == JW_OSD_PICO8_EXIT_CONFIRM || (stage) == JW_OSD_PICO8_IMPORT_FAILED || \
      (stage) == JW_OSD_POWER_SAVE_SAVED || (stage) == JW_OSD_POWER_SAVE_FAILED || \
      (stage) == JW_OSD_BOOT_RESUME)
+#endif
 #define JW_OSD_GAME_TRANSIENT_MS 4000u
 
 /* `expires_ms` is optional: a CLOCK_MONOTONIC millisecond deadline after

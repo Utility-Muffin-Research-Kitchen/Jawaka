@@ -787,6 +787,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr ""
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "Ein Bild im Theme ist kein unterstütztes PNG oder JPEG oder ist zu groß."
@@ -962,6 +966,10 @@ msgstr ""
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "Energiesparmodus"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1467,6 +1475,18 @@ msgstr ""
 msgid "Connect failed\n"
 msgstr ""
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "Schließen Sie das Gerät an die Stromversorgung an oder laden Sie den Akku zu mindestens 30 Prozent auf und versuchen Sie es erneut."
@@ -1666,6 +1686,10 @@ msgstr "%s konnte nicht installiert werden"
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
 msgstr "Ausgeblendete Spiele konnten nicht geladen werden."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume your game. Open it to try loading your save."
@@ -2328,6 +2352,10 @@ msgid "Home Tabs"
 msgstr "Home-Registerkarten"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "Hotkey"
 
@@ -2479,6 +2507,10 @@ msgstr ""
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "Es handelt sich um einen Skalierungsfilter, nicht um eine CRT- oder LCD-Simulation."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
+
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
 msgstr ""
@@ -2566,6 +2598,10 @@ msgstr "Groß"
 #: internal/settings/settings.c
 msgid "Last played"
 msgstr "Zuletzt gespielt"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
@@ -3215,6 +3251,14 @@ msgstr "An"
 msgid "On (%d fps)"
 msgstr "An (%d fps)"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "Öffnen"
@@ -3455,6 +3499,10 @@ msgstr "Trotzdem spielen"
 msgid "Play directly"
 msgstr "Direkt spielen"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -3462,6 +3510,10 @@ msgstr "PlayStation"
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
 msgstr "PlayStation Portable"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -4092,6 +4144,10 @@ msgid "SG-1000"
 msgstr "SG-1000"
 
 #: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
 msgstr "Sekundäre SD-Karte sicher auswerfen?"
 
@@ -4595,6 +4651,10 @@ msgstr "Ausschalten"
 msgid "Shut Down?"
 msgstr "Ausschalten?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr ""
@@ -4689,6 +4749,10 @@ msgstr "Salomonen"
 
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
 #: internal/scrape/scrape_catalog.c
@@ -4951,6 +5015,14 @@ msgstr "Tabs"
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "Dämpft Farben, die für das LCD des originalen Game Boy Advance gestaltet wurden."
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr "Testton"
@@ -5195,6 +5267,10 @@ msgstr ""
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "Um das Problem zu beheben, schalten Sie Ihr Gerät aus und überprüfen Sie die Karte auf einem Computer."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "Tonga"
@@ -5222,6 +5298,10 @@ msgstr "Gesamt"
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try Splore again"
 msgstr "Splore erneut versuchen"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -5253,6 +5333,10 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -5297,6 +5381,10 @@ msgstr "USA Pazifik"
 
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "USB cable"
 msgstr ""
 
 #: internal/settings/timezones.c
@@ -5631,6 +5719,10 @@ msgstr "Betriebszeit"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "Verwenden Sie „Erweitert“, um es in RetroArch zu bearbeiten."
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
 msgstr ""
@@ -5682,6 +5774,10 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s needs Leaf %s or newer."
 msgstr "Die Version %s benötigt Leaf %s oder neuer."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
@@ -5739,8 +5835,24 @@ msgstr ""
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -6227,12 +6339,20 @@ msgstr ""
 msgid "invalid request id"
 msgstr ""
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
 msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
 msgstr ""
 
 #: internal/retroarch/catalog.c
@@ -6707,6 +6827,10 @@ msgstr ""
 msgid "scraping unavailable in this build"
 msgstr ""
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
 msgstr ""
@@ -6797,6 +6921,14 @@ msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 90 Hz"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
 msgstr ""
 
 #: cmd/jawakad/main.c

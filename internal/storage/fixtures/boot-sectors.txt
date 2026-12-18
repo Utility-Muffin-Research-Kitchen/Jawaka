@@ -1,0 +1,4 @@
+# name, blkid TYPE, blkid UUID (made by make-boot-sectors.sh; don't edit)
+exfat-leaf exfat 1A2B-3C4D
+exfat-second exfat 0000-BEEF
+fat32 vfat 9F00-C0DE

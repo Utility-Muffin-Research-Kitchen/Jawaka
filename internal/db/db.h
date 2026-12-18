@@ -258,6 +258,20 @@ int  jw_db_apply_imported_title_groups(sqlite3 *db,
                                        jw_db_imported_title_result *out);
 int  jw_db_read_summary(const char *db_path, jw_library_summary *out);
 int  jw_db_read_stats(const char *db_path, jw_library_stats *out);
+#ifdef JW_OS_XYLEM
+/* One system's share of the library, for the second screen's page about it
+   (internal/second_screen/scene.h). Only xylem's launcher asks, so only
+   xylem's build has it. Listed games only, as browsing counts them. */
+typedef struct {
+    int  game_count;
+    int  games_played;          /* with any play time */
+    int  favorite_count;
+    long long playtime_s;
+    jw_stat_game most_played;   /* name "" when none was played */
+    jw_stat_game last_played;   /* name "" when none was played */
+} jw_system_stats;
+int  jw_db_read_system_stats(const char *db_path, const char *system, jw_system_stats *out);
+#endif
 /* Browse lists, counts, search, favorites and recents leave out hidden games and
    games on a card that is out. Those rows stay, and return with the card. */
 int  jw_db_list_systems(const char *db_path, jw_system_entry *out, int max_count, int *out_count);

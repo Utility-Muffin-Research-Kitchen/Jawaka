@@ -727,6 +727,16 @@ int jw_ipc_refresh_osd_appearance(const char *socket_path) {
     return ipc__notify(socket_path, req);
 }
 
+#ifdef JW_OS_XYLEM
+int jw_ipc_show_notice(const char *socket_path, const char *stage) {
+    if (!socket_path || !socket_path[0] || !stage || !stage[0]) return -1;
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "show-notice");
+    cJSON_AddStringToObject(req, "stage", stage);
+    return ipc__notify(socket_path, req);
+}
+#endif
+
 int jw_ipc_rumble_preview(const char *socket_path, int strength) {
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "rumble");
@@ -1119,8 +1129,13 @@ int jw_ipc_switch_game(const char *socket_path, const char *system,
     return 0;
 }
 
+#ifdef JW_OS_XYLEM
+int jw_ipc_launch_app_entry(const char *socket_path, const char *pak_dir,
+                             const char *entry, char *status, size_t status_len) {
+#else
 int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
                       char *status, int status_len) {
+#endif
     if (!pak_dir || !pak_dir[0]) {
         if (status) snprintf(status, (size_t)status_len, "%s", JW_UI("launch failed: missing app"));
         return -1;
@@ -1129,6 +1144,13 @@ int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "launch-app");
     cJSON_AddStringToObject(req, "pak_dir", pak_dir);
+#ifdef JW_OS_XYLEM
+    if (entry && !cJSON_AddStringToObject(req, "entry", entry)) {
+        if (status) snprintf(status, status_len, "%s", JW_UI("launch failed"));
+        cJSON_Delete(req);
+        return -1;
+    }
+#endif
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
@@ -1153,6 +1175,13 @@ int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
     cJSON_Delete(resp);
     return 0;
 }
+#ifdef JW_OS_XYLEM
+int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
+                      char *status, int status_len) {
+    return jw_ipc_launch_app_entry(socket_path, pak_dir, NULL, status,
+                                   status_len > 0 ? (size_t)status_len : 0);
+}
+#endif
 
 int jw_ipc_get_retroarch_session(const char *socket_path,
                                  jw_ipc_retroarch_session_info *out,
@@ -1502,6 +1531,30 @@ int jw_ipc_exit_stock(const char *socket_path) {
     if (resp) cJSON_Delete(resp);
     return rc;
 }
+
+#ifdef JW_OS_XYLEM
+int jw_ipc_usb_storage(const char *socket_path, char *err, int err_len) {
+    if (err && err_len > 0) {
+        err[0] = '\0';
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "usb-storage");
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        if (err && err_len > 0) {
+            snprintf(err, (size_t)err_len, "%s", "daemon unavailable");
+        }
+        return -1;
+    }
+    int rc = ipc__type_is(resp, "ok") ? 0 : -1;
+    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
+    if (rc != 0 && err && err_len > 0 && cJSON_IsString(message) && message->valuestring) {
+        snprintf(err, (size_t)err_len, "%s", message->valuestring);
+    }
+    cJSON_Delete(resp);
+    return rc;
+}
+#endif
 
 int jw_ipc_platform_action(const char *socket_path, const char *action, int value) {
     if (!action || !action[0]) {
@@ -2661,6 +2714,10 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
     out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
     out->hdmi_supported = false;
+#ifdef JW_OS_XYLEM
+    out->screens = -1;
+    out->screens_supported = false;
+#endif
 
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "type", "platform-status");
@@ -2674,9 +2731,72 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
     (void)ipc__parse_color_temp(resp, &out->color_temp_kelvin, &out->color_temp_supported);
     (void)ipc__parse_hdmi_status(resp, &out->hdmi_connected, &out->hdmi_output_mode,
                                  &out->hdmi_supported);
+#ifdef JW_OS_XYLEM
+    {
+        const cJSON *cap = cJSON_GetObjectItemCaseSensitive(resp, "capabilities");
+        const cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
+        const cJSON *screens = cJSON_GetObjectItemCaseSensitive(status, "screens");
+        out->screens_supported =
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cap, "two_screens"));
+        if (cJSON_IsNumber(screens)) {
+            out->screens = screens->valueint;
+        }
+    }
+#endif
     cJSON_Delete(resp);
     return 0;
 }
+
+#ifdef JW_OS_XYLEM
+int jw_ipc_set_screens(const char *socket_path, int screens,
+                       char *status, int status_len) {
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "platform-action");
+    cJSON_AddStringToObject(req, "action", "set-screens");
+    cJSON_AddNumberToObject(req, "value", screens);
+
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        if (status && status_len > 0) {
+            snprintf(status, (size_t)status_len, "%s",
+                     JW_UI("screens change failed"));
+        }
+        return -1;
+    }
+
+    bool ok = ipc__type_is(resp, "ok");
+    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
+    if (status && status_len > 0) {
+        if (cJSON_IsString(message) && message->valuestring) {
+            snprintf(status, (size_t)status_len, "%s", message->valuestring);
+        } else {
+            snprintf(status, (size_t)status_len, "%s",
+                     ok ? "" : JW_UI("screens change failed"));
+        }
+    }
+    cJSON_Delete(resp);
+    return ok ? 0 : -1;
+}
+
+int jw_ipc_second_screen_tap(const char *socket_path, bool *out_lit) {
+    if (out_lit) {
+        *out_lit = false;
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "type", "second-screen-tap");
+    cJSON *resp = NULL;
+    if (ipc__request(socket_path, req, &resp) != 0) {
+        return -1;
+    }
+    const cJSON *lit = cJSON_GetObjectItemCaseSensitive(resp, "lit");
+    int rc = cJSON_IsBool(lit) ? 0 : -1;
+    if (rc == 0 && out_lit) {
+        *out_lit = cJSON_IsTrue(lit);
+    }
+    cJSON_Delete(resp);
+    return rc;
+}
+#endif
 
 int jw_ipc_set_refresh_rate(const char *socket_path, int hz,
                             char *status, int status_len) {

@@ -159,6 +159,15 @@ static void request_shapes(void) {
     assert(osd.last_timeout == JW_OSD_CLIENT_BANNER_TIMEOUT_MS && osd.last_show);
     assert(jw_osd_client_show_stage(&client, &deadline, "checking", 9) == 0);
     assert(strcmp(osd.last, "{\"type\":\"show-game-launch\",\"stage\":\"checking\"}") == 0);
+#ifdef JW_OS_XYLEM
+    /* The battery's charge, kept to 0..100. */
+    assert(jw_osd_client_show_stage(&client, &deadline, "battery-low", 7) == 0);
+    assert(strcmp(osd.last, "{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":7}") == 0);
+    assert(jw_osd_client_show_stage(&client, &deadline, "battery-low", 140) == 0);
+    assert(strcmp(osd.last, "{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":100}") == 0);
+    assert(jw_osd_client_show_stage(&client, &deadline, "wifi-on-failed", 3) == 0);
+    assert(strcmp(osd.last, "{\"type\":\"show-game-launch\",\"stage\":\"wifi-on-failed\"}") == 0);
+#endif
     int calls = osd.calls;
     /* The prompt has its own path; nothing may show it without arming. */
     assert(jw_osd_client_show_stage(&client, &deadline, "pico8-exit", 0) != 0);

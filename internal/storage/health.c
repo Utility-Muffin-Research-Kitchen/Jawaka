@@ -3,6 +3,10 @@
 #include <fcntl.h>
 
 #include "internal/core/log.h"
+#include "internal/platform/platform_id.h"
+#ifdef JW_OS_XYLEM
+#include "internal/storage/boot_sector.h"
+#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -33,13 +37,29 @@ void jw_storage_probe_env_default(jw_storage_probe_env *env) {
     env->by_label_dir = "/dev/disk/by-label";
     env->sys_dev_block = "/sys/dev/block";
     env->dev_dir = "/dev";
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Both MLP1 card roots are fixed mount points with empty rootfs stubs
        underneath, so an unmounted root must never pass as a writable card. */
     env->require_mounted_roots = true;
     env->repair_dir = JW_STORAGE_MLP1_REPAIR_DIR;
 #endif
+#ifdef JW_OS_XYLEM
+    env->directory_root = getenv("SDCARD_PATH");
+#endif
 }
+
+#ifdef JW_OS_XYLEM
+/* Whether `abs` (resolved) must be a mount of its own to count as a card:
+   every root but the launcher root, which may be a directory. */
+static bool jw__root_needs_mount(const jw_storage_probe_env *env, const char *abs) {
+    if (!env->require_mounted_roots) {
+        return false;
+    }
+    char dir_abs[JW_STORAGE_PATH_MAX];
+    return !(abs && env->directory_root && env->directory_root[0] &&
+             realpath(env->directory_root, dir_abs) && strcmp(dir_abs, abs) == 0);
+}
+#endif
 
 /* ── Mount table ─────────────────────────────────────────────────────── */
 
@@ -320,10 +340,38 @@ static const char *jw__kernel_fs_message(const char *line, size_t line_len,
     return NULL;
 }
 
+#ifdef JW_OS_XYLEM
+/* The length of a partition's disk name: 7 for "mmcblk2p1" ("mmcblk2");
+   len for anything else. */
+static size_t jw__kernel_disk_len(const char *name, size_t len) {
+    if (len < 9 || strncmp(name, "mmcblk", 6) != 0) {
+        return len;
+    }
+    size_t i = 6;
+    while (i < len && name[i] >= '0' && name[i] <= '9') {
+        i++;
+    }
+    if (i == 6 || i + 1 >= len || name[i] != 'p') {
+        return len;
+    }
+    for (size_t j = i + 1; j < len; j++) {
+        if (name[j] < '0' || name[j] > '9') {
+            return len;
+        }
+    }
+    return i;
+}
+#endif
+
 /* "mmcblk1: mmc1:b36a SDABC 58.2 GiB" -- a card was (re)detected. */
 static bool jw__kernel_card_detected(const char *line, size_t line_len,
                                      const char *device_name) {
     size_t dev_len = strlen(device_name);
+#ifdef JW_OS_XYLEM
+    /* xylem's cards are partitions ("mmcblk2p1"), and the kernel names a new
+       card by its disk ("mmcblk2: mmc2:aaaa SD64G 58.2 GiB"). */
+    dev_len = jw__kernel_disk_len(device_name, dev_len);
+#endif
     for (size_t i = 0; i + dev_len + 5 < line_len; i++) {
         if ((i == 0 || line[i - 1] == ' ' || line[i - 1] == ']') &&
             strncmp(line + i, device_name, dev_len) == 0 &&
@@ -372,6 +420,18 @@ void jw_storage_kernel_scan(const char *log_text, const char *device_name,
                 jw__contains_n(msg, msg_len, "Volume was not properly unmounted") ||
                 jw__contains_n(msg, msg_len, "mounted filesystem");
             bool dirty = jw__contains_n(msg, msg_len, "Volume was not properly unmounted");
+#ifdef JW_OS_XYLEM
+            /* xylem's scripts mount a clean exFAT volume, and a FAT one with
+               the default charset, without a line in the log. So the first
+               message about the device stands for its mount, and its lifetime
+               starts over only when its card is found again. A volume
+               unmounted and mounted again in one boot, with the same card,
+               keeps its earlier messages; they count only while it is
+               read-only. */
+            if (!mount_marker && !out->mount_seen) {
+                out->mount_seen = true;
+            }
+#endif
             if (mount_marker) {
                 /* Two markers belong to one FAT mount (charset warning, then
                    the dirty bit); only a second charset warning or an ext4
@@ -498,10 +558,89 @@ static bool jw__device_link_lookup(const char *dir_path, const char *device,
     return found;
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem has no udev, so no by-uuid links: a volume's UUID is read from its
+   boot sector (boot_sector.h), in the spelling the link would have had.
+   name is a device under dev_dir ("mmcblk1p7"). */
+static bool jw__boot_sector_uuid_at(const jw_storage_probe_env *env, const char *name,
+                                    char *uuid, size_t uuid_size) {
+    char path[JW_STORAGE_PATH_MAX];
+    unsigned char sector[512];
+    if (!name || !name[0] || strchr(name, '/') ||
+        snprintf(path, sizeof(path), "%s/%s", env->dev_dir ? env->dev_dir : "/dev",
+                 name) >= (int)sizeof(path)) {
+        return false;
+    }
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    ssize_t n = pread(fd, sector, sizeof(sector), 0);
+    close(fd);
+    return n == (ssize_t)sizeof(sector) &&
+           jw_storage_boot_sector_uuid(sector, uuid, uuid_size) &&
+           jw_storage_uuid_valid(uuid);
+}
+
+/* The one SD or eMMC block device under dev_dir whose volume has this UUID,
+   standing in for a by-uuid link. Two with one serial (a cloned card) are no
+   identity, as two links for one device are not. */
+static bool jw__device_for_uuid(const jw_storage_probe_env *env, const char *uuid,
+                                char *name, size_t name_size) {
+    if (!name || name_size == 0) {
+        return false;
+    }
+    name[0] = '\0';
+    DIR *dir = opendir(env->dev_dir ? env->dev_dir : "/dev");
+    if (!dir) {
+        return false;
+    }
+    int matches = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strncmp(entry->d_name, "mmcblk", 6) != 0) {
+            continue;
+        }
+        char path[JW_STORAGE_PATH_MAX];
+        struct stat st;
+        char found[JW_STORAGE_UUID_MAX];
+        /* Block devices; regular files are fixtures. Not mmcblkNrpmb. */
+        if (snprintf(path, sizeof(path), "%s/%s", env->dev_dir ? env->dev_dir : "/dev",
+                     entry->d_name) >= (int)sizeof(path) ||
+            stat(path, &st) != 0 || !(S_ISBLK(st.st_mode) || S_ISREG(st.st_mode)) ||
+            !jw__boot_sector_uuid_at(env, entry->d_name, found, sizeof(found)) ||
+            strcmp(found, uuid) != 0) {
+            continue;
+        }
+        if (++matches == 1 &&
+            snprintf(name, name_size, "%s", entry->d_name) >= (int)name_size) {
+            name[0] = '\0';
+        }
+    }
+    closedir(dir);
+    if (matches != 1 || !name[0]) {
+        name[0] = '\0';
+        return false;
+    }
+    return true;
+}
+#endif
+
 bool jw_storage_device_uuid(const jw_storage_probe_env *env, const char *device,
                             char *uuid, size_t uuid_size) {
+#ifdef JW_OS_XYLEM
+    if (!env) {
+        return false;
+    }
+    if (jw__device_link_lookup(env->by_uuid_dir, device, uuid, uuid_size)) {
+        return jw_storage_uuid_valid(uuid);
+    }
+    return device && device[0] == '/' &&
+           jw__boot_sector_uuid_at(env, jw__basename(device), uuid, uuid_size);
+#else
     return env && jw__device_link_lookup(env->by_uuid_dir, device, uuid, uuid_size) &&
            jw_storage_uuid_valid(uuid);
+#endif
 }
 
 static int jw__hex_value(char c) {
@@ -786,9 +925,15 @@ void jw_storage_health_probe(const jw_storage_probe_env *env,
         }
         return; /* otherwise access stays unknown */
     }
+#ifdef JW_OS_XYLEM
+    const jw_storage_mount *mount = jw__root_needs_mount(env, lookup)
+        ? jw_storage_mount_at(table, lookup)
+        : jw_storage_mount_for_path(table, lookup);
+#else
     const jw_storage_mount *mount = env->require_mounted_roots
         ? jw_storage_mount_at(table, lookup)
         : jw_storage_mount_for_path(table, lookup);
+#endif
     if (!mount) {
         free(table);
         return; /* not mounted: never writable */
@@ -897,6 +1042,12 @@ bool jw_storage_health_probe_unmounted_hold(const jw_storage_probe_env *env,
             continue;
         }
         ssize_t n = readlink(link_path, target, sizeof(target) - 1);
+#ifdef JW_OS_XYLEM
+        /* xylem: no links; the held volume is found by its boot sector. */
+        if (n <= 0 && jw__device_for_uuid(env, entry->d_name, target, sizeof(target))) {
+            n = (ssize_t)strlen(target);
+        }
+#endif
         if (n <= 0) {
             continue;
         }
@@ -1055,7 +1206,12 @@ jw_storage_write_verdict jw_storage_path_check_env(const jw_storage_probe_env *e
         char mount_point[JW_STORAGE_PATH_MAX];
         memcpy(mount_point, abs, card_root_len);
         mount_point[card_root_len] = '\0';
+#ifdef JW_OS_XYLEM
+        if (jw__root_needs_mount(env, mount_point) &&
+            !jw_storage_mount_at(table, mount_point)) {
+#else
         if (!jw_storage_mount_at(table, mount_point)) {
+#endif
             free(table);
             return jw__verdict(JW_STORAGE_WRITE_MISSING, reason, reason_size);
         }

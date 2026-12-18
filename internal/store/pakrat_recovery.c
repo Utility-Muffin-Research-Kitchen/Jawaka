@@ -4,6 +4,7 @@
 
 #include "internal/store/pakrat_recovery.h"
 
+#include "internal/platform/platform_target.h"
 #include "internal/storage/sources.h"
 #include "internal/store/pakrat_kind.h"
 #include "cJSON.h"
@@ -761,7 +762,7 @@ static const char *jw__uncommitted_promote_reason(const char *target,
         return "version-mismatch";
     }
     if (!manifest.platform[0] || !install->platform[0] ||
-        strcmp(manifest.platform, install->platform) != 0) {
+        !jw_platform_target_matches(manifest.platform, install->platform)) {
         return "platform-mismatch";
     }
     if (strcmp(marker.artifact_sha256, install->artifact_sha256) != 0) {
@@ -810,7 +811,7 @@ static int jw__validate_restored_tree(const jw_pakrat_recovery_context *ctx,
     if (jw__pakrat_read_manifest(target, "pak.json", &manifest) != 0 ||
         !manifest.pak_version[0] || !manifest.platform[0] ||
         strcmp(manifest.pak_version, install->version) != 0 ||
-        strcmp(manifest.platform, install->platform) != 0) {
+        !jw_platform_target_matches(manifest.platform, install->platform)) {
         fprintf(stderr, "restored Pak Rat tree does not match install record: %s\n",
                 install->store_id);
         return -1;

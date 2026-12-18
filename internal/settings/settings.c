@@ -8,6 +8,9 @@
 #include "internal/platform/leaf_version.h"
 #include "internal/platform/paths.h"
 #include "internal/platform/platform_id.h"
+#ifdef JW_OS_XYLEM
+#include "internal/platform/xylem_ssh.h"
+#endif
 #include "internal/power/boot_resume.h"
 #include "internal/power/power_hard_cut.h"
 #include "internal/scrape/scrape_catalog.h"
@@ -181,7 +184,7 @@ typedef enum {
     JW_SETTING_SYSTEM_ICON_PACK_INDEX,
     JW_SETTING_USER_THEME,
     JW_SETTING_GRID_DENSITY_INDEX,
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     JW_SETTING_SHORTCUT_SWITCHER,
     JW_SETTING_SHORTCUT_SCREENSHOT,
     JW_SETTING_SHORTCUT_RECORDING,
@@ -243,7 +246,7 @@ static const char *const kSettingKeys[JW_SETTING_COUNT] = {
     [JW_SETTING_SYSTEM_ICON_PACK_INDEX] = "system_icon_pack_index",
     [JW_SETTING_USER_THEME] = "user_theme",
     [JW_SETTING_GRID_DENSITY_INDEX] = "grid_density_index",
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Owned by internal/platform/input_shortcuts.c, which jawakad reads too.
        Spelled here so the table stays readable, but the query below takes the
        authoritative string from the model, so a drift between the two cannot
@@ -333,7 +336,7 @@ static int jw__load_setting_values(const char *db_path,
         queries[i].out_size = JW_SETTINGS_VALUE_MAX;
         queries[i].found = 0;
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* The shortcut keys belong to the shared model. Reading them from it here
        means Settings and jawakad cannot end up querying different rows. */
     queries[JW_SETTING_SHORTCUT_SWITCHER].key =
@@ -460,7 +463,7 @@ static const int   kAutoSleepSeconds[] = {     0,       15,       30,       45, 
    "power_hard_cut_seconds" (the value, not the index); the daemon applies it
    to the RK817 on the MLP1 and the row reads "Unavailable" everywhere else.
    The four values are the four the PMIC offers (internal/power/power_hard_cut.h). */
-#ifdef PLATFORM_MLP1   /* only the cycler draws these; elsewhere the row is "Unavailable" */
+#ifdef JW_LEAF_DEVICE   /* only the cycler draws these; elsewhere the row is "Unavailable" */
 static const char *const kForceOffHoldLabels[JW_POWER_HARD_CUT_OPTION_COUNT] = {
     JW_UI("6 sec"), JW_UI("8 sec"), JW_UI("10 sec"), JW_UI("12 sec")
 };
@@ -498,6 +501,18 @@ static bool jw__is_panel_refresh_hz(int hz) {
         }
     }
     return false;
+}
+
+/* The content rate Black Frame Insertion pairs with at the panel's rate, or 0.
+   On xylem only where the OS offers the rates: elsewhere the persisted rate
+   is a mirror of nothing, and the daemon never turns BFI on. */
+static int jw__bfi_fps(const jw_settings_ui *ui) {
+#ifdef JW_OS_XYLEM
+    if (!ui->refresh_rate_supported) {
+        return 0;
+    }
+#endif
+    return jw_bfi_content_fps(ui->refresh_rate_hz);
 }
 
 /* Index of the offered rate closest to hz, so a rate that is no longer offered
@@ -552,7 +567,9 @@ static const jw_home_category kHomeCategories[] = {
     { "Appearance",          JW_SETTINGS_APPEARANCE  },
     { "Home Screen",         JW_SETTINGS_HOME_SCREEN },
     { "Display & Sound",     JW_SETTINGS_DISPLAY     },
+#if JW_LEAF_LED_RING
     { "Lighting",            JW_SETTINGS_LIGHTING    },
+#endif
     { "Wi-Fi",               JW_SETTINGS_WIFI        },
     { "Bluetooth",           JW_SETTINGS_BLUETOOTH   },
     { "Games",               JW_SETTINGS_GAMES       },
@@ -800,6 +817,9 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
     ui->color_temp_supported = false;
     ui->hdmi_supported = false;
     ui->hdmi_connected = -1;
+#ifdef JW_OS_XYLEM
+    ui->both_screens_supported = false;
+#endif
     if (!ui->socket_path[0]) {
         return;
     }
@@ -809,6 +829,17 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    /* What the running display started with, not a saved copy: the choice is
+       the OS's to keep, and it may have been made in its setup file. */
+    ui->both_screens_supported = status.screens_supported;
+    ui->both_screens = status.screens_supported && status.screens == 2;
+    /* The row comes and goes with the answer; the cursor never points past
+       the last one drawn. */
+    if (!ui->both_screens_supported && ui->display_list.cursor >= JW_DISPLAY_ROW_COUNT) {
+        ui->display_list.cursor = JW_DISPLAY_ROW_COUNT - 1;
+    }
+#endif
     ui->refresh_rate_supported = status.refresh_rate_supported;
     /* Reflect the panel's actual current rate when the daemon reports it
        (truth over the persisted mirror, e.g. after moving the card). Any
@@ -1173,6 +1204,30 @@ void jw_settings_ui_refresh_bluetooth(jw_settings_ui *ui) {
         ui->bt_msg_ms = 0;
     }
 
+#ifdef JW_OS_XYLEM
+    if (ui->bt_op == JW_BT_OP_RADIO) {
+        bool on = false;
+        jw_bt_operation_status st = jw_bt_radio_poll(&on);
+        if (st == JW_BT_OP_RUNNING) {
+            if (ui->bt_msg_ms) {
+                ui->bt_msg_ms = SDL_GetTicks();   /* "Turning ..." stays up */
+            }
+            cat_request_frame_in(250);
+            return;
+        }
+        ui->bt_op = JW_BT_OP_NONE;
+        ui->bt_op_manual = false;
+        if (st == JW_BT_OP_OK) {
+            jw__bt_msg(ui, on ? "Bluetooth on" : "Bluetooth off");
+        } else if (st == JW_BT_OP_FAILED) {
+            jw__bt_msg(ui, on ? "Bluetooth on failed" : "Bluetooth off failed");
+        }
+        jw__refresh_bluetooth_lists(ui);
+        ui->bt_next_poll_ms = SDL_GetTicks() + JW_BT_POLL_INTERVAL_MS;
+        cat_request_frame();
+        return;
+    }
+#endif
     if (ui->bt_op != JW_BT_OP_NONE) {
         char message[128] = { 0 };
         jw_bt_operation_status st =
@@ -1371,7 +1426,7 @@ static void jw__home_tabs_persist(jw_settings_ui *ui) {
     }
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Like jw__persist, but says whether the write landed. The shortcut rows need
    that: a failed write must leave the in-memory binding on its previous value
    rather than showing a choice the card does not hold. */
@@ -1702,7 +1757,7 @@ static void jw__settings_read_values(jw_settings_ui *ui, const char *db_path,
         jw__setting_has(values, found, JW_SETTING_HOME_TAB_ORDER)
             ? values[JW_SETTING_HOME_TAB_ORDER] : NULL,
         ui->home_tab_order, ui->home_tab_hidden, &ui->home_tab_visible);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     {
         /* Resolve through the shared model so a hand-edited or
            half-written database lands on the same bindings the daemon
@@ -1856,7 +1911,7 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
 
     cat_list_state_init(&ui->system_list,    jw__system_row_count(ui));
     cat_list_state_init(&ui->controls_list,     JW_CONTROLS_ROW_COUNT);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     cat_list_state_init(&ui->shortcuts_list,    JW_SHORTCUT_ROW_COUNT);
     cat_list_state_init(&ui->shortcut_pick_list, JW_INPUT_SHORTCUT_BUTTON_COUNT);
     jw_input_shortcuts_defaults(&ui->shortcuts);
@@ -1895,7 +1950,7 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
     ui->power_hold_save_enabled = false;   /* opt-in */
     ui->boot_resume_enabled = false;       /* opt-in */
     ui->show_folders = false;              /* opt-in */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     ui->power_hold_save_supported = true;
 #else
     ui->power_hold_save_supported = false;
@@ -1917,6 +1972,10 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
     ui->system_icon_pack_index = JW_SYSTEM_ICON_PACK_AUTO;
     ui->refresh_rate_hz   = 60;
     ui->refresh_rate_supported = false;
+#ifdef JW_OS_XYLEM
+    ui->both_screens_supported = false;
+    ui->both_screens      = false;
+#endif
     ui->color_temp_kelvin = JW_PLATFORM_COLOR_TEMP_NEUTRAL_K;
     ui->color_temp_supported = false;
     ui->bfi_enabled       = false;
@@ -2024,6 +2083,9 @@ void jw_settings_ui_close(jw_settings_ui *ui) {
 static void jw__update_check_releases(jw_settings_ui *ui, char *status_buf,
                                       size_t status_size);
 static void jw__stats_snapshot_invalidate(void);
+#ifdef JW_OS_XYLEM
+static void jw__about_ssh_invalidate(void);
+#endif
 void jw_settings_ui_open(jw_settings_ui *ui, jw_settings_screen screen) {
     if (!ui) return;
     ui->open = true;
@@ -2047,6 +2109,9 @@ void jw_settings_ui_open(jw_settings_ui *ui, jw_settings_screen screen) {
         ui->update_next_poll_ms = SDL_GetTicks() + 500;
     } else if (screen == JW_SETTINGS_ABOUT) {
         cat_scroll_state_init(&ui->about_scroll);   /* start at top */
+#ifdef JW_OS_XYLEM
+        jw__about_ssh_invalidate();   /* ask the OS again on the first frame */
+#endif
     } else if (screen == JW_SETTINGS_LIBRARY) {
         cat_scroll_state_init(&ui->library_scroll);
         jw__stats_snapshot_invalidate();   /* re-read fresh on first frame */
@@ -2519,12 +2584,23 @@ static void jw__render_list_row_vc(const cat_list_state *list, int x, int y,
    the glyphs — the rows are padding-heavy (28 units against the 12 a plain nav
    row uses), so there is a lot to give back before that floor is reached.
    Pass avail_h <= 0 to ask for the natural pitch without any fitting. */
-static int jw__display_row_h_fit(int avail_h) {
+#ifdef JW_OS_XYLEM
+/* The page's rows on this device: Use Both Screens only where there is a
+   second one. */
+static int jw__display_row_count(const jw_settings_ui *ui) {
+    return JW_DISPLAY_ROW_COUNT + (ui->both_screens_supported ? 1 : 0);
+}
+#define JW__DISPLAY_ROWS(ui) jw__display_row_count(ui)
+#else
+#define JW__DISPLAY_ROWS(ui) JW_DISPLAY_ROW_COUNT
+#endif
+
+static int jw__display_row_h_fit(int avail_h, int rows) {
     int natural = TTF_FontHeight(cat_get_font(CAT_FONT_MEDIUM)) + cat_scale(12);
-    if (avail_h <= 0 || JW_DISPLAY_ROW_COUNT * natural <= avail_h) {
+    if (avail_h <= 0 || rows * natural <= avail_h) {
         return natural;
     }
-    int fitted = avail_h / JW_DISPLAY_ROW_COUNT;
+    int fitted = avail_h / rows;
     int floor_h = TTF_FontHeight(cat_get_font(CAT_FONT_MEDIUM)) + cat_scale(10);
     return fitted < floor_h ? floor_h : fitted;
 }
@@ -2947,16 +3023,25 @@ static int jw__widest_text(TTF_Font *body, const char *const *texts, size_t coun
    be used, so its long "Panel only" / "Unavailable" readings need no room here.
    Sizing it once keeps the tracks aligned as the value changes. */
 static int jw__display_value_col_w(TTF_Font *body) {
+#ifdef JW_OS_XYLEM
+    /* No Color Temperature row there. */
+    const char *const readings[] = { "100%" };
+#else
     char kelvin[24];
     snprintf(kelvin, sizeof(kelvin), T("%d K"), JW_PLATFORM_COLOR_TEMP_MAX_K);
     const char *const readings[] = { "100%", kelvin, T("Neutral") };
+#endif
     return jw__widest_text(body, readings, sizeof(readings) / sizeof(readings[0]));
 }
 
 /* Width of the widest slider label on the page, in the current language. A track
    is never drawn to the left of it. */
 static int jw__display_label_col_w(TTF_Font *body) {
+#ifdef JW_OS_XYLEM
+    const char *const labels[] = { T("Brightness"), T("Volume") };
+#else
     const char *const labels[] = { T("Brightness"), T("Color Temperature"), T("Volume") };
+#endif
     return jw__widest_text(body, labels, sizeof(labels) / sizeof(labels[0]));
 }
 
@@ -3057,10 +3142,12 @@ static void jw__draw_display_focus(int x, int y, int w, int h, void *user) {
                   h - cat_scale(6), theme->highlight);
 }
 
+#ifndef JW_OS_XYLEM
 /* An external display is the active output: cable plugged in and HDMI Output not off. */
 static bool jw__display_on_tv(const jw_settings_ui *ui) {
     return ui->hdmi_connected == 1 && ui->hdmi_output_mode != 0;
 }
+#endif
 
 static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, int h) {
     jw__draw_header("Display & Sound", x, y, w);
@@ -3070,12 +3157,13 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
        drawn straight past their own bottom edge and end up underneath the hints. */
     SDL_Rect content = jw__settings_boxes(x, y, w, h, true, 0, NULL, NULL);
     int y_base = content.y;
-    int item_h = jw__display_row_h_fit(content.h);
+    int item_h = jw__display_row_h_fit(content.h, JW__DISPLAY_ROWS(ui));
     jw__begin_settings_rows_with_focus(&ui->display_list, x, y_base, w, y + h - y_base,
-                                       JW_DISPLAY_ROW_COUNT, item_h,
+                                       JW__DISPLAY_ROWS(ui), item_h,
                                        jw__draw_display_focus);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_BRIGHTNESS, "Brightness",
                         ui->brightness_percent, item_h);
+#ifndef JW_OS_XYLEM
     /* Color temperature. Slider from MIN_K..MAX_K; the value fed to the gamma
        curve, not a measured white point, so on this warm panel a target above
        NEUTRAL_K (6500) reads as "cooler". NEUTRAL_K shows as "Neutral" and
@@ -3109,11 +3197,19 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
         jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_COLOR_TEMP,
                               "Color Temperature", ct_val, false, item_h);
     }
+#endif
     /* Display refresh rate (kPanelRefreshHz). Cycler when the platform supports it. */
     char refresh_val[16];
+    const char *refresh_text = refresh_val;
     snprintf(refresh_val, sizeof(refresh_val), T("%d Hz"), ui->refresh_rate_hz);
+#ifdef JW_OS_XYLEM
+    /* A board whose OS offers no choice: its rate is not Leaf's to show. */
+    if (!ui->refresh_rate_supported) {
+        refresh_text = T("Unavailable");
+    }
+#endif
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_REFRESH_RATE,
-                          "Refresh Rate", refresh_val,
+                          "Refresh Rate", refresh_text,
                           ui->refresh_rate_supported, item_h);
     /* Black Frame Insertion (RetroArch strobing) — cuts motion blur by blanking
        one refresh per emulated frame, so it needs a rate that is twice a content
@@ -3123,9 +3219,14 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
        setting with no per-game override: left on at 100Hz, a 60fps game is paced
        to 50 and runs at 83% speed. Naming the rate makes the row say what it is
        for instead of a bare "On" that hides the pairing. */
-    int bfi_fps = jw_bfi_content_fps(ui->refresh_rate_hz);
+    int bfi_fps = jw__bfi_fps(ui);
     bool bfi_avail = (bfi_fps > 0);
     char bfi_val[24];
+#ifdef JW_OS_XYLEM
+    if (!ui->refresh_rate_supported) {
+        snprintf(bfi_val, sizeof(bfi_val), "%s", T("Unavailable"));
+    } else
+#endif
     if (!bfi_avail) {
         snprintf(bfi_val, sizeof(bfi_val), "%s", T("100/120 Hz only"));
     } else if (ui->bfi_enabled) {
@@ -3136,6 +3237,7 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_BFI,
                           "Black Frame Insertion", bfi_val,
                           bfi_avail, item_h);
+#ifndef JW_OS_XYLEM
     /* HDMI external output (4:3 pillarbox / stretch). Cycler when a TV is
        plugged in; greyed "Not connected" otherwise. */
     static const char *const kHdmiVals[] = { JW_UI("Off"), JW_UI("4:3"), JW_UI("Stretch") };
@@ -3158,6 +3260,7 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     }
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_HDMI,
                           "HDMI Output", hdmi_text, hdmi_avail, item_h);
+#endif
     jw__draw_audio_output_row(ui, x, y_base, w, item_h);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_VOLUME, "Volume",
                         ui->volume_percent, item_h);
@@ -3166,6 +3269,17 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
     jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_TEST_SOUND,
                           "Test Sound", ui->test_sound_playing ? "Stop" : "Play",
                           false, item_h);
+#ifdef JW_OS_XYLEM
+    /* A device with two panels: the display on the first alone, or on both.
+       Off until chosen. The OS keeps the choice and restarts the display with
+       it (xylem_display.h), so the row shows what the running one has. */
+    if (ui->both_screens_supported) {
+        jw__render_list_row_impl(&ui->display_list, x, y_base, w, JW_DISPLAY_BOTH_SCREENS,
+                                 JW_UI("Use Both Screens"),
+                                 ui->both_screens ? "On" : "Off", true, item_h,
+                                 NULL, ui->both_screens ? 1 : 0);
+    }
+#endif
 }
 
 static void jw__render_lighting(const jw_settings_ui *ui, int x, int y, int w, int h) {
@@ -3272,6 +3386,27 @@ static void jw__wifi_attempt_clear(jw_settings_ui *ui) {
         ui->wifi_monitor_fd = -1;
     }
 }
+
+#ifdef JW_OS_XYLEM
+bool jw_settings_ui_poll_wifi_switch(jw_settings_ui *ui) {
+    if (!ui) {
+        return false;
+    }
+    bool on = false;
+    int result = jw_wifi_radio_result(&on);
+    if (result < 0) {
+        jw__wifi_msg(ui, on ? "Wi-Fi on failed" : "Wi-Fi off failed");
+        (void)jw_ipc_show_notice(ui->socket_path,
+                                 on ? "wifi-on-failed" : "wifi-off-failed");
+    }
+    if (result != 0) {
+        /* Read the radio again now rather than at the next 2 s poll. */
+        ui->wifi_next_poll_ms = SDL_GetTicks();
+        cat_request_frame();
+    }
+    return jw_wifi_radio_switching();
+}
+#endif
 
 void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     if (!ui) {
@@ -3407,6 +3542,7 @@ static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
         return;
     }
 
+#ifndef JW_OS_XYLEM
     if (idx == JW_WIFI_ROW_ADB) {
         /* Plain on and off get the switch. "Repair" (the setting is on but ADB
            is not actually running) is the one state that asks for an action, so
@@ -3437,6 +3573,7 @@ static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
                                   usable ? value_c : theme->disabled, focus);
         return;
     }
+#endif
 
     const jw_wifi_network_t *net = &ctx->nets[idx - JW_WIFI_FIXED_ROWS];
 
@@ -5011,6 +5148,21 @@ static void jw__draw_info_title(const char *title, int x, int y, int w, int h,
     if (out_h)   *out_h   = (y + h) - top;
 }
 
+#ifdef JW_OS_XYLEM
+/* SSH as the OS has it: asked once each time Info > Device opens (the script
+   runs dropbearkey for the fingerprint), not on the page's 1 s refresh. */
+static jw_xylem_ssh_info jw__about_ssh;
+static bool              jw__about_ssh_stale = true;
+static void jw__about_ssh_invalidate(void) { jw__about_ssh_stale = true; }
+
+static const char *jw__about_ssh_state(const jw_xylem_ssh_info *ssh) {
+    if (!ssh->on) return T("Off");
+    if (ssh->keys == 0) return T("On, no keys: copy authorized_keys to LEAF");
+    if (!ssh->running) return T("On, not running");
+    return T("On");
+}
+#endif
+
 static void jw__render_about(const jw_settings_ui *ui, int x, int y, int w, int h) {
     TTF_Font *small = cat_get_font(CAT_FONT_SMALL);
     int pad = cat_scale(6);
@@ -5087,8 +5239,25 @@ static void jw__render_about(const jw_settings_ui *ui, int x, int y, int w, int 
         snprintf(buf, sizeof(buf), "%ld / %ld GB", info.sd_free_mb / 1024, info.sd_total_mb / 1024);
         jw__about_push(rows, &n, JW_ABOUT_FIELD, "Storage free", buf);
     }
+#ifdef JW_OS_XYLEM
+    /* How to reach the unit: SSH, then its address on each network. */
+    if (jw__about_ssh_stale) {
+        (void)jw_xylem_ssh_read(&jw__about_ssh);
+        jw__about_ssh_stale = false;
+    }
+    if (jw__about_ssh.known) {
+        jw__about_push(rows, &n, JW_ABOUT_FIELD, "SSH", jw__about_ssh_state(&jw__about_ssh));
+        if (jw__about_ssh.fingerprint[0])
+            jw__about_push(rows, &n, JW_ABOUT_FIELD, "Host key", jw__about_ssh.fingerprint);
+    }
+    jw__about_push(rows, &n, JW_ABOUT_FIELD, "USB cable",
+                   info.usb_ipv4[0] ? info.usb_ipv4 : "—");
+    jw__about_push(rows, &n, JW_ABOUT_FIELD, "Wi-Fi",
+                   info.wifi_ipv4[0] ? info.wifi_ipv4 : "—");
+#else
     jw__about_push(rows, &n, JW_ABOUT_FIELD, "IPv4",
                    info.ipv4[0] ? info.ipv4 : (info.ip[0] ? info.ip : "—"));
+#endif
     jw__about_push(rows, &n, JW_ABOUT_FIELD, "IPv6", info.ipv6[0] ? info.ipv6 : "—");
     if (info.battery_percent >= 0) {
         snprintf(buf, sizeof(buf), "%d%%%s", info.battery_percent, info.charging ? T(" (charging)") : "");
@@ -5279,7 +5448,7 @@ static void jw__render_controls(const jw_settings_ui *ui, int x, int y, int w, i
     jw__render_list_row(&ui->controls_list, x, ly, w, JW_CONTROLS_STRENGTH,
                         "Strength", any_rumble ? strength : "-", true);
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     jw__render_nav_row(&ui->controls_list, x, ly, w, JW_CONTROLS_SHORTCUTS,
                        "Hotkeys");
 }
@@ -5442,6 +5611,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
     jw__render_list_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_SHOT_BIND,
                         "Screenshot Hotkey", value, true);
 
+#ifndef JW_OS_XYLEM
     jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_RECORDING,
                           "Recording", ui->recording_enabled ? "On" : "Off");
 
@@ -5458,6 +5628,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
     jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_REC_KEEP,
                           "Keep Original",
                           ui->recording_enabled ? (ui->recording_keep_src ? "On" : "Off") : "-");
+#endif
 }
 #else
     jw__render_toggle_row(&ui->controls_list, x, ly, w, JW_CONTROLS_SCREENSHOTS,
@@ -5478,7 +5649,7 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
 }
 #endif
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Only three of the seven rows carry a binding; the rest are ordinary
    toggles. Returns false for those. */
 static bool jw__shortcut_row_action(int row, jw_input_shortcut_action *out) {
@@ -5643,7 +5814,10 @@ static int jw__system_rows(const jw_settings_ui *ui, jw_system_row_kind *out) {
     out[n++] = JW_SYSTEM_ROW_TIMEZONE;
     out[n++] = JW_SYSTEM_ROW_AUTO_SLEEP;
     out[n++] = JW_SYSTEM_ROW_FORCE_OFF_HOLD;
+#ifndef JW_OS_XYLEM
+    /* xylem has no boot splash of Leaf's to turn off. */
     out[n++] = JW_SYSTEM_ROW_BOOT_SPLASH;
+#endif
     out[n++] = JW_SYSTEM_ROW_SD_CARDS;
     if (ui->services_count > 0) out[n++] = JW_SYSTEM_ROW_SERVICES;
     return n;
@@ -5690,7 +5864,7 @@ static void jw__render_system(const jw_settings_ui *ui, int x, int y, int w, int
             break;
         }
         case JW_SYSTEM_ROW_FORCE_OFF_HOLD: {
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
             int idx = (ui->force_off_hold_index >= 0 &&
                        ui->force_off_hold_index < JW_FORCE_OFF_HOLD_COUNT)
                       ? ui->force_off_hold_index : jw__force_off_hold_index(NULL);
@@ -6342,7 +6516,7 @@ void jw_settings_ui_render(const jw_settings_ui *ui,
         case JW_SETTINGS_SCRAPE_DOWNLOAD: jw__render_scrape_download(ui, x, y, w, h);     break;
         case JW_SETTINGS_SYSTEM:   jw__render_system(ui, x, y, w, h);                 break;
         case JW_SETTINGS_CONTROLS:   jw__render_controls(ui, x, y, w, h);                 break;
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
         case JW_SETTINGS_INPUT_SHORTCUTS: jw__render_input_shortcuts(ui, x, y, w, h);   break;
         case JW_SETTINGS_SHORTCUT_PICKER: jw__render_shortcut_picker(ui, x, y, w, h);   break;
 #endif
@@ -6640,6 +6814,7 @@ static bool jw__confirm_secondary_unmount(void) {
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
+#ifndef JW_OS_XYLEM   /* no ADB row there */
 static bool jw__confirm_adb_enable(void) {
     cat_footer_item footer[] = {
         { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
@@ -6667,6 +6842,7 @@ static bool jw__confirm_adb_disable(void) {
     cat_confirm_result result;
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
+#endif
 
 static bool jw__confirm_update_install(const char *release_id) {
     cat_footer_item footer[] = {
@@ -7118,6 +7294,7 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
     }
 }
 
+#ifndef JW_OS_XYLEM   /* no ADB row there */
 static void jw__set_adb(jw_settings_ui *ui, bool enabled,
                         char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7148,6 +7325,7 @@ static void jw__set_adb(jw_settings_ui *ui, bool enabled,
     }
     jw__refresh_adb(ui);
 }
+#endif
 
 static void jw__set_boot_splash(jw_settings_ui *ui, bool enabled,
                                 char *status_buf, size_t status_size) {
@@ -7195,6 +7373,27 @@ static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
     jw__persist_int(ui, "refresh_rate_hz", hz);
 }
 
+#ifdef JW_OS_XYLEM
+static void jw__set_both_screens(jw_settings_ui *ui, bool both,
+                                 char *status_buf, size_t status_size) {
+    if (!ui || !status_buf || status_size == 0 || !ui->both_screens_supported) {
+        return;
+    }
+    status_buf[0] = '\0';
+    if (jw_ipc_set_screens(ui->socket_path, both ? 2 : 1, status_buf, (int)status_size) != 0) {
+        if (!status_buf[0]) {
+            snprintf(status_buf, status_size, "%s", T("screens change failed"));
+        }
+        return;
+    }
+    /* The daemon restarts the display and this launcher with it, as for a
+       refresh rate: show the choice until then. Nothing to persist here, the
+       OS keeps it. */
+    ui->both_screens = both;
+}
+#endif
+
+#ifndef JW_OS_XYLEM   /* no Color Temperature or HDMI Output rows there */
 static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
                                char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7247,6 +7446,7 @@ static void jw__set_hdmi_output(jw_settings_ui *ui, int mode,
     ui->hdmi_output_mode = mode;
     jw__persist_int(ui, "hdmi_output_mode", mode);
 }
+#endif
 
 static void jw__safe_unmount_secondary_sd(jw_settings_ui *ui,
                                           char *status_buf, size_t status_size) {
@@ -7383,6 +7583,12 @@ static bool jw__enter_screen(jw_settings_ui *ui, jw_settings_screen screen,
         ui->bt_msg[0] = '\0';
         ui->bt_op = JW_BT_OP_NONE;
         ui->bt_op_manual = false;
+#ifdef JW_OS_XYLEM
+        /* Left and come back to while the radio was being switched. */
+        if (jw_bt_radio_poll(NULL) == JW_BT_OP_RUNNING) {
+            ui->bt_op = JW_BT_OP_RADIO;
+        }
+#endif
         ui->bt_next_poll_ms = now + JW_BT_ENTRY_DEFER_MS;
         ui->bt_next_scan_ms = now + JW_BT_ENTRY_DEFER_MS;
         cat_request_frame_in(JW_BT_ENTRY_DEFER_MS);
@@ -7738,8 +7944,8 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
     /* ── Display & Sound (brightness + volume) ───────────────────────── */
     case JW_SETTINGS_DISPLAY:
         switch (button) {
-            case CAT_BTN_UP:   cat_list_state_move(&ui->display_list, -1, JW_DISPLAY_ROW_COUNT); break;
-            case CAT_BTN_DOWN: cat_list_state_move(&ui->display_list, +1, JW_DISPLAY_ROW_COUNT); break;
+            case CAT_BTN_UP:   cat_list_state_move(&ui->display_list, -1, JW__DISPLAY_ROWS(ui)); break;
+            case CAT_BTN_DOWN: cat_list_state_move(&ui->display_list, +1, JW__DISPLAY_ROWS(ui)); break;
             case CAT_BTN_LEFT:
             case CAT_BTN_RIGHT:
             case CAT_BTN_A: {
@@ -7747,6 +7953,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                 if (ui->display_list.cursor == JW_DISPLAY_BRIGHTNESS)
                     jw__change_brightness(ui, dir * JW_PLATFORM_BRIGHTNESS_STEP_PERCENT,
                                           status_buf, status_size);
+#ifndef JW_OS_XYLEM
                 else if (ui->display_list.cursor == JW_DISPLAY_COLOR_TEMP) {
                     /* Left = warmer (lower K), right = cooler, matching the
                        Brightness row's left-lowers convention. Refused here
@@ -7762,16 +7969,23 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                             status_buf, status_size);
                     }
                 }
+#endif
                 else if (ui->display_list.cursor == JW_DISPLAY_REFRESH_RATE) {
                     /* Cycle the refresh rate (left/right step, A advances). On a TV,
                        HDMI has no 100Hz mode and both it and 60 render as 720p60, so
                        the live-rate cycler would stick at 60 - offer just {60,120}
                        there (the two distinct HDMI modes). The internal panel does
                        every rate in kPanelRefreshHz. */
+#ifdef JW_OS_XYLEM
+                    /* No HDMI there. */
+                    const int *rates = kPanelRefreshHz;
+                    int n = JW_PANEL_REFRESH_COUNT;
+#else
                     static const int tv_rates[] = {60, 120};
                     bool on_tv = ui->hdmi_connected == 1 && ui->hdmi_output_mode != 0;
                     const int *rates = on_tv ? tv_rates : kPanelRefreshHz;
                     int n = on_tv ? 2 : JW_PANEL_REFRESH_COUNT;
+#endif
                     int cur = jw__nearest_refresh_index(rates, n, ui->refresh_rate_hz);
                     int next = (cur + dir + n) % n;
                     jw__set_refresh_rate(ui, rates[next], status_buf, status_size);
@@ -7783,7 +7997,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                        RA config. The confirmation names the content rate, so
                        turning it on at 100Hz reads as "for 50 fps" rather than an
                        unqualified "on" the user has to pair up themselves. */
-                    int fps = jw_bfi_content_fps(ui->refresh_rate_hz);
+                    int fps = jw__bfi_fps(ui);
                     if (fps <= 0) {
                         snprintf(status_buf, status_size, "%s",
                                  T("Black Frame Insertion needs 100 or 120 Hz"));
@@ -7799,6 +8013,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         }
                     }
                 }
+#ifndef JW_OS_XYLEM
                 else if (ui->display_list.cursor == JW_DISPLAY_HDMI) {
                     /* Cycle Off -> 4:3 -> Stretch (left/right step, A advances).
                        Actionable only with a TV plugged in. */
@@ -7811,6 +8026,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         jw__set_hdmi_output(ui, next, status_buf, status_size);
                     }
                 }
+#endif
                 else if (ui->display_list.cursor == JW_DISPLAY_OUTPUT)
                     jw__set_audio_output(ui, jw__next_audio_output(ui, dir),
                                          status_buf, status_size);
@@ -7829,6 +8045,13 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     snprintf(status_buf, status_size, "%s",
                              was_playing ? T("Stopped test sound") : T("Playing test sound…"));
                 }
+#ifdef JW_OS_XYLEM
+                else if (ui->display_list.cursor == JW_DISPLAY_BOTH_SCREENS &&
+                         ui->both_screens_supported) {
+                    /* Left, right and A all flip it. */
+                    jw__set_both_screens(ui, !ui->both_screens, status_buf, status_size);
+                }
+#endif
                 break;
             }
             case CAT_BTN_B:
@@ -7873,6 +8096,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     break;
                 }
 
+#ifndef JW_OS_XYLEM
                 if (ui->wifi_list.cursor == JW_WIFI_ROW_ADB) {
                     if (!ui->adb_supported || ui->adb_enabled < 0) {
                         jw__wifi_msg(ui, "ADB unavailable on this platform");
@@ -7887,6 +8111,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                                            ? status_buf : (enable ? "ADB enabled" : "ADB disabled"));
                     break;
                 }
+#endif
 
                 /* Later rows: connect the selected network (open/saved direct; a
                    secured network with no saved profile prompts for the key). */
@@ -8017,6 +8242,19 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                                                : "Turning Bluetooth off...");
                     if (status_buf && status_size > 0)
                         snprintf(status_buf, status_size, "%s", ui->bt_msg);
+#ifdef JW_OS_XYLEM
+                    /* Only started here; jw_settings_ui_refresh_bluetooth()
+                       says how it ends. The OS remembers the choice. */
+                    if (jw_bt_set_radio(turning_on) == 0) {
+                        ui->bt_op = JW_BT_OP_RADIO;
+                        ui->bt_op_manual = true;
+                        cat_request_frame_in(250);
+                    } else {
+                        jw__bt_msg(ui, turning_on ? "Bluetooth on failed"
+                                                  : "Bluetooth off failed");
+                    }
+                    break;
+#else
                     if (jw_bt_set_radio(turning_on) != 0) {
                         jw__bt_msg(ui, turning_on ? "Bluetooth on failed"
                                                   : "Bluetooth off failed");
@@ -8032,6 +8270,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     jw__refresh_bluetooth_lists(ui);
                     ui->bt_next_poll_ms = SDL_GetTicks() + JW_BT_POLL_INTERVAL_MS;
                     break;
+#endif
                 }
 
                 if (row == JW_BLUETOOTH_ROW_NAME) {
@@ -9070,7 +9309,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     /* Confirmation buzz when switching it on. */
                     if (ui->rumble_game)
                         jw_ipc_rumble_preview(ui->socket_path, ui->rumble_strength);
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                 } else if (ui->controls_list.cursor == JW_CONTROLS_SHORTCUTS) {
                     (void)dir;
                     ui->screen = JW_SETTINGS_INPUT_SHORTCUTS;
@@ -9108,7 +9347,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
         }
         break;
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* ── Hotkeys (MLP1) ────────────────────────────────────── */
     case JW_SETTINGS_INPUT_SHORTCUTS:
         switch (button) {
@@ -9292,7 +9531,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     /* Persist the seconds value (the daemon reads it directly). */
                     jw__persist_int(ui, "auto_sleep_seconds", kAutoSleepSeconds[next]);
                 } else if (kind == JW_SYSTEM_ROW_FORCE_OFF_HOLD) {
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
                     int next = (ui->force_off_hold_index + dir + JW_FORCE_OFF_HOLD_COUNT)
                                % JW_FORCE_OFF_HOLD_COUNT;
                     int seconds = jw_power_hard_cut_options_s[next];

@@ -1072,6 +1072,14 @@ int main(int argc, char **argv) {
         jw__usage(stderr);
         return 2;
     }
+#ifdef JW_OS_XYLEM
+    /* Its install arms stock's loong_upgrade, which xylem doesn't have, and
+       beta 1 on xylem has no in-app updates: a newer Leaf is a zip on the
+       LEAF drive. jawakad refuses the request before it gets here. */
+    fprintf(stderr, "jawaka-update-runner: no in-app updates on xylem; "
+                    "copy a newer Leaf zip to the LEAF drive\n");
+    return 1;
+#endif
 
     jw_update_request req;
     if (jw__parse_request(request_path, &req) != 0) {

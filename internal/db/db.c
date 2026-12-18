@@ -2182,6 +2182,85 @@ int jw_db_read_stats(const char *db_path, jw_library_stats *out) {
     return rc == 0 ? 0 : -1;
 }
 
+#ifdef JW_OS_XYLEM
+/* One game of a system, by the name the lists show: the first by `order`
+   among those `where` holds for. */
+#define JW_SYSTEM_STAT_GAME(where, order) \
+    "SELECT COALESCE(NULLIF(manual.value, ''), NULLIF(imported.value, ''), g.name), " \
+    "       g.playtime_s, COALESCE(g.last_played, 0) " \
+    "FROM games g " \
+    "LEFT JOIN game_settings manual " \
+    "  ON manual.game_id = g.id AND manual.key = 'display_name' " \
+    "LEFT JOIN game_settings imported " \
+    "  ON imported.game_id = g.id AND imported.key = 'imported_display_name' " \
+    "WHERE g.system = ?1 AND " where " AND " JW_LISTED_GAME("g") \
+    "ORDER BY " order " DESC, g.name LIMIT 1;"
+
+static int jw__read_system_stat_game(sqlite3 *db, const char *sql, const char *system,
+                                     jw_stat_game *out) {
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        return -1;
+    }
+    sqlite3_bind_text(st, 1, system, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char *name = sqlite3_column_text(st, 0);
+        snprintf(out->name, sizeof(out->name), "%s", name ? (const char *)name : "");
+        snprintf(out->system, sizeof(out->system), "%s", system);
+        out->playtime_s  = (long long)sqlite3_column_int64(st, 1);
+        out->last_played = (long long)sqlite3_column_int64(st, 2);
+    }
+    sqlite3_finalize(st);
+    return 0;
+}
+
+int jw_db_read_system_stats(const char *db_path, const char *system, jw_system_stats *out) {
+    if (!db_path || !system || !system[0] || !out) {
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    sqlite3 *db = NULL;
+    if (jw_db_open(db_path, &db) != 0) {
+        return -1;
+    }
+
+    int rc = 0;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db,
+            "SELECT COUNT(*), COALESCE(SUM(g.playtime_s > 0), 0), "
+            "       COALESCE(SUM(g.playtime_s), 0), "
+            "       COALESCE(SUM(EXISTS (SELECT 1 FROM favorites f "
+            "                            WHERE f.kind = 'game' AND f.target_id = g.id)), 0) "
+            "FROM games g WHERE g.system = ?1 AND " JW_LISTED_GAME("g") ";",
+            -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, system, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            out->game_count     = sqlite3_column_int(st, 0);
+            out->games_played   = sqlite3_column_int(st, 1);
+            out->playtime_s     = (long long)sqlite3_column_int64(st, 2);
+            out->favorite_count = sqlite3_column_int(st, 3);
+        }
+        sqlite3_finalize(st);
+    } else {
+        rc = -1;
+    }
+
+    if (jw__read_system_stat_game(db, JW_SYSTEM_STAT_GAME("g.playtime_s > 0", "g.playtime_s"),
+                                  system, &out->most_played) != 0) {
+        rc = -1;
+    }
+    if (jw__read_system_stat_game(db,
+                                  JW_SYSTEM_STAT_GAME("COALESCE(g.last_played, 0) > 0",
+                                                      "g.last_played"),
+                                  system, &out->last_played) != 0) {
+        rc = -1;
+    }
+
+    jw_db_close(db);
+    return rc;
+}
+#endif
+
 int jw_db_list_systems(const char *db_path, jw_system_entry *out, int max_count, int *out_count) {
     if (!db_path || !out || max_count <= 0 || !out_count) {
         return -1;

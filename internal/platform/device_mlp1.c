@@ -32,6 +32,17 @@
 #include "internal/platform/mlp1_adb.h"
 #include "internal/platform/perf_policy.h"
 #include "internal/power/power_hard_cut.h"
+#ifdef JW_OS_XYLEM
+/* OS=xylem: the parts stock's vendor services did. Each seam below is marked
+   JW_OS_XYLEM; everything else is the same board on both kernels. */
+#include "internal/platform/device_mlp1_xylem.h"
+#include "internal/platform/wifi.h"
+#include "internal/storage/boot_sector.h"
+#include "internal/platform/xylem_bt_audio.h"
+#include "internal/platform/xylem_display.h"
+#include "internal/platform/xylem_radio.h"
+#include <sys/mount.h>
+#endif
 #include <linux/i2c-dev.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -50,8 +61,19 @@
    minimum clamp the dimmest the user can select is raw 60 - reliably lit with
    headroom above the marginal 56-58 zone, yet still dimmer than the original
    raw-65 floor for night use. Percents below 5% (raw 56-59) are clamped away. */
+#ifdef JW_OS_XYLEM
+/* On xylem the range follows the device tree's brightness table, which the
+   backlight's max_brightness names (xylem_board.c). */
+#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) \
+    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_min)
+#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) \
+    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_max)
+#else
 #define JW_MLP1_BACKLIGHT_RAW_MIN 56
 #define JW_MLP1_BACKLIGHT_RAW_MAX 135
+#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MIN
+#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MAX
+#endif
 
 /* Stock's userspace daemon (/loong/loong_power) watches the charger and refuses
    any backlight below raw 70: on a plug OR unplug transition it slams anything
@@ -69,6 +91,11 @@
 #define JW_MLP1_CHARGE_SETTLE_MS 600
 #define JW_MLP1_CHARGE_POLL_MS 400
 
+#ifdef JW_OS_XYLEM
+#define JW_MLP1_BACKLIGHT_BRIGHTNESS jw_mlp1_xylem_backlight("brightness")
+#define JW_MLP1_BACKLIGHT_ACTUAL jw_mlp1_xylem_backlight("actual_brightness")
+#define JW_MLP1_BACKLIGHT_MAX jw_mlp1_xylem_backlight("max_brightness")
+#else
 #define JW_MLP1_BACKLIGHT_DIR "/sys/class/backlight/backlight"
 #define JW_MLP1_BACKLIGHT_BRIGHTNESS JW_MLP1_BACKLIGHT_DIR "/brightness"
 /* FB_BLANK control: 0 = unblank (on), 4 = powerdown (off). Independent of the
@@ -77,6 +104,7 @@
 #define JW_MLP1_BACKLIGHT_BL_POWER JW_MLP1_BACKLIGHT_DIR "/bl_power"
 #define JW_MLP1_BACKLIGHT_ACTUAL JW_MLP1_BACKLIGHT_DIR "/actual_brightness"
 #define JW_MLP1_BACKLIGHT_MAX JW_MLP1_BACKLIGHT_DIR "/max_brightness"
+#endif
 
 #define JW_MLP1_CPUFREQ_POLICY "/sys/devices/system/cpu/cpufreq/policy0"
 #define JW_MLP1_SCHEDUTIL_RATE_LIMIT_US 50000
@@ -176,6 +204,9 @@
 #define JW_MLP1_LAUNCHER_SOURCE_ID "launcher_sd"
 #define JW_MLP1_LAUNCHER_LABEL "Launcher SD"
 #define JW_MLP1_FSCK_FAT "/usr/sbin/fsck.fat"
+#ifdef JW_OS_XYLEM
+#define JW_MLP1_FSCK_EXFAT "/usr/sbin/fsck.exfat"
+#endif
 #define JW_MLP1_STORAGE_DEBOUNCE_MS 750
 
 /* The stock loong_light daemon owns the AW20036 LED ring. It reads this JSON
@@ -223,6 +254,11 @@ typedef struct {
     int last_ac_online;
     bool resume_mount_repair_pending;
     long long resume_mount_repair_at_ms;
+#ifdef JW_OS_XYLEM
+    /* The second slot's card was taken out (a remove uevent) since the last
+       storage tick, so a mount of it is of a device that's gone. */
+    bool secondary_removed;
+#endif
 } jw_mlp1_platform_data;
 
 static int (*s_event_opend)(const char *id);
@@ -286,6 +322,11 @@ static bool jw__mlp1_source_is_secondary(const char *source_id) {
 
 static void jw__mlp1_secondary_mount(const jw_platform_context *ctx,
                                      char *out, size_t out_size) {
+#ifdef JW_OS_XYLEM
+    /* xylem: the second slot has one mount point; nothing swaps. */
+    (void)ctx;
+    snprintf(out, out_size, "%s", jw_mlp1_xylem_secondary_mount());
+#else
     const char *primary = ctx && ctx->sdcard_root[0]
                               ? ctx->sdcard_root : "/mnt/sdcard";
     const char *paths = getenv("SDCARD_PATHS");
@@ -317,6 +358,7 @@ static void jw__mlp1_secondary_mount(const jw_platform_context *ctx,
     snprintf(out, out_size, "%s",
              strcmp(primary, "/media/sdcard1") == 0
                  ? "/mnt/sdcard" : "/media/sdcard1");
+#endif
 }
 
 static bool jw__mlp1_mount_lookup(const char *wanted_mount,
@@ -443,12 +485,22 @@ static bool jw__mlp1_device_repair_held(const char *device) {
 
 static int jw__mlp1_remount_exec(const char *mount) {
     char device[256] = "";
+#ifdef JW_OS_XYLEM
+    /* xylem: only the second slot's card. Its only caller here is the
+       secondary mount; stock's resume repair of the launcher card does not
+       run on xylem. */
+    if (!mount || strcmp(mount, jw_mlp1_xylem_secondary_mount()) != 0 ||
+        !jw__mlp1_mount_lookup(mount, device, sizeof(device))) {
+        return -1;
+    }
+#else
     if (!mount ||
         (strcmp(mount, "/mnt/sdcard") != 0 &&
          strcmp(mount, "/media/sdcard1") != 0) ||
         !jw__mlp1_mount_lookup(mount, device, sizeof(device))) {
         return -1;
     }
+#endif
 
     if (!jw__mlp1_mount_has_option(mount, "noexec")) {
         return 0;
@@ -469,6 +521,18 @@ static bool jw__mlp1_secondary_device(const jw_platform_context *ctx,
     if (jw__mlp1_mount_lookup(secondary_mount, out, out_size)) {
         return true;
     }
+#ifdef JW_OS_XYLEM
+    /* xylem: the card in the second slot, found by its controller, and never
+       the one the launcher root is on. */
+    if (ctx && ctx->sdcard_root[0]) {
+        (void)jw_mlp1_xylem_containing_mount(ctx->sdcard_root, primary_device,
+                                             sizeof(primary_device));
+    }
+    if (jw_mlp1_xylem_secondary_block(out, out_size) &&
+        strcmp(out, primary_device) != 0) {
+        return true;
+    }
+#else
     if (ctx && ctx->sdcard_root[0]) {
         (void)jw__mlp1_mount_lookup(ctx->sdcard_root, primary_device,
                                     sizeof(primary_device));
@@ -481,6 +545,7 @@ static bool jw__mlp1_secondary_device(const jw_platform_context *ctx,
             return true;
         }
     }
+#endif
     if (out && out_size > 0) {
         out[0] = '\0';
     }
@@ -526,6 +591,39 @@ static bool jw__mlp1_storage_busy(const jw_platform_context *ctx) {
     return false;
 }
 
+#ifdef JW_OS_XYLEM
+/* An exFAT volume on device, by its boot sector (boot_sector.h). */
+static bool jw__mlp1_device_is_exfat(const char *device) {
+    unsigned char sector[512];
+    int fd = open(device, O_RDONLY | O_CLOEXEC);
+    ssize_t got = fd >= 0 ? pread(fd, sector, sizeof(sector), 0) : -1;
+    if (fd >= 0) {
+        close(fd);
+    }
+    return got == (ssize_t)sizeof(sector) && jw_storage_boot_sector_is_exfat(sector);
+}
+#endif
+
+#ifdef JW_OS_XYLEM
+/* xylem has no automounter to unmount a card taken out, as stock's does: its
+   mount stays, on a device that's gone, and the next card put in gets the
+   same name (mmcblk2p1), so it reads as mounted and is never mounted itself.
+   Detached lazily: the card is gone, and nothing can be written back to it. */
+static void jw__mlp1_drop_removed_secondary(jw_platform_context *ctx) {
+    char mount[PATH_MAX];
+    jw__mlp1_secondary_mount(ctx, mount, sizeof(mount));
+    if (!jw__mlp1_mount_lookup(mount, NULL, 0)) {
+        return;
+    }
+    if (umount2(mount, MNT_DETACH) == 0) {
+        jw_log_info("storage hotplug: the second card was taken out; detached %s", mount);
+    } else {
+        jw_log_warn("storage hotplug: couldn't detach %s after its card was taken out: %s",
+                    mount, strerror(errno));
+    }
+}
+#endif
+
 static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
     char mount[PATH_MAX];
     char device[PATH_MAX];
@@ -546,6 +644,19 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
         return -1;
     }
 
+#ifdef JW_OS_XYLEM
+    /* xylem: a card a computer formatted exFAT, as most cards over 32 GB
+       come, as well as FAT. The OS's boot mount (/etc/init.d/storage) takes
+       both; this is a card put in after boot. The FAT mount's options below,
+       less the ones exFAT doesn't have (short names). */
+    if (jw__mlp1_device_is_exfat(device)) {
+        snprintf(command, sizeof(command),
+                 "mount -t exfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
+                 "fmask=0022,dmask=0022,iocharset=utf8,errors=remount-ro "
+                 "%s %s >/dev/null 2>&1", device, mount);
+        return jw__exec_shell(command);
+    }
+#endif
     snprintf(command, sizeof(command),
              "mount -t vfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
              "fmask=0022,dmask=0022,iocharset=utf8,shortname=mixed,"
@@ -610,12 +721,29 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     data->last_present = jw__mlp1_block_present(ctx) ? 1 : 0;
     data->last_mounted = jw__mlp1_mount_is_active(ctx) ? 1 : 0;
     ctx->backend_data = data;
+#ifdef JW_OS_XYLEM
+    /* No loong_power, so no charge floor to keep: the charger poll in the
+       storage tick never runs (see jw__mlp1_apply_charge_brightness). */
+    data->charge_poll_next_ms = INT64_MAX;
+    jw_mlp1_xylem_init();
+    ctx->capabilities.wifi = jw_xylem_radio_present();
+    ctx->capabilities.bluetooth = jw_xylem_radio_present();
+    /* The panel's rates are the OS's (xylem_display.h). */
+    ctx->capabilities.refresh_rate = jw_xylem_display_offered();
+    /* One screen or two is the OS's too, and asked only on a board with a
+       second panel: a board with one never pays for the question. */
+    ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
+                                    jw_xylem_display_screens_offered();
+#endif
     return 0;
 }
 
 static void jw__mlp1_bt_monitor_stop(void);
 
 static void jw__mlp1_shutdown(jw_platform_context *ctx) {
+#ifdef JW_OS_XYLEM
+    jw_mlp1_xylem_shutdown();
+#endif
     jw__mlp1_bt_monitor_stop();
     jw_mlp1_platform_data *data = ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
     if (data) {
@@ -839,8 +967,11 @@ static void jw__mlp1_get_performance_status(jw_platform_context *ctx,
     }
 
     out->supported = out->domains[JW_PLATFORM_PERF_DOMAIN_CPU].supported &&
-                     out->domains[JW_PLATFORM_PERF_DOMAIN_GPU].supported &&
-                     out->domains[JW_PLATFORM_PERF_DOMAIN_DMC].supported;
+                     out->domains[JW_PLATFORM_PERF_DOMAIN_GPU].supported
+#ifndef JW_OS_XYLEM
+                     && out->domains[JW_PLATFORM_PERF_DOMAIN_DMC].supported
+#endif
+                     ;
     snprintf(out->message, sizeof(out->message), "%s",
              out->supported ? "performance ready" : "performance partially unavailable");
 }
@@ -942,6 +1073,15 @@ static void jw__mlp1_apply_performance(jw_platform_context *ctx,
     (void)ctx;
     char message[JW_PLATFORM_MAX_MESSAGE];
     for (int i = 0; i < JW_PLATFORM_PERF_DOMAIN_COUNT; i++) {
+#ifdef JW_OS_XYLEM
+        /* Mainline has no driver for the RK356x memory controller: the memory
+           clock stays as the boot loader left it, and a profile is the CPU
+           and the GPU. */
+        if (i == JW_PLATFORM_PERF_DOMAIN_DMC &&
+            access(JW_MLP1_DMC_DEVFREQ, F_OK) != 0) {
+            continue;
+        }
+#endif
         message[0] = '\0';
         if (jw__mlp1_apply_perf_domain((jw_platform_perf_domain)i,
                                        &request->domains[i],
@@ -999,27 +1139,38 @@ static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor set");
 }
 
-/* Map raw backlight value (56-135) to 0-100% for the user-facing OSD. */
+/* Map raw backlight value (56-135; on xylem the table's range) to 0-100% for
+   the user-facing OSD. */
 static int jw__brightness_raw_to_percent(int raw, int max_raw) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_backlight_raw_to_percent(
+        jw_xylem_board_backlight_range(NULL, max_raw), raw);
+#else
     (void)max_raw;
     if (raw < 0) {
         return -1;
     }
-    if (raw <= JW_MLP1_BACKLIGHT_RAW_MIN) return 0;
-    if (raw >= JW_MLP1_BACKLIGHT_RAW_MAX) return 100;
+    if (raw <= JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) return 0;
+    if (raw >= JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw)) return 100;
 
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX - JW_MLP1_BACKLIGHT_RAW_MIN;
-    return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN) * 100 + range / 2) / range;
+    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
+    return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) * 100 + range / 2) / range;
+#endif
 }
 
-/* Map 0-100% OSD value to the usable raw range (56-135). */
+/* Map 0-100% OSD value to the usable raw range (56-135; on xylem the table's). */
 static int jw__brightness_percent_to_raw(int percent, int max_raw) {
+#ifdef JW_OS_XYLEM
+    return jw_xylem_backlight_percent_to_raw(
+        jw_xylem_board_backlight_range(NULL, max_raw), percent);
+#else
     (void)max_raw;
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
 
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX - JW_MLP1_BACKLIGHT_RAW_MIN;
-    return JW_MLP1_BACKLIGHT_RAW_MIN + (percent * range + 50) / 100;
+    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
+    return JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) + (percent * range + 50) / 100;
+#endif
 }
 
 static int jw__mlp1_get_brightness_percent(void) {
@@ -1104,6 +1255,9 @@ static int jw__mlp1_get_volume_percent(void) {
 
 static int jw__mlp1_read_volume_percent(void) {
     jw_platform_audio_output output = jw__mlp1_get_audio_output();
+#ifdef JW_OS_XYLEM
+    output = JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;   /* every output is the default sink */
+#endif
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         int bt_percent = jw__mlp1_get_bluealsa_volume_percent();
         if (bt_percent >= 0) {
@@ -1142,6 +1296,21 @@ static int jw__mlp1_set_volume_percent(int percent) {
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
 
+#ifdef JW_OS_XYLEM
+    /* The sink volume alone: no numid=16 DAC floor (no such control on the
+       mainline codec) and no loong.db mirror. Leaf's database keeps the level. */
+    {
+        char xylem_cmd[128];
+        snprintf(xylem_cmd, sizeof(xylem_cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
+        if (jw__exec_shell(xylem_cmd) != 0) {
+            jw_mlp1_xylem_volume_refused(percent);
+            return -1;
+        }
+        jw_mlp1_xylem_volume_refused(-1);
+        jw__mlp1_volume_cache_set(percent);
+        return 0;
+    }
+#endif
     jw_platform_audio_output output = jw__mlp1_get_audio_output();
     int rc;
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
@@ -1351,7 +1520,7 @@ static int jw__mlp1_state_marker_path(jw_platform_context *ctx,
     /* Last resort when no env is set: the launcher control-state root lives at the
        SD root as .umrk/<platform> (NOT under the release-managed .system tree). */
     const char *sd = (ctx && ctx->sdcard_root[0]) ? ctx->sdcard_root : "/mnt/sdcard";
-    int needed = snprintf(out, out_size, "%s/.umrk/mlp1/%s", sd, file_name);
+    int needed = snprintf(out, out_size, "%s/.umrk/" JW_LEAF_DEVICE_ID "/%s", sd, file_name);
     return needed >= 0 && needed < (int)out_size ? 0 : -1;
 }
 
@@ -1445,6 +1614,7 @@ static int jw__mlp1_set_boot_splash(jw_platform_context *ctx, bool enabled) {
    the MLP1; 110 is the highest rate that logged zero VOP errors, so 100 sits
    inside the clean range (120 logs one POST_BUF_EMPTY at the modeset only). */
 #define JW_MLP1_PANEL_PX_PER_FRAME 782842.0
+#ifndef JW_OS_XYLEM   /* xylem's rates are the OS's (xylem_display.h) */
 static void jw__mlp1_weston_mode_line(int hz, char *buf, size_t n) {
     double clk = (JW_MLP1_PANEL_PX_PER_FRAME * (double)hz) / 1.0e6;
     snprintf(buf, n,
@@ -1506,6 +1676,7 @@ static int jw__mlp1_write_weston_override(int hz) {
     }
     return 0;
 }
+#endif
 
 /* ── Color temperature (DRM CRTC gamma LUT) ─────────────────────────────
    The RK3566 VOP2 exposes a per-CRTC GAMMA_LUT (1024 entries here). We found no
@@ -1701,6 +1872,7 @@ static int jw__mlp1_get_color_temp(void) {
     return s_mlp1_color_temp_k;
 }
 
+#ifndef JW_OS_XYLEM
 static int jw__mlp1_set_refresh_rate(int hz) {
     s_mlp1_target_refresh_hz = hz;
     /* Persist the panel modeline regardless, so the internal screen uses this
@@ -1733,6 +1905,7 @@ static int jw__mlp1_set_refresh_rate(int hz) {
         "kill -9 $(pgrep -x jawaka-launcher) $(pgrep -x jawaka-osd) 2>/dev/null");
     return 0;
 }
+#endif
 
 /* ── HDMI output ──────────────────────────────────────────────────────────
    The vendor-patched Weston DRM backend exposes env knobs + a live command file
@@ -2324,6 +2497,11 @@ static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) 
     for (int i = 0; i < JW_PLATFORM_AUDIO_OUTPUT_COUNT; i++) {
         out[i] = -1;
     }
+#ifdef JW_OS_XYLEM
+    /* No SOUND_PARAM in loong.db: no stored per-output levels. PulseAudio
+       keeps each sink's. */
+    return;
+#endif
 
     cJSON *root = jw__mlp1_load_sound_param();
     if (!root) {
@@ -2852,6 +3030,9 @@ static int jw__mlp1_set_bluealsa_volume_percent(int percent) {
 }
 
 static unsigned jw__mlp1_get_audio_available_outputs(void) {
+#ifdef JW_OS_XYLEM
+    return jw_mlp1_xylem_audio_outputs();
+#endif
     unsigned mask = JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
     if (jw__mlp1_headphone_jack_present()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
@@ -2872,6 +3053,9 @@ static unsigned jw__mlp1_get_audio_available_outputs(void) {
 }
 
 static jw_platform_audio_output jw__mlp1_get_audio_output(void) {
+#ifdef JW_OS_XYLEM
+    return jw_mlp1_xylem_audio_output();
+#endif
     int path = jw__mlp1_playback_path();
     if (path == 5) {
         return JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH;
@@ -2932,6 +3116,11 @@ static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
     }
 
     int rc = -1;
+#ifdef JW_OS_XYLEM
+    /* Mux on HP for both, the speaker switch picks; no Playback Path numid,
+       no DAC floor, no other sink to point PulseAudio at. */
+    rc = jw_mlp1_xylem_route_audio(output);
+#else
     switch (output) {
         case JW_PLATFORM_AUDIO_OUTPUT_SPEAKER:
         case JW_PLATFORM_AUDIO_OUTPUT_HEADSET: {
@@ -2975,6 +3164,7 @@ static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
         default:
             break;
     }
+#endif
 
     if (rc != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
@@ -3121,6 +3311,12 @@ static jw_platform_audio_output jw__mlp1_desired_audio_output(bool allow_hdmi) {
 
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason) {
     (void)ctx;
+#ifdef JW_OS_XYLEM
+    /* No speaker gate, playback-node watch, HDMI sink or DAC floor. */
+    s_mlp1_volume_cache = -1;
+    jw_mlp1_xylem_audio_reconcile(reason);
+    return;
+#endif
     const char *why = (reason && reason[0]) ? reason : "unknown";
     /* Switch events can be lost across a suspend; take the kernel's word. Arm
        the playback-node watch again too, and settle the gate from scratch. */
@@ -3300,6 +3496,14 @@ static bool s_mlp1_sink_resume_pending = false;
 
 static void jw__mlp1_wake_audio(jw_platform_context *ctx) {
     (void)ctx;
+#ifdef JW_OS_XYLEM
+    /* No spk_ctl gate to raise and no playback node to watch. */
+    if (s_mlp1_sink_resume_pending) {
+        s_mlp1_sink_resume_pending = false;
+        (void)jw__exec_shell(JW_MLP1_PA_RESUME_SINK);
+    }
+    return;
+#endif
     /* Before the sink reopens the device, so its IN_OPEN cannot be missed. */
     jw__mlp1_pcm_watch_arm();
     if (!s_mlp1_sink_resume_pending) {
@@ -3323,7 +3527,18 @@ static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx) {
     /* Reap the test-clip player if it finished on its own (keeps it from
        lingering as a zombie and keeps the play/stop state accurate). */
     (void)jw__mlp1_test_sound_active();
+#ifdef JW_OS_XYLEM
+    events |= jw_mlp1_xylem_audio_retry();
+#endif
 
+#ifdef JW_OS_XYLEM
+    /* The jack and Bluetooth edges: no speaker gate or USB-C audio yet. */
+    events |= jw_mlp1_xylem_audio_tick();
+    if (events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED) {
+        s_mlp1_volume_cache = -1;
+    }
+    return events;
+#endif
     jw__mlp1_speaker_gate_sync(false);
 
     /* ── Headphone-jack edge (cheap kernel switch, checked every loop). ──
@@ -3476,6 +3691,29 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (!out) {
         return;
     }
+#ifdef JW_OS_XYLEM
+    /* Supplies by type (rk817-battery, rk817-charger). The refresh rate the
+       OS started Weston at, where it offers a choice. No ADB, boot splash,
+       colour-temperature or HDMI state: all unknown. */
+    jw_mlp1_xylem_get_power_status(out);
+    if (ctx && ctx->capabilities.refresh_rate) {
+        out->refresh_rate_hz = jw_xylem_display_rate();
+    }
+    if (ctx && ctx->capabilities.two_screens) {
+        out->screens = jw_xylem_display_screens();
+    }
+    out->brightness_percent = jw__mlp1_get_brightness_percent();
+    out->volume_percent = jw__mlp1_get_volume_percent();
+    if (jw_xylem_radio_present()) {
+        bool bt_connected = false;
+        out->wifi_strength = jw_wifi_strength_now();
+        out->wifi_connected = out->wifi_strength > 0 ? 1 : 0;
+        if (jw_bt_kernel_state(NULL, &bt_connected) == 0) {
+            out->bluetooth_connected = bt_connected ? 1 : 0;
+        }
+    }
+    return;
+#endif
 
     int battery = jw__read_int_file("/sys/class/power_supply/battery/capacity");
     if (battery >= 0 && battery <= 100) {
@@ -3523,6 +3761,18 @@ static void jw__mlp1_get_audio_status(jw_platform_context *ctx, jw_platform_stat
 
 static void jw__mlp1_frontend_ready(jw_platform_context *ctx, const char *role,
                                     jw_platform_result *out) {
+#ifdef JW_OS_XYLEM
+    /* No loong_transition boot screen to dismiss, and no libloong_sdk. The
+       OS is told instead, the first time the launcher is up. */
+    if (strcmp(role, "launcher") == 0) {
+        if (!ctx->home_ready_sent) {
+            jw_mlp1_xylem_launcher_ready();
+        }
+        ctx->home_ready_sent = true;
+    }
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "frontend ready noted");
+    return;
+#endif
     if (strcmp(role, "launcher") != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "frontend ready noted");
         return;
@@ -3595,14 +3845,19 @@ static void jw__mlp1_play_test_sound(jw_platform_result *out) {
         snprintf(wav, sizeof(wav), "%s/res/sounds/leaf-test.wav", base);
     } else {
         snprintf(wav, sizeof(wav),
-                 "/mnt/sdcard/.system/leaf/platforms/mlp1/launcher/res/sounds/leaf-test.wav");
+                 "/mnt/sdcard/.system/leaf/platforms/" JW_LEAF_DEVICE_ID
+                 "/launcher/res/sounds/leaf-test.wav");
     }
     if (access(wav, R_OK) != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "test sound file missing");
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    bool bt = false;   /* a headset is a PulseAudio sink there */
+#else
     bool bt = (jw__mlp1_get_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+#endif
     pid_t pid = fork();
     if (pid < 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "test sound spawn failed");
@@ -3677,6 +3932,19 @@ static bool s_mlp1_sleep_audio_done = false;
    PulseAudio's realtime thread (measured), past the old 200 ms limit. */
 static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
     (void)ctx;
+#ifdef JW_OS_XYLEM
+    /* Any sink with its device open, idle too: whether PulseAudio closes an
+       idle device on its own depends on the image's module-suspend-on-idle,
+       and nothing else here would close it before `mem`. */
+    bool open_sink = jw_mlp1_xylem_sink_open();
+    if (open_sink) {
+        (void)jw__exec_shell(JW_MLP1_PA_SUSPEND_SINK);
+        usleep(200000);
+    }
+    s_mlp1_sink_resume_pending = open_sink;
+    s_mlp1_sleep_audio_done = true;
+    return;
+#endif
     bool playing = jw__mlp1_pa_sink_running();
     if (playing) {
         (void)jw__exec_shell(JW_MLP1_PA_SUSPEND_SINK);
@@ -3688,6 +3956,12 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
+#ifdef JW_OS_XYLEM
+    if (jw_mlp1_xylem_action_unsupported(action)) {
+        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
+        return;
+    }
+#endif
     if (action == JW_PLATFORM_ACTION_PLAY_TEST_SOUND) {
         jw__mlp1_play_test_sound(out);
         return;
@@ -3715,6 +3989,25 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
 
     if (action == JW_PLATFORM_ACTION_SLEEP) {
         jw_log_info("platform: sleep -> real suspend-to-RAM");
+#ifdef JW_OS_XYLEM
+        /* Sink suspended (normally done already, before the sleep profile),
+           backlight blanked, `mem`, backlight and brightness back; the sink
+           resumes in jw__mlp1_wake_audio. None of stock's noexec remount
+           repair, headphone-amp registers, DAC floor or spk_ctl. */
+        if (!s_mlp1_sleep_audio_done) {
+            jw__mlp1_sleep_audio(ctx);
+        }
+        s_mlp1_sleep_audio_done = false;
+        {
+            jw_mlp1_platform_data *xylem_data =
+                ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
+            int xylem_rc = jw_mlp1_xylem_suspend(xylem_data ? xylem_data->last_applied_raw : -1);
+            jw_platform_result_set(out,
+                                   xylem_rc == 0 ? JW_PLATFORM_RESULT_OK : JW_PLATFORM_RESULT_FAILED,
+                                   xylem_rc == 0 ? "suspended" : "sleep failed");
+            return;
+        }
+#endif
         /* Real deep suspend via `echo mem`. (The earlier loong PowerApi::powerStandby()
            path only blanked the screen — the system never actually suspended.) The
            input proxy holds the power key exclusively, so loong_power can't see the
@@ -3851,7 +4144,11 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
     if (action == JW_PLATFORM_ACTION_SCREEN_OFF ||
         action == JW_PLATFORM_ACTION_SCREEN_ON) {
         int blank = (action == JW_PLATFORM_ACTION_SCREEN_OFF) ? 4 : 0;
+#ifdef JW_OS_XYLEM
+        if (jw_mlp1_xylem_blank(blank != 0) != 0) {
+#else
         if (jw__write_int_file(JW_MLP1_BACKLIGHT_BL_POWER, blank) != 0) {
+#endif
             jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
                                    "backlight blank write failed");
             return;
@@ -3886,6 +4183,20 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    /* The radios are switched on a thread; OK means started. */
+    if (action == JW_PLATFORM_ACTION_WIFI_ON || action == JW_PLATFORM_ACTION_WIFI_OFF) {
+        bool on = (action == JW_PLATFORM_ACTION_WIFI_ON);
+        if (jw_wifi_set_radio(on) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   on ? "wifi enable failed" : "wifi disable failed");
+            return;
+        }
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
+                               on ? "wifi enabled" : "wifi disabled");
+        return;
+    }
+#endif
     if (action == JW_PLATFORM_ACTION_BLUETOOTH_ON ||
         action == JW_PLATFORM_ACTION_BLUETOOTH_OFF) {
         bool on = (action == JW_PLATFORM_ACTION_BLUETOOTH_ON);
@@ -3924,7 +4235,50 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
+#ifdef JW_OS_XYLEM
+    if (action == JW_PLATFORM_ACTION_SET_SCREENS) {
+        if (!ctx || !ctx->capabilities.two_screens) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (value != 1 && value != 2) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "screens is 1 or 2");
+            return;
+        }
+        if (jw_xylem_display_set_screens(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   JW_UI("screens change failed"));
+            return;
+        }
+        jw_log_info("display: screens -> %d", value);
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
+                               value == 2 ? JW_UI("switching to both screens")
+                                          : JW_UI("switching to one screen"));
+        return;
+    }
+#endif
+
     if (action == JW_PLATFORM_ACTION_SET_REFRESH_RATE) {
+#ifdef JW_OS_XYLEM
+        /* Only a rate the OS offers: it knows the panel's modes, and the
+           kernel takes any mode it is given. */
+        if (!jw_xylem_display_offered()) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (jw_xylem_display_set(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   "refresh rate change failed");
+            return;
+        }
+        jw_log_info("display: refresh rate -> %d Hz", value);
+        char msg[32];
+        snprintf(msg, sizeof(msg), "switching to %d Hz", value);
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
+        return;
+#else
         /* Clamp to the panel's verified range; <=60 removes the override. */
         int hz = value;
         if (hz < 60) hz = 60;
@@ -3939,6 +4293,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         snprintf(msg, sizeof(msg), "switching to %d Hz", hz);
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
         return;
+#endif
     }
 
     if (action == JW_PLATFORM_ACTION_SET_COLOR_TEMP) {
@@ -4012,7 +4367,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
     }
 
     if (action != JW_PLATFORM_ACTION_SET_BRIGHTNESS) {
-        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : "mlp1", out);
+        jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
     }
 
@@ -4029,6 +4384,9 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                "backlight brightness write failed");
         return;
     }
+#ifdef JW_OS_XYLEM
+    jw_mlp1_xylem_second_panel_level(raw);
+#endif
     {
         jw_mlp1_platform_data *data =
             ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
@@ -4045,6 +4403,9 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
 /* Is a charger attached? Either rail counts -- the device reports AC and USB
    separately and a plain USB-C charger only lights the second. */
 static int jw__mlp1_charger_online(void) {
+#ifdef JW_OS_XYLEM
+    return jw_mlp1_xylem_charger_online();
+#endif
     int ac = jw__read_int_file("/sys/class/power_supply/ac/online");
     int usb = jw__read_int_file("/sys/class/power_supply/usb/online");
     if (ac < 0 && usb < 0) return -1;
@@ -4058,6 +4419,13 @@ static int jw__mlp1_charger_online(void) {
    correct it. Costs a brief flash to full brightness; the alternative is a
    flicker loop between two daemons. */
 static void jw__mlp1_apply_charge_brightness(jw_mlp1_platform_data *data, int online) {
+#ifdef JW_OS_XYLEM
+    /* No loong_power on xylem, so no raw-70 floor to satisfy; the backlight
+       stays where the user put it. (Init also keeps the charger poll off.) */
+    (void)data;
+    (void)online;
+    return;
+#endif
     if (!data || data->last_applied_raw <= 0) {
         return;
     }
@@ -4113,7 +4481,19 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
                 break;
             }
             buf[n] = '\0';
+#ifdef JW_OS_XYLEM
+            /* Any block device on the second slot's controller, whatever the
+               kernel numbered it. */
+            if (strstr(buf, jw_xylem_board_current()->secondary_mmc) &&
+                strstr(buf, "mmcblk")) {
+#else
             if (strstr(buf, "mmcblk1") || strstr(buf, "mmcblk3")) {
+#endif
+#ifdef JW_OS_XYLEM
+                if (strncmp(buf, "remove@", 7) == 0) {
+                    data->secondary_removed = true;
+                }
+#endif
                 data->pending_storage_event = true;
                 data->debounce_until_ms = jw__monotonic_ms() + JW_MLP1_STORAGE_DEBOUNCE_MS;
             }
@@ -4149,6 +4529,12 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
     if (data->pending_storage_event &&
         jw__monotonic_ms() >= data->debounce_until_ms) {
         data->pending_storage_event = false;
+#ifdef JW_OS_XYLEM
+        if (data->secondary_removed) {
+            data->secondary_removed = false;
+            jw__mlp1_drop_removed_secondary(ctx);
+        }
+#endif
         if (present) {
             if (jw__mlp1_mount_secondary_if_needed(ctx) == 0) {
                 jw_log_info("storage hotplug: secondary SD mounted/remounted");
@@ -4184,6 +4570,21 @@ static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
     if (data && data->uevent_fd >= 0 && count < max) {
         fds[count++] = data->uevent_fd;
     }
+#ifdef JW_OS_XYLEM
+    /* The uevent socket, the jack and PulseAudio's sinks: no BlueALSA monitor,
+       no playback-node watch. */
+    {
+        int xylem_jack = jw_mlp1_xylem_jack_fd();
+        if (xylem_jack >= 0 && count < max) {
+            fds[count++] = xylem_jack;
+        }
+        int xylem_sinks = jw_xylem_bt_audio_fd();
+        if (xylem_sinks >= 0 && count < max) {
+            fds[count++] = xylem_sinks;
+        }
+        return count;
+    }
+#endif
     int jack = jw__mlp1_jack_fd();
     if (jack >= 0 && count < max) {
         fds[count++] = jack;
@@ -4237,8 +4638,15 @@ static void jw__mlp1_get_storage_status(jw_platform_context *ctx,
         snprintf(out->label, sizeof(out->label), "%s", JW_MLP1_LAUNCHER_LABEL);
         snprintf(out->mount_path, sizeof(out->mount_path), "%s",
                  ctx && ctx->sdcard_root[0] ? ctx->sdcard_root : "/mnt/sdcard");
+#ifdef JW_OS_XYLEM
+        /* xylem: the launcher root may be a directory on the root
+           filesystem, not a mount point of its own. */
+        out->mounted = jw_mlp1_xylem_containing_mount(out->mount_path, out->device_path,
+                                                      sizeof(out->device_path));
+#else
         out->mounted = jw__mlp1_mount_lookup(out->mount_path, out->device_path,
                                              sizeof(out->device_path));
+#endif
         out->present = out->mounted;
         out->busy = out->mounted;   /* Leaf runs from this card */
         out->can_unmount = false;
@@ -4286,7 +4694,10 @@ static int jw__mlp1_storage_roots(jw_platform_context *ctx,
 }
 
 /* Reboot repair uses the stock rootfs fsck.fat through the switcher's runner.
-   exFAT stays unavailable until its own fixture acceptance passes. */
+   On stock, exFAT stays unavailable until its own fixture acceptance passes.
+   On xylem, the OS's runner (JW_STORAGE_MLP1_REPAIR_TOOL) checks the games
+   partition before it mounts: exFAT, xylem's own format, with fsck.exfat, and
+   a card a computer reformatted FAT with fsck.fat when the image has it. */
 static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                const char *fs_type,
                                                const char *uuid,
@@ -4294,6 +4705,24 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                jw_platform_storage_repair_capability *out) {
     (void)ctx;
     const char *reason = NULL;
+#ifdef JW_OS_XYLEM
+    bool exfat = fs_type && strcmp(fs_type, "exfat") == 0;
+    if (!fs_type || !fs_type[0]) {
+        reason = "not-mounted";
+    } else if (!exfat && strcmp(fs_type, "vfat") != 0 && strcmp(fs_type, "msdos") != 0) {
+        reason = "unsupported-filesystem";
+    } else if (!jw_storage_uuid_valid(uuid)) {
+        reason = "unknown-identity";
+    } else if (block_write_protected) {
+        reason = "write-protected";
+    } else if (access(exfat ? JW_MLP1_FSCK_EXFAT : JW_MLP1_FSCK_FAT, X_OK) != 0) {
+        reason = "tool-missing";
+    } else if (!jw_power_request_available()) {
+        reason = "power-handoff-missing";
+    } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
+        reason = "repair-runner-missing";
+    }
+#else
     if (!fs_type || !fs_type[0]) {
         reason = "not-mounted";
     } else if (strcmp(fs_type, "vfat") != 0 && strcmp(fs_type, "msdos") != 0) {
@@ -4310,6 +4739,7 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
     } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
         reason = "repair-runner-missing";
     }
+#endif
     out->supported = reason == NULL;
     snprintf(out->unavailable_reason, sizeof(out->unavailable_reason), "%s",
              reason ? reason : "");
@@ -4555,6 +4985,13 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
     if (speed < 0) speed = 0;
     if (speed > JW_LED_SPEED_MAX) speed = JW_LED_SPEED_MAX;
 
+#ifdef JW_OS_XYLEM
+    /* No loong_light, its cfg or SIGUSR1: jawakad runs jawaka-ledd for every
+       mode, and ledd drives the ring's LED-class devices. */
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
+                           "led driven by jawaka-ledd");
+    return;
+#endif
     FILE *fp = jw__mlp1_ensure_stock_cfg_dir() == 0 ? fopen(JW_MLP1_LED_CFG, "w") : NULL;
     if (!fp) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "led cfg write failed");
@@ -4643,6 +5080,13 @@ static void jw__mlp1_hdmi_show(const jw_platform_context *ctx) {
 
 static void jw__mlp1_game_display_begin(jw_platform_context *ctx,
                                         jw_platform_game_display *gd) {
+#ifdef JW_OS_XYLEM
+    /* No HDMI output support yet, so nothing to hide or put back; the game
+       keeps whatever display the compositor has. */
+    (void)ctx;
+    gd->mode = JW_GAME_DISPLAY_PANEL;
+    return;
+#endif
     bool live = jw__mlp1_hdmi_live();
     /* A live TV with no applied mode is a state Leaf did not set up (stock
        mirroring, say): unknown, so the end rebuilds it. */
@@ -4679,6 +5123,16 @@ static void jw__mlp1_game_display_end(jw_platform_context *ctx,
                                       int hdmi_setting, bool compositor_stopped,
                                       jw_platform_game_display_result *out) {
     out->mode = s_mlp1_hdmi_mode;
+#ifdef JW_OS_XYLEM
+    /* Stock restarts its Weston through init.d here; xylem's compositor is
+       the session's, so there is nothing for the backend to restart. */
+    (void)ctx;
+    (void)gd;
+    (void)hdmi_setting;
+    (void)compositor_stopped;
+    out->mode = JW_GAME_DISPLAY_PANEL;
+    return;
+#endif
     if (!gd->active && !compositor_stopped) {
         return;
     }
@@ -4744,6 +5198,11 @@ static void jw__mlp1_game_display_end(jw_platform_context *ctx,
 }
 
 static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
+#ifdef JW_OS_XYLEM
+    /* begin never hides HDMI on xylem, so no earlier daemon left it hidden. */
+    (void)ctx;
+    return;
+#endif
     char marker[PATH_MAX];
     if (!jw__mlp1_hdmi_hidden_marker(ctx, marker, sizeof(marker)) ||
         access(marker, F_OK) != 0) {
@@ -4755,8 +5214,32 @@ static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
 
 const jw_platform_backend *jw_platform_get_backend(void) {
     static const jw_platform_backend backend = {
-        .platform_id = "mlp1",
-        .platform_name = "Miniloong Pocket 1",
+        .platform_id = JW_LEAF_DEVICE_ID,
+        .platform_name = JW_LEAF_DEVICE_NAME,
+#ifdef JW_OS_XYLEM
+        /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
+           image's radio script, the refresh rate on its display script: init
+           says. ADB, the boot splash, colour temperature and HDMI output
+           were stock-only (see jw_mlp1_xylem_action_unsupported). */
+        .capabilities = {
+            .battery = true,
+            .charging = true,
+            .sleep = true,
+            .poweroff = true,
+            .reboot = true,
+            .brightness = true,
+            .volume = true,
+            .wifi = false,
+            .bluetooth = false,
+            .adb = false,
+            .boot_splash = false,
+            .refresh_rate = false,
+            .color_temperature = false,
+            .hdmi_output = false,
+            .led = JW_LEAF_LED_RING,
+            .performance = true,
+        },
+#else
         .capabilities = {
             .battery = true,
             .charging = true,
@@ -4775,6 +5258,7 @@ const jw_platform_backend *jw_platform_get_backend(void) {
             .led = true,
             .performance = true,
         },
+#endif
         .init = jw__mlp1_init,
         .shutdown = jw__mlp1_shutdown,
         .get_status = jw__mlp1_get_status,

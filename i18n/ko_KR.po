@@ -793,6 +793,10 @@ msgstr "Amiga"
 msgid "An SD card check is pending. Finish it before deleting ROMs."
 msgstr "SD 카드 검사가 대기 중입니다. ROM을 삭제하기 전에 검사를 완료하세요."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "테마 내 이미지가 지원되는 PNG/JPEG 형식이 아니거나 너무 큽니다."
@@ -968,6 +972,10 @@ msgstr "배터리 부족"
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "절전 모드"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1473,6 +1481,18 @@ msgstr "확인된 제거를 완료할 수 없습니다"
 msgid "Connect failed\n"
 msgstr "연결에 실패했습니다\n"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "전원을 연결하거나 배터리를 30% 이상 충전한 후 다시 시도하세요."
@@ -1672,6 +1692,10 @@ msgstr "%s을(를) 설치할 수 없습니다"
 #: internal/settings/settings.c
 msgid "Couldn't load hidden games."
 msgstr "숨긴 게임을 불러올 수 없습니다."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume your game. Open it to try loading your save."
@@ -2334,6 +2358,10 @@ msgid "Home Tabs"
 msgstr "홈 탭"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "단축키"
 
@@ -2485,6 +2513,10 @@ msgstr "잘못된 게임 식별자입니다."
 msgid "It is a scaling filter, not a CRT or LCD simulation."
 msgstr "스케일링 필터이며 CRT나 LCD 시뮬레이션이 아닙니다."
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
+
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
 msgstr "이탈리아"
@@ -2572,6 +2604,10 @@ msgstr "크게"
 #: internal/settings/settings.c
 msgid "Last played"
 msgstr "최근 플레이"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
@@ -3221,6 +3257,14 @@ msgstr "켜기"
 msgid "On (%d fps)"
 msgstr "켜기 (%d fps)"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "열기"
@@ -3461,6 +3505,10 @@ msgstr "계속 플레이"
 msgid "Play directly"
 msgstr "직접 플레이"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr "PlayStation"
@@ -3468,6 +3516,10 @@ msgstr "PlayStation"
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
 msgstr "PlayStation Portable"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -4098,6 +4150,10 @@ msgid "SG-1000"
 msgstr "SG-1000"
 
 #: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
 msgstr "보조 SD 카드를 안전하게 마운트 해제하시겠습니까?"
 
@@ -4601,6 +4657,10 @@ msgstr "시스템 종료"
 msgid "Shut Down?"
 msgstr "시스템을 종료하시겠습니까?"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
 msgstr "로그아웃 실패 — 계정은 변경되지 않았습니다."
@@ -4696,6 +4756,10 @@ msgstr "솔로몬 제도"
 #: internal/update/update.c
 msgid "Some releases could not be loaded"
 msgstr "일부 릴리스를 불러올 수 없습니다"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
+msgstr ""
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -4957,6 +5021,14 @@ msgstr "탭"
 msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr "초기 Game Boy Advance LCD용으로 제작된 색상을 자연스럽게 조절합니다."
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr "사운드 테스트"
@@ -5201,6 +5273,10 @@ msgstr "시간대: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "복구하려면 기기 전원을 끄고 컴퓨터에서 카드를 검사하세요."
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "통가"
@@ -5228,6 +5304,10 @@ msgstr "총계"
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try Splore again"
 msgstr "Splore 다시 시도"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -5260,6 +5340,10 @@ msgstr "Wi-Fi 끄는 중…"
 #: internal/settings/settings.c
 msgid "Turning Wi-Fi on…"
 msgstr "Wi-Fi 켜는 중…"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -5304,6 +5388,10 @@ msgstr "미국 태평양"
 #: internal/scrape/scrape_catalog.c
 msgid "USA"
 msgstr "미국"
+
+#: internal/settings/settings.c
+msgid "USB cable"
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "UTC"
@@ -5637,6 +5725,10 @@ msgstr "가동 시간"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "고급 옵션을 사용하여 RetroArch에서 편집하세요."
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
 msgstr "ROM 삭제에는 별도 연결을 사용하세요."
@@ -5688,6 +5780,10 @@ msgstr "버전 %s"
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s needs Leaf %s or newer."
 msgstr "버전 %s은(는) Leaf %s 이상이 필요합니다."
+
+#: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
@@ -5745,9 +5841,25 @@ msgstr "휠(강철)"
 msgid "Wi-Fi"
 msgstr "Wi-Fi"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
 msgstr "Wi-Fi가 연결되어 있지 않습니다."
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Wi-Fi unavailable on this platform"
@@ -6233,6 +6345,10 @@ msgstr "잘못된 복구 모드"
 msgid "invalid request id"
 msgstr "잘못된 요청 ID"
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
 msgstr "잘못된 서비스 ID"
@@ -6240,6 +6356,10 @@ msgstr "잘못된 서비스 ID"
 #: cmd/jawakad/main.c
 msgid "invalid shader scope"
 msgstr "잘못된 셰이더 범위"
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
 
 #: internal/retroarch/catalog.c
 msgid "invalid system row in RetroArch metadata"
@@ -6713,6 +6833,10 @@ msgstr "스크래핑 시작 실패"
 msgid "scraping unavailable in this build"
 msgstr "이 빌드에서는 스크래핑을 사용할 수 없습니다."
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
 msgstr "검색 실패"
@@ -6804,6 +6928,14 @@ msgstr "60Hz로 전환 중"
 #: internal/ipc/ipc_client.c
 msgid "switching to 90 Hz"
 msgstr "90Hz로 전환 중"
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
+msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "sync check could not safely proceed"

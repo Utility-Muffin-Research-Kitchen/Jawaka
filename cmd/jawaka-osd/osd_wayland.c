@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "internal/core/log.h"
 #include "internal/platform/paths.h"
+#include "internal/platform/platform_id.h"
 
 /* PNG only: the daemon's copy also builds the JPEG decoder, which is what uses
    these two helpers, so a PNG-only build leaves them unreferenced. Vendored
@@ -639,8 +640,8 @@ int jw_osd_backend_init(void) {
     }
 
     memset(&s_osd, 0, sizeof(s_osd));
-    s_osd.width = jw__env_int("CAT_WINDOW_WIDTH", 960);
-    s_osd.height = jw__env_int("CAT_WINDOW_HEIGHT", 720);
+    s_osd.width = jw__env_int("CAT_WINDOW_WIDTH", JW_LEAF_SCREEN_WIDTH);
+    s_osd.height = jw__env_int("CAT_WINDOW_HEIGHT", JW_LEAF_SCREEN_HEIGHT);
     jw_osd_view_reset(&s_osd.view);
     /* Fonts open once, before the OSD reports ready. Without one the level
        toasts still work and every banner show fails visibly to the daemon. */
@@ -679,6 +680,24 @@ static int jw__apply(jw_osd_view_effect effect) {
     jw__hide_surface();
     return -1;
 }
+
+#ifdef JW_OS_XYLEM
+int jw_osd_backend_show_picture(const uint32_t *picture, int w, int h) {
+    if (!picture || w != s_osd.width || h != s_osd.height) return -1;
+    if (jw__ensure_surface() != 0) return -1;
+    uint32_t *pixels = (uint32_t *)s_osd.pixels;
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
+        pixels[i] = 0xFF000000u | (picture[i] & 0xFFFFFFu);
+    }
+    wl_surface_attach(s_osd.surface, s_osd.buffer, 0, 0);
+    wl_surface_damage_buffer(s_osd.surface, 0, 0, w, h);
+    s_damaged_mode = -1;
+    wl_surface_commit(s_osd.surface);
+    wl_display_flush(s_osd.display);
+    s_osd.visible = true;
+    return 0;
+}
+#endif
 
 int jw_osd_backend_show_brightness(int percent, uint64_t now_ms) {
     return jw__apply(jw_osd_view_level(&s_osd.view, JW_OSD_VIEW_BRIGHTNESS,

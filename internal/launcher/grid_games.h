@@ -37,6 +37,9 @@ typedef struct {
     cat_draw_color highlight_text;
     int            shadow;          /* 0-255; 0 draws no shadow at all */
     int            radius;          /* panel corner radius, px */
+#ifdef JW_OS_XYLEM
+    int            bottom_inset;    /* space reserved for a footer, px */
+#endif
 } jw_grid_games_style;
 
 typedef const char *(*jw_grid_games_name_fn)(void *ctx, int idx);

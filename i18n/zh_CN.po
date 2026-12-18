@@ -583,6 +583,10 @@ msgstr ""
 msgid "Amiga"
 msgstr "Amiga"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "An app didn't close"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
 msgstr "主题中的某张图片不是受支持的 PNG 或 JPEG，或尺寸过大。"
@@ -728,6 +732,10 @@ msgstr "电池"
 #: internal/platform/platform_common.c
 msgid "Battery Saver"
 msgstr "省电"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Battery low: %d%%"
+msgstr ""
 
 #: internal/retroarch/shader_strings.c
 msgid ""
@@ -962,6 +970,18 @@ msgstr ""
 msgid "Confirm"
 msgstr "确认"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Connect to power"
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
 msgstr "请连接电源，或将电量充至至少百分之三十后重试。"
@@ -997,6 +1017,10 @@ msgstr "无法保存"
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't install %s"
 msgstr "无法安装 %s"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Couldn't restart as a USB drive"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't uninstall %s"
@@ -1360,6 +1384,10 @@ msgid "Home Tabs"
 msgstr "主页标签"
 
 #: internal/settings/settings.c
+msgid "Host key"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Hotkey"
 msgstr "快捷键"
 
@@ -1437,6 +1465,10 @@ msgstr ""
 "这是缩放滤镜，不是 CRT 或\n"
 "LCD 模拟效果。"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Japan / Korea"
 msgstr ""
@@ -1509,6 +1541,10 @@ msgstr "大"
 #: internal/settings/settings.c
 msgid "Last played"
 msgstr "最近游玩"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Last played %s"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
@@ -1908,6 +1944,14 @@ msgstr "开启"
 msgid "On (%d fps)"
 msgstr "开启（%d fps）"
 
+#: internal/settings/settings.c
+msgid "On, no keys: copy authorized_keys to LEAF"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "On, not running"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
 msgstr "打开"
@@ -2004,12 +2048,20 @@ msgstr "仍要启动"
 msgid "Play directly"
 msgstr "直接启动"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Play time"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "PlayStation"
 msgstr ""
 
 #: internal/launcher/system_names.c
 msgid "PlayStation Portable"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Played for %s"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -2338,6 +2390,10 @@ msgid "SG-1000"
 msgstr ""
 
 #: internal/settings/settings.c
+msgid "SSH"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
 msgstr "安全卸载副 SD 卡？"
 
@@ -2615,6 +2671,10 @@ msgstr "关机"
 msgid "Shut Down?"
 msgstr "关机？"
 
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Shutdown paused"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Signal: %s"
 msgstr "信号：%s"
@@ -2665,6 +2725,10 @@ msgstr "柔和"
 
 #: internal/settings/timezones.c
 msgid "Solomon Islands"
+msgstr ""
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
 #: internal/platform/platform_common.c
@@ -2848,6 +2912,14 @@ msgid "Tames colors authored for the original Game Boy Advance LCD."
 msgstr ""
 "柔化针对初代 Game Boy\n"
 "Advance LCD 调校的色彩。"
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to open"
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to play"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Test Sound"
@@ -3083,6 +3155,10 @@ msgstr "时区"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "要修复此卡，请关闭设备并在电脑上检查此卡。"
 
+#: cmd/jawakad/main.c
+msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
+msgstr ""
+
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr ""
@@ -3095,6 +3171,10 @@ msgstr "总计"
 msgid "Try Splore again"
 msgstr "请再次打开 Splore"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Try again in Settings"
+msgstr ""
+
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
 msgstr ""
@@ -3106,6 +3186,10 @@ msgstr ""
 #: internal/settings/storage_ui.c
 msgid "Turn off your device and check the card on a computer."
 msgstr "请关闭设备并在电脑上检查此卡。"
+
+#: cmd/jawaka-osd/osd_screen.c
+msgid "Turning off"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -3146,6 +3230,10 @@ msgstr ""
 
 #: internal/settings/timezones.c
 msgid "US Pacific"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "USB cable"
 msgstr ""
 
 #: internal/settings/timezones.c
@@ -3265,6 +3353,10 @@ msgstr "运行时间"
 msgid "Use Advanced to edit it in RetroArch."
 msgstr "使用高级选项在 RetroArch 中编辑。"
 
+#: internal/settings/settings.c
+msgid "Use Both Screens"
+msgstr ""
+
 #: internal/retroarch/shader_strings.c
 msgid "Use only for GBA content."
 msgstr "仅适用于 GBA 内容。"
@@ -3298,6 +3390,10 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "版本 %s 需要 Leaf %s 或更高版本。"
 
 #: cmd/jawaka-launcher/main.c
+msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
+msgstr ""
+
+#: cmd/jawaka-launcher/main.c
 msgid "Version: %s"
 msgstr "版本：%s"
 
@@ -3319,6 +3415,22 @@ msgstr "弱"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Wi-Fi didn't turn on"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi off failed"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Wi-Fi on failed"
 msgstr ""
 
 #: internal/launcher/system_names.c
@@ -3511,6 +3623,14 @@ msgstr "中日韩语言下字体不可更改"
 msgid "font load failed"
 msgstr "字体加载失败"
 
+#: cmd/jawakad/main.c
+msgid "invalid second-screen request"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "invalid show-notice request"
+msgstr ""
+
 #: cmd/jawaka-menu/main.c
 msgid "just now"
 msgstr "刚刚"
@@ -3551,6 +3671,10 @@ msgstr "刷新率切换失败"
 msgid "refresh rate unavailable on this platform"
 msgstr "此平台不支持刷新率切换"
 
+#: internal/ipc/ipc_client.c
+msgid "screens change failed"
+msgstr ""
+
 #: internal/settings/storage_ui.c
 msgid "second SD card"
 msgstr "副 SD 卡"
@@ -3562,6 +3686,14 @@ msgstr "空格"
 #: cmd/jawaka-launcher/main.c
 msgid "status|Update"
 msgstr "有更新"
+
+#: internal/platform/device_mlp1.c
+msgid "switching to both screens"
+msgstr ""
+
+#: internal/platform/device_mlp1.c
+msgid "switching to one screen"
+msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "that scope"

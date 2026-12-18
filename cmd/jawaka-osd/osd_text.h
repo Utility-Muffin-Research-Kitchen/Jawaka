@@ -29,4 +29,10 @@ int  jw_osd_banner_render(jw_osd_game_stage stage, int pending_items,
                           int output_w, int output_h, jw_osd_banner *out);
 void jw_osd_banner_free(jw_osd_banner *banner);
 
+#ifdef JW_OS_XYLEM
+/* The font the banners use, by the same rules, for the full screens
+   (osd_screen.h). False when there is none. */
+bool jw_osd_text_font_path(char *out, size_t size);
+#endif
+
 #endif /* JW_OSD_TEXT_H */

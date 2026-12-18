@@ -130,7 +130,7 @@ typedef struct {
 
 static const jw_path_layout JW_PATH_LAYOUTS[] = {
     {
-        "mlp1",
+        JW_LEAF_DEVICE_ID,
         JW_MLP1_RUNTIME_DIR,
         NULL,
         NULL,
@@ -472,7 +472,7 @@ static bool jw__retroarch_cfg_key_is_protected(const char *key) {
         "rgui_config_directory",
         "auto_shaders_enable",
         "video_shader_enable",
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
         "audio_device",
         "audio_driver",
         "audio_block_frames",
@@ -651,7 +651,7 @@ static char *jw__retroarch_cfg_text_string_value(const char *text,
     return jw__retroarch_cfg_text_string_value_ex(text, wanted_key, false);
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* The MLP1 Menu button is joypad button 5 in the packaged "Loong Gamepad"
    autoconfig profile. */
 #define JW_MLP1_HOTKEY_MODIFIER_DEFAULT "5"
@@ -1854,7 +1854,7 @@ bool jw_sdcard_exec_available_for_path(const char *path, char *error, size_t err
     return true;
 }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 /* Number of players the launch roster actually filled (indices are assigned
    in roster order, so this is just the count of non-negative entries). */
 static int jw__roster_user_count(const int player_joypad_indices[4]) {
@@ -1928,7 +1928,7 @@ static bool jw__retroarch_cfg_string(FILE *fp, const char *key, const char *valu
    the roster instead and emit indices only for players that have a pad: the
    child's private /dev/input already guarantees no other joystick exists, so
    there is nothing left for a phantom player to bind to. */
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 static void jw__retroarch_cfg_max_users(FILE *fp,
                                         const int player_joypad_indices[4]) {
     char value[16];
@@ -1964,7 +1964,7 @@ const jw_retroarch_frontend_profile jw_retroarch_frontend_profile_leaf_ra_1 = {
     .pulse_audio = true,
 };
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
 static void jw__mlp1_retroarch_audio_cfg(FILE *fp,
                                          const jw_retroarch_frontend_profile *frontend) {
     const char *output = jw__env_value("JAWAKA_AUDIO_OUTPUT");
@@ -2765,7 +2765,7 @@ static int jw__write_retroarch_protected_config(FILE *fp, const char *sdroot_abs
     snprintf(command_port, sizeof(command_port), "%u", JW_RA_DEFAULT_PORT);
     jw__retroarch_cfg_string(fp, "network_cmd_port", command_port);
     jw__retroarch_cfg_string(fp, "pause_nonactive", "false");
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     jw__mlp1_retroarch_audio_cfg(fp, frontend);
     jw__retroarch_cfg_string(fp, "audio_latency", "128");
     jw__retroarch_cfg_string(fp, "audio_block_frames", "256");
@@ -3062,7 +3062,7 @@ char *jw_prepare_retroarch_config_with_info(
         }
     }
 
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     jw__retroarch_hotkey_migration hotkeys =
         jw__plan_retroarch_hotkey_migration(shared_text);
 #endif
@@ -3087,7 +3087,7 @@ char *jw_prepare_retroarch_config_with_info(
     if (migrate_release_shader_dir) {
         shared_skip[shared_skip_count++] = "video_shader_dir";
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     if (hotkeys.modifier) {
         defaults_skip[defaults_skip_count++] = "input_enable_hotkey_btn";
         shared_skip[shared_skip_count++] = "input_enable_hotkey_btn";
@@ -3121,7 +3121,7 @@ char *jw_prepare_retroarch_config_with_info(
         jw__write_retroarch_cfg_filtered_skipping(
             fp, shared_text, NULL, false, shared_skip, shared_skip_count);
     }
-#ifdef PLATFORM_MLP1
+#ifdef JW_LEAF_DEVICE
     /* Exactly one occurrence of each migrated key, because every one of them
        was skipped from both merge inputs above. These are user-owned values
        being normalized once, so they belong here in the user section rather

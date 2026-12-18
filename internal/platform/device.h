@@ -95,6 +95,9 @@ typedef struct {
     bool hdmi_output;    /* HDMI external output: 4:3 pillarbox / stretch / off */
     bool led;
     bool performance;
+#ifdef JW_OS_XYLEM
+    bool two_screens;    /* a second panel the OS can run the display on too */
+#endif
 } jw_platform_capabilities;
 
 typedef struct {
@@ -128,6 +131,9 @@ typedef struct {
                                   Kept while HDMI is active, though the LUT is identity then. */
     int hdmi_connected;        /* HDMI cable: -1 unknown, 0 disconnected, 1 connected */
     int hdmi_output_mode;      /* applied output: -1 unknown, 0 off, 1 4:3, 2 stretch */
+#ifdef JW_OS_XYLEM
+    int screens;               /* panels the display runs on: 1 or 2; -1 where there is no choice */
+#endif
 } jw_platform_status;
 
 /* Black Frame Insertion needs a refresh that is exactly twice a content rate, so
@@ -243,6 +249,9 @@ typedef enum {
     JW_PLATFORM_ACTION_SET_REFRESH_RATE, /* value = target panel refresh in Hz (60/90) */
     JW_PLATFORM_ACTION_SET_HDMI_OUTPUT,  /* value = 0 off / 1 4:3 pillarbox / 2 stretch */
     JW_PLATFORM_ACTION_SET_COLOR_TEMP    /* value = color-temperature target in K (see JW_PLATFORM_COLOR_TEMP_*) */
+#ifdef JW_OS_XYLEM
+    , JW_PLATFORM_ACTION_SET_SCREENS     /* value = panels to run the display on: 1 or 2 */
+#endif
 } jw_platform_action;
 
 typedef enum {

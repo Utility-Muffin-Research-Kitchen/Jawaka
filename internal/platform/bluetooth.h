@@ -23,6 +23,9 @@ typedef enum {
     JW_BT_OP_SCAN,
     JW_BT_OP_PAIR_CONNECT,
     JW_BT_OP_CONNECT,
+#ifdef JW_OS_XYLEM
+    JW_BT_OP_RADIO,
+#endif
 } jw_bt_operation_kind;
 
 typedef enum {
@@ -79,6 +82,12 @@ bool jw_bt_radio_is_on(void);
  * jw_bt_radio_is_on() and jw_bt_any_connected(). */
 int  jw_bt_kernel_state(bool *powered, bool *connected);
 int  jw_bt_set_radio(bool on);
+#ifdef JW_OS_XYLEM
+/* xylem: jw_bt_set_radio() only starts the switch (on can take 10 s). How it
+ * stands: running, or once how it ended, then idle; *on is what it switches
+ * to. jw_bt_cancel_operation() does not touch it. */
+jw_bt_operation_status jw_bt_radio_poll(bool *on);
+#endif
 int  jw_bt_any_connected(void);
 int  jw_bt_audio_connected(void);
 

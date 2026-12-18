@@ -135,6 +135,33 @@ static void english_wording(void) {
     expect_text(JW_OSD_BOOT_RESUME, 0, "Resuming your game", "");
 }
 
+#ifdef JW_OS_XYLEM
+/* xylem's notices: the battery's charge rides in pending_items, 0 to 100;
+   the Wi-Fi ones carry nothing. All dismiss themselves. */
+static void xylem_notices(void) {
+    expect_valid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":5}",
+                 JW_OSD_BATTERY_LOW, 5, 0);
+    expect_valid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":100}",
+                 JW_OSD_BATTERY_LOW, 100, 0);
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\"}");
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":101}");
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":-1}");
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"battery-low\",\"pending_items\":2.5}");
+    expect_valid("{\"type\":\"show-game-launch\",\"stage\":\"wifi-on-failed\"}",
+                 JW_OSD_WIFI_ON_FAILED, 0, 0);
+    expect_valid("{\"type\":\"show-game-launch\",\"stage\":\"wifi-off-failed\"}",
+                 JW_OSD_WIFI_OFF_FAILED, 0, 0);
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"wifi-on-failed\",\"pending_items\":0}");
+    assert(JW_OSD_GAME_STAGE_IS_TRANSIENT(JW_OSD_BATTERY_LOW));
+    assert(JW_OSD_GAME_STAGE_IS_TRANSIENT(JW_OSD_WIFI_ON_FAILED));
+    assert(JW_OSD_GAME_STAGE_IS_TRANSIENT(JW_OSD_WIFI_OFF_FAILED));
+    expect_text(JW_OSD_BATTERY_LOW, 10, "Battery low: 10%", "Connect to power");
+    expect_text(JW_OSD_BATTERY_LOW, -2, "Battery low: 0%", "Connect to power");
+    expect_text(JW_OSD_WIFI_ON_FAILED, 0, "Wi-Fi didn't turn on", "Try again in Settings");
+    expect_text(JW_OSD_WIFI_OFF_FAILED, 0, "Wi-Fi didn't turn off", "Try again in Settings");
+}
+#endif
+
 static void write_table(const char *root, const char *lang, const char *body) {
     char path[512];
     snprintf(path, sizeof(path), "%s/i18n", root);
@@ -186,6 +213,9 @@ static void translated_wording(const char *root) {
 int main(void) {
     parser();
     english_wording();
+#ifdef JW_OS_XYLEM
+    xylem_notices();
+#endif
     char root[] = "/tmp/jw-osd-game-launch-XXXXXX";
     assert(mkdtemp(root));
     setenv("UMRK_INTERNAL_DATA_PATH", root, 1);

@@ -1,0 +1,164 @@
+/* Bluetooth audio on xylem against a fake pactl (its sinks and streams are
+ * files, its events come through a fifo), and the routing policy in
+ * device_mlp1_xylem.c on top of it. Linux only. */
+#define _GNU_SOURCE
+#include "internal/platform/xylem_test_util.h"
+
+#define JW_XYLEM_BT_ADAPTER t_path("hci0")
+#define JW_XYLEM_BT_ADAPTER_CHECK_MS 20
+#define JW_XYLEM_BT_SETTLE_MS 300
+#define JW_XYLEM_BT_RETRY_MS 300
+#include "internal/platform/xylem_bt_audio.c"
+#include "internal/platform/device_mlp1_xylem.c"
+
+#define BOARD "alsa_output.platform-rk817-sound.stereo-fallback"
+#define BUDS  "bluez_sink.11_22_33_44_55_66.a2dp_sink"
+
+static const char fake_pactl[] =
+    "#!/bin/sh\n"
+    "[ \"$1\" = subscribe ] || echo \"$*\" >> $T/log\n"
+    "[ -f $T/stuck ] && sleep 30\n"
+    "[ -f $T/down ] && exit 1\n"
+    "case \"$*\" in\n"
+    "subscribe) echo \"Event 'change' on server #-1\"; exec cat $T/events ;;\n"
+    "'list short sinks') cat $T/sinks ;;\n"
+    "'list short sink-inputs') cat $T/inputs ;;\n"
+    "set-default-sink*) grep -q \"$2\" $T/sinks || exit 1; echo $2 > $T/default ;;\n"
+    "esac\n";
+
+static void sinks(const char *buds) {
+    char text[512];
+    snprintf(text, sizeof(text), "0\t" BOARD "\tmodule-alsa-card.c\ts16le 2ch 44100Hz\tIDLE\n%s%s",
+             buds ? buds : "", buds ? "\tmodule-bluez5-device.c\ts16le 2ch 44100Hz\tIDLE\n" : "");
+    t_write("sinks", text);
+}
+
+static void event(int fd, const char *text) {
+    CHECK(write(fd, text, strlen(text)) == (ssize_t)strlen(text));
+}
+
+/* Ticks until cond or five seconds; the events collect in `events`. */
+#define TICK_UNTIL(cond) do { \
+    long long until_ = t_ms() + 5000; \
+    do { events |= jw_mlp1_xylem_audio_tick(); t_nap(10); } while (!(cond) && t_ms() < until_); \
+    CHECK(cond); \
+} while (0)
+
+int main(void) {
+    t_init();
+    signal(SIGPIPE, SIG_IGN);
+    setenv("LEAF_XYLEM_RADIO", "/nonexistent/xylem-radio", 1);
+    t_script("bin/pactl", fake_pactl);
+    t_script("bin/amixer", "#!/bin/sh\necho \"$*\" >> $T/amixer.log\n"
+                           "case \"$*\" in *Jack*) echo \"  : values=$(cat $T/jack)\" ;; esac\n");
+    t_write("jack", "off\n");
+    t_write("inputs", "7\t0\t12\tprotocol-native.c\ts16le 2ch 48000Hz\n"
+                      "9\t0\t13\tprotocol-native.c\ts16le 2ch 48000Hz\n");
+    sinks(NULL);
+    CHECK(mkfifo(t_path("events"), 0600) == 0);
+    int feed = open(t_path("events"), O_RDWR | O_CLOEXEC);
+    CHECK(feed >= 0);
+    unsigned events = 0;
+
+    /* No adapter: no child, no pactl. */
+    jw_mlp1_xylem_init();
+    for (int i = 0; i < 5; i++) {
+        events |= jw_mlp1_xylem_audio_tick();
+        t_nap(30);
+    }
+    CHECK(events == 0 && jw_xylem_bt_audio_fd() == -1);
+    CHECK(access(t_path("log"), F_OK) != 0);
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+
+    /* An adapter, no headset. Streams coming and going cost no listing. */
+    t_write("hci0", "");
+    TICK_UNTIL(jw_xylem_bt_audio_fd() >= 0);
+    t_nap(400);
+    TICK_UNTIL(s_settle_ms == 0);
+    t_write("log", "");
+    event(feed, "Event 'new' on sink-input #7\nEvent 'change' on sink #0\n"
+                "Event 'remove' on sink-input #7\nEvent 'new' on client #3\n");
+    for (int i = 0; i < 20; i++) {
+        events |= jw_mlp1_xylem_audio_tick();
+        t_nap(10);
+    }
+    CHECK(events == 0 && !t_read("log")[0]);
+    CHECK((jw_mlp1_xylem_audio_outputs() &
+           JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH)) == 0);
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) == -1);
+
+    /* A headset connects (the event split over two reads): it takes over from
+       the speaker, default sink first, then both streams. */
+    sinks("1\t" BUDS);
+    event(feed, "Event 'new' on si");
+    events |= jw_mlp1_xylem_audio_tick();
+    event(feed, "nk #1\n");
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+    CHECK(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_CONNECTED);
+    CHECK(events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(strcmp(t_read("log"), "list short sinks\nset-default-sink " BUDS "\n"
+                                "list short sink-inputs\nmove-sink-input 7 " BUDS "\n"
+                                "move-sink-input 9 " BUDS "\n") == 0);
+    CHECK(jw_mlp1_xylem_audio_outputs() &
+          JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH));
+
+    /* Chosen by hand: the speaker, with the headset still there. */
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER) == 0);
+    CHECK(t_has("default", BOARD));
+    CHECK(t_has("log", "move-sink-input 7 " BOARD));
+    /* A reconcile (a game starting, a wake) goes back to the policy's choice. */
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+    CHECK(t_has("default", BUDS));
+
+    /* It goes: the speaker plays, and is the default PulseAudio keeps. */
+    events = 0;
+    sinks(NULL);
+    event(feed, "Event 'remove' on sink #1\n");
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+    CHECK(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_DISCONNECTED);
+    CHECK(t_has("default", BOARD));
+
+    /* Wired headphones win: the headset is there to choose, and not taken. */
+    t_write("jack", "on\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
+    events = 0;
+    sinks("2\t" BUDS);
+    t_write("default", BUDS "\n");   /* PulseAudio took it by itself */
+    event(feed, "Event 'new' on sink #2\n");
+    TICK_UNTIL(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_CONNECTED);
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
+    CHECK(t_has("default", BOARD));
+    t_write("jack", "off\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+
+    /* PulseAudio restarts: the headset goes with it and comes back. */
+    events = 0;
+    t_write("down", "");
+    CHECK(kill(s_sub_pid, SIGKILL) == 0);
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+    CHECK(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_DISCONNECTED);
+    CHECK(unlink(t_path("down")) == 0);
+    events = 0;
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+    CHECK(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_CONNECTED);
+
+    /* A PulseAudio that does not answer holds the loop for a bounded time. */
+    t_write("stuck", "");
+    long long started = t_ms();
+    CHECK(jw_xylem_bt_audio_route() == -1);
+    CHECK(t_ms() - started < 2500);
+    CHECK(unlink(t_path("stuck")) == 0);
+
+    /* The adapter goes: the child ends with it. */
+    CHECK(unlink(t_path("hci0")) == 0);
+    sinks(NULL);
+    TICK_UNTIL(jw_xylem_bt_audio_fd() == -1);
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+
+    jw_mlp1_xylem_shutdown();
+    printf("xylem-bt-audio-test: ok\n");
+    return 0;
+}

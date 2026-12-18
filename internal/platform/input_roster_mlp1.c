@@ -188,6 +188,13 @@ int jw_input_roster_build(const jw_input_proxy *proxy, jw_input_roster *roster,
             jw__same_rdev(path, proxy->virtual_event_path)) {
             continue;
         }
+#ifdef JW_OS_XYLEM
+        /* Nor the sticks, where they are a device of their own. */
+        if (proxy->stick_event_path[0] &&
+            jw__same_rdev(path, proxy->stick_event_path)) {
+            continue;
+        }
+#endif
 
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         int gamepad = fd < 0 ? -1 : jw__is_gamepad_capable(fd);

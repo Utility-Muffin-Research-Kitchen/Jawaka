@@ -110,6 +110,9 @@ static void jw__platform_status_init(jw_platform_status *out) {
     out->adb_intent_enabled = -1;
     out->boot_splash_enabled = -1;
     out->refresh_rate_hz = -1;
+#ifdef JW_OS_XYLEM
+    out->screens = -1;
+#endif
     out->color_temp_kelvin = -1;
     out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
@@ -266,6 +269,10 @@ bool jw_platform_parse_action(const char *name, jw_platform_action *out) {
         *out = JW_PLATFORM_ACTION_SET_HDMI_OUTPUT;
     } else if (strcmp(name, "set-color-temp") == 0) {
         *out = JW_PLATFORM_ACTION_SET_COLOR_TEMP;
+#ifdef JW_OS_XYLEM
+    } else if (strcmp(name, "set-screens") == 0) {
+        *out = JW_PLATFORM_ACTION_SET_SCREENS;
+#endif
     } else {
         return false;
     }
@@ -295,6 +302,9 @@ const char *jw_platform_action_name(jw_platform_action action) {
         case JW_PLATFORM_ACTION_SET_REFRESH_RATE: return "set-refresh-rate";
         case JW_PLATFORM_ACTION_SET_HDMI_OUTPUT: return "set-hdmi-output";
         case JW_PLATFORM_ACTION_SET_COLOR_TEMP: return "set-color-temp";
+#ifdef JW_OS_XYLEM
+        case JW_PLATFORM_ACTION_SET_SCREENS: return "set-screens";
+#endif
         default: return "unknown";
     }
 }

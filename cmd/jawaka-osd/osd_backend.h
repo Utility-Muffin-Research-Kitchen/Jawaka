@@ -28,4 +28,10 @@ void jw_osd_backend_tick(uint64_t now_ms);
 bool jw_osd_backend_lost(void);
 void jw_osd_backend_shutdown(void);
 
+#ifdef JW_OS_XYLEM
+/* One opaque picture, 0xRRGGBB pixels, over the whole output: a full screen
+   (osd_screen.h). The picture must be the OSD's own size. */
+int  jw_osd_backend_show_picture(const uint32_t *picture, int w, int h);
+#endif
+
 #endif /* JW_OSD_BACKEND_H */

@@ -1,4 +1,7 @@
 #include "cmd/jawaka-osd/osd_backend.h"
+#ifdef JW_OS_XYLEM
+#include "cmd/jawaka-osd/osd_screen.h"
+#endif
 
 #include "cJSON.h"
 #include "internal/core/log.h"
@@ -221,7 +224,16 @@ static void jw__announce_ready(void) {
     close((int)fd);
 }
 
+#ifdef JW_OS_XYLEM
+int main(int argc, char *argv[]) {
+    /* `jawaka-osd --screen NAME`: one of Leaf's full screens for the session,
+       which serves no requests (osd_screen.h). */
+    if (argc > 1) {
+        return jw_osd_screen_main(argc, argv);
+    }
+#else
 int main(void) {
+#endif
     uint64_t started_ms = jw__now_ms();
     jw__wake_pipe_setup();
     signal(SIGINT, jw__handle_signal);

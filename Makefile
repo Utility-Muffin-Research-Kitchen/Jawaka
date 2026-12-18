@@ -11,7 +11,11 @@ MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:l
 MLP1_BUILD_PROFILE ?= release
 WORKSPACE_ROOT ?= $(abspath ..)
 
-ifeq ($(PLATFORM),mlp1)
+# The boards Leaf runs on. The RG DS Plus is xylem's only and has the same
+# Cortex-A55 cores, so it builds with the MLP1's toolchain and flags.
+LEAF_DEVICE := $(filter mlp1 rgdsplus,$(PLATFORM))
+
+ifneq ($(LEAF_DEVICE),)
 MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/mlp1-toolchain/umrk/mlp1-build-flags.mk $(WORKSPACE_ROOT)/mlp1-toolchain/flags/mlp1-build-flags.mk ../mlp1-toolchain/flags/mlp1-build-flags.mk))
 ifneq ($(MLP1_FLAGS_MK),)
 include $(MLP1_FLAGS_MK)
@@ -27,6 +31,35 @@ endif
 
 ifeq ($(PLATFORM),mlp1)
 CFLAGS_PLATFORM += -DPLATFORM_MLP1
+endif
+ifeq ($(PLATFORM),rgdsplus)
+CFLAGS_PLATFORM += -DPLATFORM_RGDSPLUS
+endif
+
+# Target OS for a board's build. "stock" is the MLP1's LoongOS with its vendor
+# services; "xylem" is the mainline-kernel Buildroot distro, where none of them
+# exist (see internal/platform/device_mlp1_xylem.h). The stock build is
+# unchanged by this flag. `make mlp1 OS=xylem` runs on the host with the default
+# PLATFORM and hands OS to the toolchain container, which builds with
+# PLATFORM=mlp1; `make rgdsplus OS=xylem` likewise.
+OS ?= stock
+ifeq ($(filter stock xylem,$(OS)),)
+$(error OS must be stock or xylem, not "$(OS)")
+endif
+ifeq ($(OS),xylem)
+ifeq ($(LEAF_DEVICE),)
+ifneq ($(filter-out mlp1 rgdsplus clean,$(or $(MAKECMDGOALS),all)),)
+$(error OS=xylem is only valid for a board; build it with `make mlp1 OS=xylem` or `make rgdsplus OS=xylem`)
+endif
+endif
+endif
+ifeq ($(PLATFORM)-$(OS),rgdsplus-stock)
+$(error the RG DS Plus has no stock build; build it with `make rgdsplus OS=xylem`)
+endif
+ifneq ($(LEAF_DEVICE),)
+ifeq ($(OS),xylem)
+CFLAGS_PLATFORM += -DJW_OS_XYLEM
+endif
 endif
 
 DEFAULT_CATASTROPHE_DIR := $(if $(wildcard ../Catastrophe/include/catastrophe.h),$(abspath ../Catastrophe),third_party/catastrophe)
@@ -45,8 +78,8 @@ WAYLAND_SCANNER ?= wayland-scanner
 CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
 CURL_LDFLAGS := $(shell pkg-config --libs libcurl 2>/dev/null)
 # The Mac lane links the system libcurl when pkg-config has no entry; the
-# mlp1 branch below still demands a pkg-config hit from the toolchain.
-ifneq ($(PLATFORM),mlp1)
+# device branch below still demands a pkg-config hit from the toolchain.
+ifeq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
 CURL_LDFLAGS := -lcurl
 endif
@@ -114,9 +147,9 @@ LDLIBS_UI := $(LDLIBS_COMMON) $(SDL_LDFLAGS) $(CURL_LDFLAGS) -lm -lpthread
 ifeq ($(shell uname -s),Darwin)
 LDLIBS_UI += -lobjc
 endif
-ifeq ($(PLATFORM),mlp1)
+ifneq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
-$(error PLATFORM=mlp1 requires libcurl in the toolchain; rebuild mlp1-toolchain)
+$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild mlp1-toolchain)
 endif
 CFLAGS_DAEMON += -DJW_UPDATE_USE_LIBCURL=1 $(CURL_CFLAGS)
 LDLIBS_DAEMON += $(CURL_LDFLAGS)
@@ -131,7 +164,34 @@ EXTERNAL_INPUT_SRC := internal/platform/external_input_monitor_mlp1.c
 BLUETOOTH_SRC := internal/platform/bluetooth_mlp1.c
 WIFI_SRC := internal/platform/wifi_mlp1.c internal/platform/wifi_ssid.c \
 	internal/platform/wifi_attempt.c
+ifeq ($(OS),xylem)
+# What differs between boards, for all of these.
+XYLEM_BOARD_SRC := internal/platform/xylem_board.c
+PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
+# xylem keeps device_mlp1.c (backlight, performance, the PMIC, storage) and
+# takes the parts stock's vendor services did from device_mlp1_xylem.c.
+PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c \
+	internal/platform/xylem_bt_audio.c internal/platform/xylem_display.c
+# The input proxy presents the Leaf Gamepad, built from the board's pad.
+INPUT_PROXY_SRC += internal/platform/leaf_gamepad.c
+# Wi-Fi and Bluetooth stay on wpa_cli and bluetoothctl; the OS has the radios.
+WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
+# Info > Device asks the OS's SSH script.
+XYLEM_UI_SRC := internal/platform/xylem_ssh.c
+# Two screens (internal/second_screen/scene.h): the scene jawakad and the
+# launcher both speak, the watch each keeps on the touchscreen (jawakad for
+# activity, the launcher for a tap on its scene), and the launcher's thread
+# that sends its scenes.
+XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c
+XYLEM_UI_SRC += internal/second_screen/scene.c internal/second_screen/publisher.c
+XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
+endif
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
+ifeq ($(OS),xylem)
+# `jawaka-osd --screen NAME`: the session's full screens (osd_screen.h).
+OSD_BACKEND_SRC += cmd/jawaka-osd/osd_screen.c cmd/jawaka-osd/osd_screen_render.c \
+	cmd/jawaka-osd/osd_screen_main.c
+endif
 # jawakad waits for Weston to accept clients before it restarts this OSD.
 CFLAGS_DAEMON += -DJW_OSD_WAYLAND=1
 OSD_DEPS := $(BUILD)/generated/xdg-shell-client-protocol.h
@@ -207,6 +267,7 @@ DAEMON_SRCS := \
 	internal/discovery/delete_job.c \
 	cmd/jawakad/main.c \
 	cmd/jawakad/osd_client.c \
+	$(XYLEM_DAEMON_SRC) \
 	$(CONTENT_MANIFEST_SRC) \
 	internal/core/log.c \
 	internal/ipc/ipc.c \
@@ -327,6 +388,40 @@ OSD_SRCS := \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	third_party/cjson/cJSON.c
 
+# jawaka-second-screen: what Leaf shows on a second panel, on xylem only
+# (internal/second_screen/scene.h). A Wayland client that draws with SDL_ttf
+# into a shm buffer, as the OSD does, and takes the OSD's text fitting and
+# wrapping. The views are apart from the program so a host test draws them.
+SECOND_SCREEN_VIEW_SRCS := \
+	cmd/jawaka-second-screen/render.c \
+	cmd/jawaka-second-screen/paint.c \
+	cmd/jawaka-second-screen/icons.c \
+	cmd/jawaka-second-screen/art.c \
+	cmd/jawaka-second-screen/backdrop.c \
+	cmd/jawaka-second-screen/fonts.c \
+	cmd/jawaka-osd/osd_layout.c \
+	cmd/jawaka-osd/osd_screen.c \
+	internal/second_screen/scene.c \
+	internal/core/log.c \
+	internal/i18n/i18n.c \
+	$(PLATFORM_ID_SRC) \
+	internal/platform/paths.c \
+	internal/retroarch/catalog.c \
+	$(EFFECTIVE_CATALOG_SRCS) \
+	third_party/cjson/cJSON.c
+SECOND_SCREEN_SRCS := \
+	cmd/jawaka-second-screen/main.c \
+	cmd/jawaka-second-screen/fade.c \
+	cmd/jawaka-second-screen/window_wayland.c \
+	$(BUILD)/generated/xdg-shell-protocol.c \
+	internal/ipc/ipc.c \
+	$(SECOND_SCREEN_VIEW_SRCS)
+# Asked of pkg-config only when one of its rules runs.
+SECOND_SCREEN_VIEW_CFLAGS = $(shell pkg-config --cflags sdl2 SDL2_ttf) -Ithird_party/stb
+SECOND_SCREEN_VIEW_LDLIBS = $(LDLIBS_COMMON) $(shell pkg-config --libs sdl2 SDL2_ttf) -lm -lpthread
+SECOND_SCREEN_CFLAGS = $(WAYLAND_CFLAGS) $(SECOND_SCREEN_VIEW_CFLAGS) -I$(BUILD)/generated
+SECOND_SCREEN_LDLIBS = $(WAYLAND_LDFLAGS) $(SECOND_SCREEN_VIEW_LDLIBS)
+
 SCAN_SMOKE_SRCS := \
 	cmd/jawaka-scan-smoke/main.c \
 	$(PLATFORM_ID_SRC) \
@@ -438,6 +533,7 @@ UI_SRCS := \
 	internal/ipc/ipc_client.c \
 	$(PLATFORM_COMMON_SRC) \
 	$(PLATFORM_ID_SRC) \
+	$(XYLEM_UI_SRC) \
 	internal/platform/cat_services.c \
 	internal/platform/input_shortcuts.c \
 	$(LEAF_VERSION_SRC) \
@@ -507,16 +603,24 @@ ALL_BINS := \
 	$(BUILD)/bin/jawaka-platformctl \
 	$(BUILD)/bin/jawaka-inhibitctl
 
+# The MLP1's LED ring; the RG DS Plus has none.
 ifeq ($(PLATFORM),mlp1)
 ALL_BINS += $(BUILD)/bin/jawaka-ledd
 endif
-ifeq ($(PLATFORM),mlp1)
+# The second screen's program, where the OS can run the display on two
+# panels: xylem only. Stock's binaries and manifest are as they were.
+ifneq ($(LEAF_DEVICE),)
+ifeq ($(OS),xylem)
+ALL_BINS += $(BUILD)/bin/jawaka-second-screen
+endif
+endif
+ifneq ($(LEAF_DEVICE),)
 ALL_OUTPUTS := $(ALL_BINS) $(BUILD)/build-manifest.json
 else
 ALL_OUTPUTS := $(ALL_BINS)
 endif
 
-.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test mlp1-adb-chord-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
+.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test stick-calibration-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test xylem-display-test xylem-info-test xylem-power-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
 
 all: $(ALL_OUTPUTS)
 
@@ -533,6 +637,14 @@ jawaka-ledd: $(BUILD)/bin/jawaka-ledd
 else
 jawaka-ledd:
 	@echo "jawaka-ledd is MLP1-only; build with PLATFORM=mlp1." >&2
+	@exit 1
+endif
+.PHONY: jawaka-second-screen
+ifneq ($(filter $(BUILD)/bin/jawaka-second-screen,$(ALL_BINS)),)
+jawaka-second-screen: $(BUILD)/bin/jawaka-second-screen
+else
+jawaka-second-screen:
+	@echo "jawaka-second-screen is xylem-only; build with make mlp1 OS=xylem or make rgdsplus OS=xylem." >&2
 	@exit 1
 endif
 jawaka-scan-smoke: $(BUILD)/bin/jawaka-scan-smoke
@@ -638,6 +750,10 @@ pakrat-catalog-test: | $(BUILD)/bin
 		internal/store/pakrat_catalog_test.c $(PAKRAT_CATALOG_SRC) \
 		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
 	$(BUILD)/bin/pakrat-catalog-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-catalog-os-test-stock \
+		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
+		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
+	$(BUILD)/bin/pakrat-catalog-os-test-stock
 
 pakrat-state-logic-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/pakrat-state-logic-test \
@@ -732,6 +848,14 @@ led-battery-test: | $(BUILD)/bin
 		internal/i18n/i18n.c internal/core/log.c
 	$(BUILD)/bin/led-battery-test
 
+# xylem's LED ring chip (aw20036_i2c.h): channel map, frame conversion and
+# pattern time steps. Linux hosts only; it opens no bus.
+.PHONY: aw20036-test
+aw20036-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/aw20036-test \
+		internal/platform/aw20036_i2c_test.c
+	$(BUILD)/bin/aw20036-test
+
 storage-health-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/storage-health-test \
 		internal/storage/health_test.c internal/storage/health.c internal/core/log.c
@@ -811,6 +935,19 @@ card-identity-test: | $(BUILD)/bin
 		internal/discovery/card_identity_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
 		$(LDLIBS_COMMON)
 	$(BUILD)/bin/card-identity-test
+
+# Which paks a scan lists, as stock and as xylem build discovery: a
+# <board>-xylem pak is xylem's only, and xylem hides the stock PortMaster.
+.PHONY: app-targets-test
+app-targets-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/app-targets-test-stock \
+		internal/discovery/app_targets_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
+		$(LDLIBS_COMMON)
+	$(BUILD)/bin/app-targets-test-stock
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/app-targets-test-xylem \
+		internal/discovery/app_targets_test.c $(filter-out cmd/jawaka-scan-smoke/main.c,$(sort $(SCAN_SMOKE_SRCS))) \
+		$(LDLIBS_COMMON)
+	$(BUILD)/bin/app-targets-test-xylem
 
 .PHONY: ports-scan-test
 ports-scan-test: | $(BUILD)/bin
@@ -953,6 +1090,10 @@ osd-game-launch-test: | $(BUILD)/bin
 		cmd/jawaka-osd/game_launch_test.c cmd/jawaka-osd/game_launch.c \
 		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c
 	$(BUILD)/bin/osd-game-launch-test
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-game-launch-test-xylem \
+		cmd/jawaka-osd/game_launch_test.c cmd/jawaka-osd/game_launch.c \
+		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/osd-game-launch-test-xylem
 
 osd-layout-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-layout-test \
@@ -967,6 +1108,22 @@ osd-banner-ui-test: | $(BUILD)/bin check-sdl
 		$(sort $(filter-out cmd/jawaka-osd/main.c $(OSD_BACKEND_SRC),$(OSD_SRCS))) \
 		$(LDLIBS_UI)
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/osd-banner-ui-test
+	$(CC) $(CFLAGS_UI) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-banner-ui-test-xylem \
+		cmd/jawaka-osd/osd_banner_ui_test.c \
+		$(sort $(filter-out cmd/jawaka-osd/main.c $(OSD_BACKEND_SRC),$(OSD_SRCS))) \
+		$(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/osd-banner-ui-test-xylem
+
+# xylem's full screens (jawaka-osd --screen): text, wrapping, the framebuffer's
+# turn, and each screen drawn with the real font under SDL's dummy driver. Set
+# JAWAKA_OSD_SCREEN_DUMP=<dir> to write BMPs of them.
+osd-screen-test: | $(BUILD)/bin check-sdl
+	$(CC) $(CFLAGS_UI) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-screen-test \
+		cmd/jawaka-osd/osd_screen_test.c cmd/jawaka-osd/osd_screen.c \
+		cmd/jawaka-osd/osd_screen_render.c \
+		$(sort $(filter-out cmd/jawaka-osd/main.c $(OSD_BACKEND_SRC),$(OSD_SRCS))) \
+		$(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/osd-screen-test
 
 osd-view-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-view-test \
@@ -977,12 +1134,79 @@ osd-respawn-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-respawn-test cmd/jawakad/osd_respawn_test.c
 	$(BUILD)/bin/osd-respawn-test
 
+# The second screen (jawaka-second-screen, xylem only), with -DJW_OS_XYLEM set
+# here as for the other xylem host tests. The scene's JSON on any host. The
+# views drawn with the real font and no display, on any host with SDL2_ttf;
+# JAWAKA_SECOND_SCREEN_DUMP=<dir> writes BMPs of them. The fade between two
+# pictures on any host; JAWAKA_SECOND_SCREEN_BENCH=1 times a frame of it. The
+# program itself against a headless Weston, which it starts: Linux only, and
+# weston must be installed.
+.PHONY: second-screen-tests second-screen-scene-test second-screen-render-test second-screen-program-test
+.PHONY: second-screen-daemon-test second-screen-publisher-test
+second-screen-tests: second-screen-scene-test second-screen-daemon-test second-screen-publisher-test second-screen-fade-test second-screen-render-test second-screen-program-test second-screen-stats-test
+
+# What the second screen says of a system, from the library.
+.PHONY: second-screen-stats-test
+second-screen-stats-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-stats-test \
+		internal/db/system_stats_test.c internal/db/db.c internal/db/relocation.c \
+		internal/storage/sources.c $(LDLIBS_COMMON)
+	$(BUILD)/bin/second-screen-stats-test
+
+# What jawakad decides for the second screen, and the launcher's scenes on
+# their way to it, against a stand-in for jawakad's socket. Linux only.
+second-screen-daemon-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-daemon-test \
+		cmd/jawakad/second_screen_test.c
+	$(BUILD)/bin/second-screen-daemon-test
+
+second-screen-publisher-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-publisher-test \
+		internal/second_screen/publisher_test.c internal/second_screen/publisher.c \
+		internal/second_screen/scene.c internal/ipc/ipc.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lpthread
+	$(BUILD)/bin/second-screen-publisher-test
+
+second-screen-scene-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-scene-test \
+		internal/second_screen/scene_test.c internal/second_screen/scene.c \
+		third_party/cjson/cJSON.c
+	$(BUILD)/bin/second-screen-scene-test
+
+.PHONY: second-screen-fade-test
+second-screen-fade-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-fade-test \
+		cmd/jawaka-second-screen/fade_test.c cmd/jawaka-second-screen/fade.c
+	$(BUILD)/bin/second-screen-fade-test
+
+second-screen-render-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) $(SECOND_SCREEN_VIEW_CFLAGS) \
+		-o $(BUILD)/bin/second-screen-render-test \
+		cmd/jawaka-second-screen/render_test.c \
+		$(sort $(SECOND_SCREEN_VIEW_SRCS)) $(SECOND_SCREEN_VIEW_LDLIBS)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-render-test
+
+second-screen-program-test: $(BUILD)/generated/xdg-shell-protocol.c | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) $(SECOND_SCREEN_CFLAGS) \
+		-o $(BUILD)/bin/jawaka-second-screen-host \
+		$(sort $(SECOND_SCREEN_SRCS)) $(SECOND_SCREEN_LDLIBS)
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/second-screen-program-test \
+		cmd/jawaka-second-screen/program_test.c internal/second_screen/scene.c \
+		internal/ipc/ipc.c internal/core/log.c third_party/cjson/cJSON.c
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-program-test \
+		$(BUILD)/bin/jawaka-second-screen-host
+
 osd-client-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-client-test \
 		cmd/jawakad/osd_client_test.c cmd/jawakad/osd_client.c \
 		internal/launcher/pico8.c internal/storage/sources.c internal/db/db.c \
 		internal/db/relocation.c $(LDLIBS_COMMON)
 	$(BUILD)/bin/osd-client-test
+	$(CC) $(CFLAGS_COMMON) -DJW_OS_XYLEM -o $(BUILD)/bin/osd-client-test-xylem \
+		cmd/jawakad/osd_client_test.c cmd/jawakad/osd_client.c \
+		internal/launcher/pico8.c internal/storage/sources.c internal/db/db.c \
+		internal/db/relocation.c $(LDLIBS_COMMON)
+	$(BUILD)/bin/osd-client-test-xylem
 
 reservation-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/reservation-test \
@@ -1318,8 +1542,133 @@ jawaka-input-proxy-chord-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/input-proxy-chord-test \
 		internal/platform/input_proxy_chord_test.c \
 		internal/platform/input_shortcuts.c \
+		$(filter internal/platform/leaf_gamepad.c,$(INPUT_PROXY_SRC)) \
+		$(XYLEM_BOARD_SRC) \
 		internal/platform/calibration.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
+
+# The same state machine as xylem builds it, plus the Leaf Gamepad's own
+# translation, descriptor and calibration test. Linux hosts only
+# (<linux/input.h>); -DJW_OS_XYLEM is set here rather than through OS=xylem,
+# which is only for the device build.
+XYLEM_TEST_CFLAGS := $(CFLAGS_COMMON) -DJW_OS_XYLEM
+xylem-input-tests: app-settings-test pakrat-catalog-xylem-test | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/leaf-gamepad-test \
+		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/leaf-gamepad-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/leaf-gamepad-test-rgdsplus \
+		internal/platform/leaf_gamepad_test.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/leaf-gamepad-test-rgdsplus
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/input-proxy-chord-test-xylem \
+		internal/platform/input_proxy_chord_test.c \
+		internal/platform/input_shortcuts.c internal/platform/leaf_gamepad.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/input-proxy-chord-test-xylem
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/input-shortcuts-test-xylem \
+		internal/platform/input_shortcuts_xylem_test.c \
+		internal/platform/input_shortcuts.c
+	$(BUILD)/bin/input-shortcuts-test-xylem
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-touch-watch-test \
+		internal/platform/xylem_touch_watch_test.c internal/platform/xylem_touch_watch.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-touch-watch-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-lid-watch-test \
+		internal/platform/xylem_lid_watch_test.c internal/platform/xylem_lid_watch.c \
+		internal/platform/xylem_board.c \
+		internal/platform/calibration.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-lid-watch-test
+
+.PHONY: app-settings-test pakrat-catalog-xylem-test
+app-settings-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/app-settings-test \
+		internal/core/app_settings_test.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/app-settings-test $(BUILD)/bin
+
+pakrat-catalog-xylem-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/pakrat-catalog-test-xylem \
+		internal/store/pakrat_catalog_xylem_test.c $(PAKRAT_CATALOG_SRC) \
+		$(LEAF_VERSION_SRC) third_party/cjson/cJSON.c
+	$(BUILD)/bin/pakrat-catalog-test-xylem
+
+# xylem's radios and Bluetooth audio against fake commands (the OS's radio
+# script, wpa_cli, bluetoothctl, pactl) in a scratch directory. Linux only.
+.PHONY: xylem-radio-tests xylem-power-test
+xylem-radio-tests: xylem-power-test | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -DJW_POWER_SUPPLY_SYSFS_DIR='"power_supply"' \
+		-o $(BUILD)/bin/xylem-radio-test internal/platform/xylem_radio_test.c \
+		internal/platform/xylem_radio.c internal/core/log.c -lpthread
+	$(BUILD)/bin/xylem-radio-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/wifi-xylem-test \
+		internal/platform/wifi_xylem_test.c internal/platform/wifi_ssid.c \
+		internal/platform/xylem_radio.c internal/core/log.c -lpthread
+	$(BUILD)/bin/wifi-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/bluetooth-xylem-test \
+		internal/platform/bluetooth_xylem_test.c internal/platform/xylem_radio.c \
+		internal/i18n/i18n.c internal/core/log.c third_party/cjson/cJSON.c -lpthread
+	$(BUILD)/bin/bluetooth-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-bt-audio-test \
+		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
+		internal/platform/xylem_board.c \
+		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
+	$(BUILD)/bin/xylem-bt-audio-test
+
+xylem-power-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-power-test \
+		internal/platform/xylem_power_test.c internal/platform/device_mlp1_xylem.c \
+		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_radio.c internal/platform/platform_common.c \
+		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-power-test
+
+# xylem's refresh rate against a fake display script (the OS's xylem-display)
+# in a scratch directory. Linux only.
+.PHONY: xylem-display-test
+xylem-display-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-display-test \
+		internal/platform/xylem_display_test.c internal/platform/xylem_display.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-display-test
+
+# What Info > Device asks xylem: the OS's SSH script (xylem_ssh.c, against a
+# fake one) and its os-release (platform_id_mlp1.c), in a scratch directory.
+# Linux only.
+.PHONY: xylem-info-test
+xylem-info-test: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/xylem-ssh-test \
+		internal/platform/xylem_ssh_test.c internal/platform/xylem_ssh.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-ssh-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/platform-id-xylem-test \
+		internal/platform/platform_id_xylem_test.c internal/platform/platform_id_mlp1.c
+	$(BUILD)/bin/platform-id-xylem-test
+
+# Card identity and health as xylem builds them: no udev, so volume UUIDs come
+# from boot sectors, and the recovery state lives on the data partition. The
+# fixtures are sectors made by xylem's own tools, with the UUIDs udev's blkid
+# gave them (internal/storage/fixtures/make-boot-sectors.sh). Any host.
+.PHONY: xylem-storage-tests
+xylem-storage-tests: | $(BUILD)/bin
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/boot-sector-test \
+		internal/storage/boot_sector_test.c
+	$(BUILD)/bin/boot-sector-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/storage-health-xylem-test \
+		internal/storage/health_xylem_test.c internal/storage/health.c internal/core/log.c
+	$(BUILD)/bin/storage-health-xylem-test
+	$(CC) $(XYLEM_TEST_CFLAGS) -o $(BUILD)/bin/storage-sources-xylem-test \
+		internal/storage/sources_test.c internal/storage/sources.c
+	$(BUILD)/bin/storage-sources-xylem-test
 
 RETROARCH_CONFIG_TEST_SRCS := \
 	internal/platform/paths_config_test.c internal/platform/paths.c \
@@ -1327,9 +1676,9 @@ RETROARCH_CONFIG_TEST_SRCS := \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	internal/core/log.c third_party/cjson/cJSON.c
 
-# Both platform shapes, because the hotkey ownership/migration matrix and the
-# rest of the MLP1 protected-key policy only compile under -DPLATFORM_MLP1,
-# while this Mac lane's default build is the one that covers the generic path.
+# Every platform shape, because the hotkey ownership/migration matrix and the
+# rest of the protected-key policy only compile for a Leaf device, while this
+# Mac lane's default build is the one that covers the generic path.
 # The credential round trip parses with a vendored copy of RetroArch's config
 # parser; the drift check compares it with a fetched RetroArch tree when one
 # exists (RETROARCH_SRC, default ../retroarch-builds/workdir/src/RetroArch).
@@ -1342,6 +1691,10 @@ retroarch-config-test: | $(BUILD)/bin
 		-o $(BUILD)/bin/retroarch-config-mlp1-test \
 		$(RETROARCH_CONFIG_TEST_SRCS)
 	$(BUILD)/bin/retroarch-config-mlp1-test
+	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS \
+		-o $(BUILD)/bin/retroarch-config-rgdsplus-test \
+		$(RETROARCH_CONFIG_TEST_SRCS)
+	$(BUILD)/bin/retroarch-config-rgdsplus-test
 
 # standalone-ra-account-v1 producer replay against the pinned contract. The
 # pin (commit + fixtures sha256) lives here and in
@@ -1669,7 +2022,7 @@ check-sdl:
 	@pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null || \
 		( echo "SDL2 libraries not found. Install with: brew install sdl2 sdl2_ttf sdl2_image" && exit 1 )
 
-$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
+$(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) internal/core/app_settings.h $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
 	@echo "  CC      $@"
 	@$(CC) $(CFLAGS_DAEMON) -o $@ $(sort $(DAEMON_SRCS)) $(LDLIBS_DAEMON)
 
@@ -1679,11 +2032,11 @@ $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HE
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test
 
-$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
-	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+$(BUILD)/bin/jawaka-launcher: cmd/jawaka-launcher/main.c internal/core/app_settings.h internal/launcher/system_activity.h internal/launcher/launch_notice.h $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-launcher/main.c $(sort $(UI_SRCS)) $(XYLEM_LAUNCHER_SRC) $(LDLIBS_UI)
 
-$(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
-	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
+$(BUILD)/bin/jawaka-menu: cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(CATASTROPHE_HEADER) $(CATASTROPHE_WIDGETS_HEADER) | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $@ cmd/jawaka-menu/main.c $(sort $(UI_SRCS)) $(XYLEM_BOARD_SRC) $(LDLIBS_UI)
 
 $(BUILD)/generated:
 	@mkdir -p $(BUILD)/generated
@@ -1714,6 +2067,9 @@ $(BUILD)/generated/xdg-shell-protocol.c: $(BUILD)/generated/xdg-shell-client-pro
 
 $(BUILD)/bin/jawaka-osd: $(sort $(OSD_SRCS)) $(OSD_DEPS) $(CATASTROPHE_HEADER) | $(BUILD)/bin
 	$(CC) $(OSD_CFLAGS) -o $@ $(sort $(OSD_SRCS)) $(OSD_LDLIBS)
+
+$(BUILD)/bin/jawaka-second-screen: $(sort $(SECOND_SCREEN_SRCS)) | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) $(SECOND_SCREEN_CFLAGS) -o $@ $(sort $(SECOND_SCREEN_SRCS)) $(SECOND_SCREEN_LDLIBS)
 
 $(BUILD)/bin/jawaka-retroarchctl: $(sort $(RETROARCH_CTL_SRCS)) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(sort $(RETROARCH_CTL_SRCS))
@@ -1757,22 +2113,32 @@ $(BUILD)/bin/jawaka-update-smoke: $(sort $(UPDATE_SMOKE_SRCS)) | $(BUILD)/bin
 $(BUILD)/bin/jawaka-inhibitctl: $(INHIBIT_CTL_SRCS) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(INHIBIT_CTL_SRCS)
 
-ifeq ($(PLATFORM),mlp1)
-$(BUILD)/bin/jawaka-ledd: cmd/jawaka-ledd/main.c cmd/jawaka-ledd/battery.h cmd/jawaka-ledd/steady.h | $(BUILD)/bin
+ifneq ($(LEAF_DEVICE),)
+MANIFEST_SOC := $(if $(filter rgdsplus,$(PLATFORM)),rk3568,$(UMRK_MLP1_TARGET_SOC))
+comma := ,
+MANIFEST_BINS := $(subst " ","$(comma) ",$(strip $(foreach b,$(notdir $(ALL_BINS)),"$(b)")))
+ifeq ($(OS),xylem)
+MLP1_MANIFEST_OS_LINE := printf '  "os": "%s",\n' "$(OS)";
+# ledd's xylem side: the ring's chip over I2C and the battery found by type.
+LEDD_OS_DEPS := cmd/jawaka-ledd/xylem.h internal/platform/power_supply_sysfs.h \
+                internal/platform/aw20036_i2c.h
+endif
+$(BUILD)/bin/jawaka-ledd: cmd/jawaka-ledd/main.c cmd/jawaka-ledd/battery.h cmd/jawaka-ledd/steady.h $(LEDD_OS_DEPS) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ cmd/jawaka-ledd/main.c
 
 $(BUILD)/build-manifest.json: $(ALL_BINS) FORCE
 	@mkdir -p "$(BUILD)"
 	@{ \
 		printf '{\n'; \
-		printf '  "platform": "mlp1",\n'; \
-		printf '  "target_soc": "%s",\n' "$(UMRK_MLP1_TARGET_SOC)"; \
+		printf '  "platform": "$(PLATFORM)",\n'; \
+		$(MLP1_MANIFEST_OS_LINE) \
+		printf '  "target_soc": "%s",\n' "$(MANIFEST_SOC)"; \
 		printf '  "target_cpu": "%s",\n' "$(UMRK_MLP1_TARGET_CPU)"; \
 		printf '  "build_profile": "%s",\n' "$(MLP1_BUILD_PROFILE)"; \
 		printf '  "cflags": "%s",\n' "$(CDEBUG)"; \
 		printf '  "ldflags": "%s",\n' "$(LDFLAGS_PLATFORM)"; \
 		printf '  "features": {"screenscraper": %s, "i18n_coverage": %s},\n' "$(if $(filter 1,$(SCREENSCRAPER_AVAILABLE)),true,false)" "$(if $(filter 1,$(I18N_COVERAGE)),true,false)"; \
-		printf '  "binaries": ["jawakad", "jawaka-launcher", "jawaka-menu", "jawaka-osd", "jawaka-retroarchctl", "jawaka-retroarch-runner", "jawaka-update-runner", "jawaka-platformctl", "jawaka-inhibitctl", "jawaka-ledd"],\n'; \
+		printf '  "binaries": [$(MANIFEST_BINS)],\n'; \
 		printf '  "exceptions": []\n'; \
 		printf '}\n'; \
 	} > "$@"
@@ -1792,6 +2158,11 @@ pakrat-state-smoke:
 
 pakrat-history-smoke:
 	scripts/pakrat-history-smoke.sh
+
+# The same, built as xylem builds Pak Rat, with an mlp1-xylem package.
+pakrat-history-xylem-smoke:
+	CFLAGS_PLATFORM=-DJW_OS_XYLEM PAKRAT_SMOKE_TARGET=mlp1-xylem \
+		BUILD=build/pakrat-history-xylem-smoke scripts/pakrat-history-smoke.sh
 
 pakrat-rescan-busy-smoke:
 	scripts/pakrat-rescan-busy-smoke.sh
@@ -1859,9 +2230,17 @@ clean:
 tg5040 tg5050 my355:
 	$(MAKE) -C ports/$@ all
 
-mlp1:
+# OS picks the target OS (stock or xylem). ports/mlp1/Makefile gives xylem its
+# own output folder, build/mlp1-xylem, or a BUILD set on this command line;
+# stock always builds into build/mlp1, as before. The RG DS Plus, xylem only,
+# builds into build/rgdsplus-xylem.
+MLP1_DOCKER_BUILD_ENV := $(if $(and $(filter xylem,$(OS)),$(filter command line,$(origin BUILD))),-e BUILD="$(BUILD)")
+mlp1 rgdsplus:
+	$(if $(filter rgdsplus-stock,$@-$(OS)),$(error the RG DS Plus has no stock build; build it with `make rgdsplus OS=xylem`))
 	docker run --rm \
 		-e MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \
+		-e OS="$(OS)" \
+		$(MLP1_DOCKER_BUILD_ENV) \
 		-e SCREENSCRAPER_REQUIRED="$(SCREENSCRAPER_REQUIRED)" \
 		-e I18N_COVERAGE="$(I18N_COVERAGE)" \
 		-e SCREENSCRAPER_ENV_FILE \
@@ -1873,7 +2252,7 @@ mlp1:
 		-v "$(abspath $(CATASTROPHE_DIR))":/workspace/Catastrophe \
 		-w /workspace/Jawaka \
 		"$(MLP1_TOOLCHAIN_IMAGE)" \
-		make -f ports/mlp1/Makefile all
+		make -f ports/$@/Makefile all
 
 mlp1-pakrat-smoke:
 	docker run --rm \
@@ -1940,6 +2319,7 @@ help:
 	@echo "  make run-interactive         Alias for run-daemon-interactive"
 	@echo "  make run-menu                Run jawaka-menu directly"
 	@echo "  make jawaka-osd              Build the daemon-owned brightness OSD"
+	@echo "  make second-screen-tests     Test xylem's second-screen program (the program test needs Linux and weston)"
 	@echo "  make jawaka-platformctl      Build platform status/control helper"
 	@echo "  make jawaka-inhibitctl       Build suspend-inhibitor diagnostic helper"
 	@echo "  make suspend-inhibit-test suspend-inhibit-ipc-smoke  Run native lease/power tests"
@@ -1982,6 +2362,7 @@ help:
 	@echo "  make tg5050        Placeholder cross-compile target"
 	@echo "  make my355         Placeholder cross-compile target"
 	@echo "  make mlp1          Cross-compile for Miniloong Pocket 1"
+	@echo "  make rgdsplus OS=xylem  Cross-compile for the RG DS Plus on xylem"
 	@echo "  make mlp1-pakrat-smoke  Cross-compile local Pak Rat smoke helper for MLP1"
 	@echo "  make mlp1-adb-inhibit-smoke  Run the RTC-woken MLP1 suspend/reap smoke"
 	@echo "  make mlp1-adb-smoke  Build, push to /tmp, and run an ADB UI smoke"

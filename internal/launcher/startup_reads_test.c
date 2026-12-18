@@ -89,9 +89,8 @@ int main(void) {
     start_catastrophe();
     jw_launcher_state *whole = new_state(root, db_path);
     assert(jw__reload_library_from_db(db_path, whole) == 0);
-    jw__format_library_counts(whole->status, sizeof(whole->status),
-                              whole->summary.game_count, whole->system_count,
-                              whole->summary.app_count);
+    snprintf(whole->status, sizeof(whole->status), T("%d games, %d systems, %d apps"),
+             whole->summary.game_count, whole->system_count, whole->summary.app_count);
     jw_settings_ui_init(&whole->settings, db_path, "Jawaka-Tabs", "");
 
     assert(memcmp(&split->summary, &whole->summary, sizeof(whole->summary)) == 0);

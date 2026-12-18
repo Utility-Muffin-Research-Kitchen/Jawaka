@@ -6,6 +6,7 @@
 #include "internal/ipc/ipc.h"
 #include "internal/launcher/user_themes.h"
 #include "internal/platform/leaf_version.h"
+#include "internal/platform/platform_target.h"
 #include "internal/store/catalog_source.h"
 #include "internal/store/managed_apps.h"
 #include "internal/store/pakrat_recovery.h"
@@ -447,7 +448,7 @@ static int jw__validate_runtime_manifest(const jw_pakrat_catalog_package *pkg,
     if (!jw__pakrat_is_regular_file(entry_point) && !manifest.has_provides) {
         return -1;
     }
-    return strcmp(manifest.platform, pkg->platform) == 0 &&
+    return jw_platform_target_matches(manifest.platform, pkg->platform) &&
                    strcmp(manifest.pak_version, pkg->version) == 0 &&
                    strcmp(manifest.min_leaf_version, pkg->min_leaf_version) == 0
                ? 0

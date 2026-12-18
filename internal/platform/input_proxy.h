@@ -73,6 +73,11 @@ typedef struct {
     bool enabled;
     char physical_event_path[JW_INPUT_PROXY_MAX_PATH];
     char virtual_event_path[JW_INPUT_PROXY_MAX_PATH];
+#ifdef JW_OS_XYLEM
+    /* The sticks' own device, on a board that has one; hidden from games along
+       with the pad. */
+    char stick_event_path[JW_INPUT_PROXY_MAX_PATH];
+#endif
     char device_name[JW_INPUT_PROXY_MAX_NAME];
     void *backend_data;
     jw_input_brightness_delta_cb brightness_delta;
@@ -143,6 +148,10 @@ void     jw_input_proxy_mark_activity(jw_input_proxy *proxy);
  * to drop button/d-pad presses that queued while asleep so they don't replay into
  * the launcher on wake). Safe to call when disabled. */
 void     jw_input_proxy_flush(jw_input_proxy *proxy);
+/* True when a button or the power key was pressed in the last since_ms of time
+ * awake, or the power key is held. Drops whatever input is queued. xylem only:
+ * after an RTC wakealarm it tells a person's wake apart from the alarm's. */
+bool     jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms);
 /* While "swallow" is on (the auto-sleep screen-off stage), gamepad input still
  * resets the idle timer (so a press wakes the screen) but is NOT forwarded to the
  * launcher — so the wake press only wakes the screen instead of also firing a

@@ -123,6 +123,16 @@ bool jw_wifi_radio_is_on(void);
 /* Toggle the radio. Returns 0 on success. */
 int  jw_wifi_set_radio(bool on);
 
+#ifdef JW_OS_XYLEM
+/* xylem: jw_wifi_set_radio() only starts the switch, on a thread of this
+   process (on can take 10 s). How the last one ended: 1 done, -1 failed, 0
+   nothing to report (none, or still under way). Each is reported once; *on
+   is what it switched to. */
+int  jw_wifi_radio_result(bool *on);
+/* A switch started in this process is under way. */
+bool jw_wifi_radio_switching(void);
+#endif
+
 /* ── Manage (Phase 5) ────────────────────────────────────────────────────── */
 
 /* Remove the saved profile for ssid. Returns 0 on success, -1 if no saved
@@ -142,5 +152,13 @@ int jw_wifi_restore(void);
  * reusable plaintext secrets. Returns the number migrated (0 if none), -1 on
  * error. Idempotent. */
 int jw_wifi_harden(void);
+
+#ifdef JW_OS_XYLEM
+/* xylem: jawakad's startup maintenance (restore, then harden) on a thread,
+ * once the OS has Wi-Fi up, which it does in the background after boot. The
+ * two above then need wpa_supplicant running: restore imports a stock card's
+ * networks once per OS, and set_radio switches on a thread too. */
+void jw_wifi_startup(void);
+#endif
 
 #endif /* JW_PLATFORM_WIFI_H */
