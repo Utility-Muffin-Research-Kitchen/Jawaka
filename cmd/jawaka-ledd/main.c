@@ -42,10 +42,6 @@
 #endif
 
 #define JW_LED_COUNT      8
-/* Overridable so a host run can point the helper at a fixture. */
-#ifndef JW_LED_MMRGBALL
-#define JW_LED_MMRGBALL   "/sys/class/leds/aw20036_led/mmrgball"
-#endif
 
 /* Sub-LED resolution: the moving dot's position is tracked in 1/256 of an LED
    so it can sit *between* physical LEDs, splitting its glow across the two it
@@ -64,11 +60,9 @@ static const int kRightChain[4] = { 7, 0, 1, 2 };  /* bottom → top, right side
 static const int kLeftChain[4]  = { 6, 5, 4, 3 };  /* bottom → top, left side  */
 
 static volatile sig_atomic_t g_running = 1;
-static pid_t g_daemon_pid = -1;
 
 static void jw__thaw(void) {
     jw_ledd_ring_off();   /* nothing else lights the ring */
-    if (g_daemon_pid > 0) kill(g_daemon_pid, SIGCONT);
 }
 
 static void jw__on_term(int sig) {
@@ -84,12 +78,6 @@ static void jw__on_fatal(int sig) {
 
 static void jw__write_frame(const uint32_t argb[JW_LED_COUNT]) {
     jw_ledd_ring_write(argb, JW_LED_COUNT);
-    return;
-    FILE *fp = fopen(JW_LED_MMRGBALL, "w");
-    if (!fp) return;
-    for (int i = 0; i < JW_LED_COUNT; i++)
-        fprintf(fp, "%s0x%08x", i ? " " : "", argb[i]);
-    fclose(fp);
 }
 
 static int jw__clamp8(int v) {

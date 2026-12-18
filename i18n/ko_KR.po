@@ -585,22 +585,6 @@ msgstr "A: 선택   B: 뒤로"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: 켜기/끄기   X: 잡아서 순서 변경"
 
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB 비활성화됨, 마커 제거 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB 비활성화됨; USB 재시작 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB 활성화됨, 마커 복원 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB 활성화됨; USB 재시작 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "ADB 실패"
@@ -608,14 +592,6 @@ msgstr "ADB 실패"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "ADB 실패: 데몬을 사용할 수 없음"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "ADB 고정 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "ADB 지원을 사용할 수 없음"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1372,18 +1348,6 @@ msgstr "색온도 설정 실패"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "색온도 설정 실패: 데몬을 사용할 수 없음"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "색온도 중립"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "외부 디스플레이 색온도를 중립으로 설정"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "외부 디스플레이 색온도 초기화 실패"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -5973,17 +5937,9 @@ msgstr "차단된 게임 실행은 강제로 진행할 수 없습니다."
 msgid "blocked game launch is not retryable"
 msgstr "차단된 게임 실행은 재시도할 수 없습니다."
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "부팅 스플래시 비활성화 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "부팅 스플래시 비활성화됨"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "부팅 스플래시 활성화 실패"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

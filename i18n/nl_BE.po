@@ -576,22 +576,6 @@ msgstr "A: Kiezen   B: Terug"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Aan/Uit   X: Verplaatsen"
 
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB uitgeschakeld, verwijderen van de markering mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB uitgeschakeld; USB herstarten mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB ingeschakeld, herstelmarkering mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB ingeschakeld; USB herstarten mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "ADB mislukt"
@@ -599,14 +583,6 @@ msgstr "ADB mislukt"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "ADB mislukt: daemon niet beschikbaar"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "ADB vastzetten mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "ADB-ondersteuning niet beschikbaar"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1363,18 +1339,6 @@ msgstr "Kleurtemperatuur mislukt"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "Kleurtemperatuur mislukt: daemon niet beschikbaar"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "Kleurtemperatuur neutraal"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "Kleurtemperatuur neutraal voor het externe scherm"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "Kleurtemperatuur van het externe scherm resetten mislukt"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -5964,17 +5928,9 @@ msgstr "geblokkeerde gamestart kan niet worden doorgezet"
 msgid "blocked game launch is not retryable"
 msgstr "geblokkeerde gamestart kan niet opnieuw worden geprobeerd"
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "opstartscherm uitschakelen mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "opstartscherm uitgeschakeld"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "opstartscherm inschakelen mislukt"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

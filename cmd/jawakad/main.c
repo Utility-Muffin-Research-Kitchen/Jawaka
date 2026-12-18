@@ -17026,28 +17026,6 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_platform_result(client, "frontend-ready", &result);
     }
 
-    if (strcmp(type->valuestring, "exit-stock") == 0) {
-        state->shutdown_requested = true;
-        char crash_state[PATH_MAX];
-        if (jw__env_or_join(crash_state, sizeof(crash_state),
-                            "UMRK_CRASH_STATE",
-                            "UMRK_INTERNAL_DATA_PATH", "USERDATA_PATH",
-                            NULL, "umrk-launcher-crash-state") == 0) {
-            unlink(crash_state);
-        }
-        char exit_sentinel[PATH_MAX];
-        if (jw__env_or_join(exit_sentinel, sizeof(exit_sentinel),
-                            "UMRK_EXIT_TO_STOCK_SENTINEL",
-                            "TMPDIR", NULL,
-                            "/tmp", "umrk-exit-to-stock") == 0) {
-            FILE *fp = fopen(exit_sentinel, "w");
-            if (fp) fclose(fp);
-        }
-        jw_log_info("exit-stock requested - passing this boot to stock");
-        cJSON_Delete(root);
-        return jw__reply_ok(client, "exit-stock", NULL);
-    }
-
     if (strcmp(type->valuestring, "shutdown") == 0) {
         state->shutdown_requested = true;
         jw_log_info("shutdown requested");

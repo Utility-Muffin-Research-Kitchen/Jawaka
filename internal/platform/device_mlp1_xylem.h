@@ -35,8 +35,6 @@ void jw_mlp1_xylem_shutdown(void);
 /* Battery percent and charger state, from the supplies found by type. Leaves
    a field alone when it cannot be read. */
 void jw_mlp1_xylem_get_power_status(jw_platform_status *out);
-/* 1 when a charger input is online, 0 when none is, -1 when there is none. */
-int  jw_mlp1_xylem_charger_online(void);
 
 /* A file of the panel's backlight ("brightness", "actual_brightness", ...).
    Good until this thread's next call. */

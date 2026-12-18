@@ -4861,29 +4861,11 @@ msgstr "文件正在移动。请等它完成后再试。"
 msgid "A game is being deleted. Try again when it finishes."
 msgstr "游戏正在删除。请等它完成后再试。"
 
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB 已禁用，但标记移除失败"
-
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB 已禁用；USB 重启失败"
-
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB 已启用，但恢复标记失败"
-
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB 已启用；USB 重启失败"
-
 msgid "ADB failed"
 msgstr "ADB 失败"
 
 msgid "ADB failed: daemon unavailable"
 msgstr "ADB 失败：守护进程不可达"
-
-msgid "ADB pin failed"
-msgstr "ADB PIN 设置失败"
-
-msgid "ADB support unavailable"
-msgstr "ADB 支持不可用"
 
 msgid "Adds %s%s"
 msgstr "添加 %s%s"
@@ -5046,9 +5028,6 @@ msgstr "色温设置失败"
 
 msgid "Color temperature failed: daemon unavailable"
 msgstr "色温设置失败：守护进程不可达"
-
-msgid "Color temperature neutral"
-msgstr "色温中性"
 
 msgid "Color temperature updated"
 msgstr "色温已更新"
@@ -6016,14 +5995,8 @@ msgstr "被拦截的游戏启动无法覆盖"
 msgid "blocked game launch is not retryable"
 msgstr "被拦截的游戏启动无法重试"
 
-msgid "boot splash disable failed"
-msgstr "禁用开机动画失败"
-
 msgid "boot splash disabled"
 msgstr "开机动画已禁用"
-
-msgid "boot splash enable failed"
-msgstr "启用开机动画失败"
 
 msgid "boot splash enabled"
 msgstr "开机动画已启用"
@@ -6687,12 +6660,6 @@ msgstr "昨天"
 
 msgid ", quota %d/%d"
 msgstr "，配额 %d/%d"
-
-msgid "Color temperature neutral for the external display"
-msgstr "外接显示器色温已设为中性"
-
-msgid "Color temperature reset for the external display failed"
-msgstr "外接显示器色温重置失败"
 
 msgid "Invalid content identity"
 msgstr "内容标识无效"

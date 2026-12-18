@@ -600,36 +600,12 @@ msgstr "A: Выбрать   B: Назад"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Вкл/Выкл   X: Переместить"
 
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -1386,18 +1362,6 @@ msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
@@ -5992,16 +5956,8 @@ msgstr ""
 msgid "blocked game launch is not retryable"
 msgstr ""
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

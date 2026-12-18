@@ -1512,15 +1512,6 @@ int jw_ipc_shutdown(const char *socket_path) {
     return rc;
 }
 
-int jw_ipc_exit_stock(const char *socket_path) {
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "type", "exit-stock");
-    cJSON *resp = NULL;
-    int rc = ipc__request(socket_path, req, &resp);
-    if (resp) cJSON_Delete(resp);
-    return rc;
-}
-
 int jw_ipc_usb_storage(const char *socket_path, char *err, int err_len) {
     if (err && err_len > 0) {
         err[0] = '\0';

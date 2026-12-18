@@ -656,22 +656,6 @@ msgstr "A: Elegir   B: Atrás"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Encendido/Apagado   X: Tomar para reordenar"
 
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB desactivado, falló la eliminación del marcador"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB desactivado; falló el reinicio de USB"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB activado, falló el marcador de restauración"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB activado; falló el reinicio de USB"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "Error de ADB"
@@ -679,14 +663,6 @@ msgstr "Error de ADB"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "Error de ADB: demonio no disponible"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "Error de PIN de ADB"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "Soporte para ADB no disponible"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1484,18 +1460,6 @@ msgstr "Error de temperatura de color"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "Error de temperatura de color: daemon no disponible"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "Temperatura de color neutra"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "Temperatura de color neutra para la pantalla externa"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "Falló el restablecimiento de la temperatura de color para la pantalla externa"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -6258,17 +6222,9 @@ msgstr "el inicio de juego bloqueado no se puede omitir"
 msgid "blocked game launch is not retryable"
 msgstr "el inicio de juego bloqueado no se puede reintentar"
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "error al desactivar la pantalla de inicio"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "pantalla de inicio desactivada"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "error al activar la pantalla de inicio"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

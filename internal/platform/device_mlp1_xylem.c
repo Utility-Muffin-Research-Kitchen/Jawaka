@@ -162,10 +162,6 @@ void jw_mlp1_xylem_get_power_status(jw_platform_status *out) {
     }
 }
 
-int jw_mlp1_xylem_charger_online(void) {
-    return jw_power_supply_charger_online();
-}
-
 /* ── Actions ────────────────────────────────────────────────────────────── */
 
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
