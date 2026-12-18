@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Utility-Muffin-Research-Kitchen/Catastrophe
-          ref: 42b9433c84837fa3ca625dec7976518f7a768247
+          ref: ecc90d27c0e1552dbb08b477fbbb658441b4e21f
           path: Catastrophe
       - name: Install renderer dependencies
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
