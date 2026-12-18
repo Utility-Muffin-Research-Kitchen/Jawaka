@@ -1,4 +1,4 @@
-/* What Leaf shows on a second screen (OS=xylem, -DJW_OS_XYLEM), on a board
+/* What Leaf shows on a second screen, on a board
  * with two panels while the display runs on both (the RG DS Plus's bottom
  * one; umrk-workspace/plans/xylem/two-screens/switch.md).
  *

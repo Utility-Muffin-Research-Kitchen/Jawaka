@@ -78,10 +78,6 @@ msgstr "%d jeux %s"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d application Pak Rat"
@@ -560,10 +556,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45 s"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr "5 jeux maximum — désélectionnez-en un d’abord"
@@ -667,50 +659,6 @@ msgstr "A : Choisir   B : Retour"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A : Activé/Désactivé   X : Saisir pour réorganiser"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "Désactivation de l’ADB annulée"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "Échec de la désactivation d’ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr "ADB désactivé"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB désactivé, mais échec de la suppression du marqueur"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB désactivé ; échec du redémarrage USB"
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "Activation de l’ADB annulée"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "Échec de l’activation d’ADB"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr "ADB activé"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB activé, échec de la restauration du marqueur"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB activé ; échec du redémarrage USB"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "Échec d’ADB"
@@ -718,18 +666,6 @@ msgstr "Échec d’ADB"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "Échec d’ADB : daemon indisponible"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "Échec de l’épinglage ADB"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "Prise en charge d’ADB indisponible"
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "ADB indisponible sur cette plateforme"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1519,14 +1455,6 @@ msgstr "Couleur"
 msgid "Color Scheme"
 msgstr "Jeu de couleurs"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "Température de couleur"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "Échec du changement de température de couleur"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr "Échec de la température de couleur"
@@ -1534,26 +1462,6 @@ msgstr "Échec de la température de couleur"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "Échec de la température de couleur : daemon indisponible"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "Température de couleur neutre"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "Température de couleur neutre pour l’écran externe"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "Échec de la réinitialisation de la température de couleur de l’écran externe"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "Température de couleur indisponible sur cette plateforme"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "Température de couleur indisponible lorsque HDMI est actif"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1942,14 +1850,6 @@ msgstr "Appareil introuvable\n"
 msgid "Digit"
 msgstr "Chiffre"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "Désactiver"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "Désactiver ADB USB et supprimer le marqueur de restauration au démarrage de Leaf ?"
-
 
 # In-game shortcut bindings.
 # "Game Switcher" follows the existing "Switcher" -> Game Switch; "Screenshot"
@@ -2095,10 +1995,6 @@ msgid "Enable"
 msgstr "Activer"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "Activer l’ADB USB et le restaurer au démarrage ?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr "Activé"
 
@@ -2125,14 +2021,6 @@ msgstr "Les entrées exclues ne peuvent pas être réorganisées"
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "Quitter le mode 5-Jeux ?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "Retour à l'OS Système"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr "Échec du retour au système d’origine"
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2386,14 +2274,6 @@ msgstr "Grille"
 msgid "Grid Size"
 msgstr "Taille de la grille"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "Sortie HDMI"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "Échec du changement de sortie HDMI"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr "Échec de la sortie HDMI"
@@ -2401,14 +2281,6 @@ msgstr "Échec de la sortie HDMI"
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr "Échec de la sortie HDMI : daemon indisponible"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr "Sortie HDMI indisponible"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "Sortie HDMI indisponible sur cette plateforme"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2482,10 +2354,6 @@ msgstr "Raccourcis et Vibration"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP : %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -3041,10 +2909,6 @@ msgid "Network: %s"
 msgstr "Réseau : %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr "Neutre"
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr "Jamais"
 
@@ -3087,10 +2951,6 @@ msgstr "Aucun fichier BIOS"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "Aucun fichier BIOS sélectionné"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr "Aucun câble HDMI connecté"
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3521,10 +3381,6 @@ msgid "Pakistan"
 msgstr "Pakistan"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "Panneau uniquement"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr "Mot de passe pour %s\nStart : confirmer\nY : annuler"
 
@@ -3851,10 +3707,6 @@ msgstr "Reconnecter le Bluetooth"
 msgid "Recording"
 msgstr "Enregistrement"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "Raccourci d’enregistrement"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "Actualiser"
@@ -3950,10 +3802,6 @@ msgstr "Suppression des données résiduelles de Pak Rat"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "Réorganiser"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "Réparer"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4992,10 +4840,6 @@ msgstr "En pause : stockage insuffisant, "
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "Intensité"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "Étirer"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -6301,17 +6145,9 @@ msgstr "le blocage du lancement du jeu ne peut pas être contourné"
 msgid "blocked game launch is not retryable"
 msgstr "le lancement du jeu bloqué ne peut pas être réessayé"
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "échec de la désactivation de l’écran de démarrage"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "écran de démarrage désactivé"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "échec de l’activation de l’écran de démarrage"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

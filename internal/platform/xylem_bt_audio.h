@@ -1,4 +1,4 @@
-/* Bluetooth audio on xylem (OS=xylem): no BlueALSA. A connected headset is a
+/* Bluetooth audio on xylem: no BlueALSA. A connected headset is a
  * PulseAudio sink whose name starts "bluez_sink.", so routing to it is making
  * it the default sink and moving the running streams there. Games need nothing
  * else: RetroArch is a PulseAudio client and SDL reaches it through ALSA's

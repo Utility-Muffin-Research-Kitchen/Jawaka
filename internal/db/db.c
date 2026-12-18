@@ -2182,7 +2182,6 @@ int jw_db_read_stats(const char *db_path, jw_library_stats *out) {
     return rc == 0 ? 0 : -1;
 }
 
-#ifdef JW_OS_XYLEM
 /* One game of a system, by the name the lists show: the first by `order`
    among those `where` holds for. */
 #define JW_SYSTEM_STAT_GAME(where, order) \
@@ -2259,7 +2258,6 @@ int jw_db_read_system_stats(const char *db_path, const char *system, jw_system_s
     jw_db_close(db);
     return rc;
 }
-#endif
 
 int jw_db_list_systems(const char *db_path, jw_system_entry *out, int max_count, int *out_count) {
     if (!db_path || !out || max_count <= 0 || !out_count) {

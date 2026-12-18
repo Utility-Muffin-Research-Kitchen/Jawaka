@@ -21,24 +21,19 @@
 #include <sys/stat.h>
 #include <spawn.h>
 #include <sqlite3.h>
-#ifdef JW_OS_XYLEM
-/* OS=xylem: the OS owns the radio, wpa_supplicant and DHCP. Each seam below is
-   marked JW_OS_XYLEM; everything else is the same wpa_supplicant on both. */
+/* The OS owns the radio, wpa_supplicant and DHCP (wifi_xylem.h); the rest
+   is wpa_cli. */
 #include "internal/core/log.h"
 #include "internal/platform/wifi_xylem.h"
 #include "internal/platform/xylem_radio.h"
 #include <pthread.h>
 #include <sys/file.h>
 #include <time.h>
-#endif
 
 extern char **environ;
 
 bool jw_wifi_available(void) {
-#ifdef JW_OS_XYLEM
     return jw_xylem_radio_available(JW_XYLEM_RADIO_WIFI);
-#endif
-    return true;
 }
 
 #define JW_WIFI_CMD_TIMEOUT_MS 6000   /* hard cap so a stuck wpa_cli can't freeze the UI */
@@ -46,22 +41,6 @@ bool jw_wifi_available(void) {
 #define JW_WIFI_IFACE       "wlan0"
 #define JW_WIFI_CTRL_DIR    "/var/run/wpa_supplicant"
 #define JW_WIFI_CTRL_SOCK   JW_WIFI_CTRL_DIR "/" JW_WIFI_IFACE
-#define JW_WIFI_FLAGS_PATH  "/sys/class/net/" JW_WIFI_IFACE "/flags"
-
-/* Exactly how stock loong launches the supplicant at boot (captured from the
-   running process): wpa_supplicant -B -i wlan0 -c <conf> -P <pidfile>. We
-   replicate it on the radio-on path because loong's *live* enable only re-ups
-   the interface — it doesn't (re)start the supplicant the way boot init does. */
-#define JW_WIFI_SUPPLICANT_BIN "/usr/sbin/wpa_supplicant"
-#define JW_WIFI_CONF_PATH      JW_WIFI_CTRL_DIR "/wpa_supplicant.conf"
-#define JW_WIFI_PIDFILE        "/run/wpa_supplicant.wlan0.pid"
-
-/* Loong's persisted settings store (plain SQLite). WIFI_PARAM = {"enable":0|1}
-   is the authoritative radio-enable flag — what loong honors at boot and what
-   WriteConfig updates. We read it (rather than the wlan0 IFF_UP bit) because
-   loong's watchdog keeps the interface up even when the radio is meant to be
-   off, so IFF_UP can lie. */
-#define JW_LOONG_DB_PATH "/oem/loong/loong.db"
 
 /* Run `wpa_cli -i wlan0 <args...>` and capture stdout into buf (NUL-terminated).
  * fork/exec + pipe — no system(). Returns bytes read (>=0), or -1 on failure. */
@@ -186,20 +165,10 @@ static void jw__wifi_field(const char *dump, const char *key,
     }
 }
 
-/* RSSI (dBm) from `wpa_cli signal_poll`; 0 if unavailable/disconnected. */
+/* RSSI (dBm) of the current network (wifi_xylem.c); 0 if unavailable or
+   disconnected. */
 static int jw__wifi_rssi(void) {
-#ifdef JW_OS_XYLEM
     return jw_xylem_wifi_rssi();
-#endif
-    char dump[512];
-    if (jw__wifi_wpa_cli("signal_poll", dump, sizeof(dump)) < 0) {
-        return 0;
-    }
-    const char *p = strstr(dump, "RSSI=");
-    if (!p) {
-        return 0;
-    }
-    return atoi(p + 5);
 }
 
 /* Map RSSI to a 0..3 strength using the SAME thresholds as the status-bar wifi
@@ -211,7 +180,6 @@ static int jw__wifi_strength(int rssi) {
     return 1;
 }
 
-#ifdef JW_OS_XYLEM
 /* The current network's number is its RSSI here, on the scan results' scale,
    so it agrees with them as stock's /proc number agrees with jawakad's. */
 static int jw__wifi_link_quality(void) {
@@ -221,41 +189,6 @@ static int jw__wifi_link_quality(void) {
 static int jw__wifi_link_strength(int rssi) {
     return jw__wifi_strength(rssi);
 }
-#else
-/* Link quality of the current association from /proc/net/wireless (85 at
-   -47 dBm on this driver), or 0 when wlan0 is missing or not associated. The
-   status-bar icon polls this every few seconds; a wpa_cli signal_poll was a
-   process spawn and a round trip to wpa_supplicant each time. */
-static int jw__wifi_link_quality(void) {
-    FILE *fp = fopen("/proc/net/wireless", "r");
-    if (!fp) {
-        return 0;
-    }
-    char line[256];
-    int link = 0;
-    while (fgets(line, sizeof(line), fp)) {
-        int value = 0;
-        if (strstr(line, "wlan0:") &&
-            sscanf(line, " %*[^:]: %*x %d", &value) == 1) {
-            link = value > 0 ? value : 0;
-            break;
-        }
-    }
-    fclose(fp);
-    return link;
-}
-
-/* 0..3 for the connected network, with the thresholds jawakad's
-   platform-status uses for the same number, so every Leaf Wi-Fi strength for
-   the current network agrees. Scan results keep jw__wifi_strength(rssi):
-   /proc only knows the network we are on. */
-static int jw__wifi_link_strength(int link) {
-    if (link <= 0) return 0;
-    if (link < 40) return 1;
-    if (link < 70) return 2;
-    return 3;
-}
-#endif
 
 int jw_wifi_strength_now(void) {
     /* The same source as the Network page's connected entry, so the status-bar
@@ -266,14 +199,7 @@ int jw_wifi_strength_now(void) {
 
 static int jw__wifi_saved_id(const char *ssid);
 static bool jw__wifi_saved_profile_has_security(int id);
-#ifdef JW_OS_XYLEM
 static void jw__wifi_joined(const char *ssid);
-#else
-static int jw__wifi_sync_stock_profile(const char *ssid, const char *password,
-                                       bool secured, bool connected);
-static int jw__wifi_remove_stock_profile(const char *ssid);
-static int jw__wifi_write_stock(const char *param, const char *value);
-#endif
 
 int jw_wifi_status(jw_wifi_status_t *out) {
     if (!out) {
@@ -281,14 +207,12 @@ int jw_wifi_status(jw_wifi_status_t *out) {
     }
     memset(out, 0, sizeof(*out));
 
-#ifdef JW_OS_XYLEM
     bool starting = false;
     if (jw_xylem_radio_pending(JW_XYLEM_RADIO_WIFI, &starting) && starting) {
         snprintf(out->state, sizeof(out->state), "STARTING");
         out->valid = true;
         return 0;
     }
-#endif
     char dump[2048];
     if (jw__wifi_wpa_cli("status", dump, sizeof(dump)) < 0 || dump[0] == '\0') {
         return -1;
@@ -305,11 +229,9 @@ int jw_wifi_status(jw_wifi_status_t *out) {
     out->rssi = out->connected ? jw__wifi_rssi() : 0;
     out->strength = out->connected ? jw__wifi_link_strength(jw__wifi_link_quality()) : 0;
     out->valid = true;
-#ifdef JW_OS_XYLEM
     if (out->connected) {
         jw__wifi_joined(out->ssid);
     }
-#endif
     return 0;
 }
 
@@ -544,29 +466,6 @@ static bool jw__wifi_saved_profile_has_security(int id) {
     return false;
 }
 
-#ifndef JW_OS_XYLEM   /* DHCP is the OS's: it follows wpa_supplicant's events */
-/* Kick a DHCP client for the interface, fire-and-forget (double-fork so we leave
- * no zombie). Mirrors the stock `udhcpc -t 5 -n -i wlan0` invocation. */
-static void jw__wifi_dhcp(void) {
-    pid_t pid = fork();
-    if (pid < 0) {
-        return;
-    }
-    if (pid == 0) {
-        pid_t grandchild = fork();
-        if (grandchild == 0) {
-            /* -t 20: keep sending DISCOVERs (~60s) so we don't give up before the
-               (re)association finishes — the stock 5-try -n gave up too early. */
-            execlp("udhcpc", "udhcpc", "-t", "20", "-n", "-i", JW_WIFI_IFACE,
-                   (char *)NULL);
-            _exit(127);
-        }
-        _exit(0);   /* intermediate child exits immediately; grandchild reparents to init */
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);   /* reap the intermediate child only */
-}
-#endif
 
 /* Durable store on the SD card (survives reboots, unlike the tmpfs wpa conf).
  * Lives in the canonical durable-state dir (jw_state_dir = <primary SD>/.umrk,
@@ -630,40 +529,9 @@ static int jw__wifi_live_conf_path(char *out, size_t out_size) {
     return found;
 }
 
-#ifdef JW_OS_XYLEM
 /* The live file is the durable one. */
 static void jw__wifi_export(void) {
 }
-#else
-/* Copy the live wpa conf (all saved networks) to the durable SD store after a
- * change, so they can be restored on next boot. Best-effort, plain C copy. */
-static void jw__wifi_export(void) {
-    char src[PATH_MAX];
-    char dst[PATH_MAX];
-    if (jw__wifi_live_conf_path(src, sizeof(src)) != 0 ||
-        jw__wifi_durable_path(dst, sizeof(dst)) != 0) {
-        return;
-    }
-    FILE *in = fopen(src, "rb");
-    if (!in) {
-        return;
-    }
-    FILE *out = fopen(dst, "wb");
-    if (!out) {
-        fclose(in);
-        return;
-    }
-    char buf[1024];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
-        if (fwrite(buf, 1, n, out) != n) {
-            break;
-        }
-    }
-    fclose(in);
-    fclose(out);
-}
-#endif
 
 /* Derive the wpa PMK hex for (ssid, passphrase) via `wpa_passphrase`, so we can
  * store the network-specific hash instead of the reusable passphrase. Writes the
@@ -721,23 +589,7 @@ static int jw__wifi_derive_psk(const char *ssid, const char *passphrase,
     return -1;
 }
 
-#ifndef JW_OS_XYLEM
-static bool jw__wifi_psk_is_pmk(const char *psk) {
-    if (!psk || strlen(psk) != 64) {
-        return false;
-    }
-    for (const char *p = psk; *p; p++) {
-        if (!((*p >= '0' && *p <= '9') ||
-              (*p >= 'a' && *p <= 'f') ||
-              (*p >= 'A' && *p <= 'F'))) {
-            return false;
-        }
-    }
-    return true;
-}
-#endif
 
-#ifdef JW_OS_XYLEM
 /* The network being joined, until it is. Only the settings page joins, on one
    thread. */
 static char s_wifi_joining[64];
@@ -770,7 +622,6 @@ static void jw__wifi_joined(const char *ssid) {
     (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
     s_wifi_joining[0] = '\0';
 }
-#endif
 
 jw_wifi_connect_result jw_wifi_connect(const char *ssid, bool secured) {
     if (!ssid || !ssid[0]) {
@@ -811,24 +662,7 @@ jw_wifi_connect_result jw_wifi_connect(const char *ssid, bool secured) {
         snprintf(idbuf, sizeof(idbuf), "%d", id);
     }
 
-#ifdef JW_OS_XYLEM
     return jw__wifi_join(idbuf, ssid);
-#else
-    const char *enable[] = { "enable_network", idbuf };
-    const char *select[] = { "select_network", idbuf };
-    if (jw__wifi_run(enable, 2, buf, sizeof(buf)) < 0 ||
-        jw__wifi_run(select, 2, buf, sizeof(buf)) < 0) {
-        return JW_WIFI_CONNECT_FAILED;
-    }
-
-    const char *save[] = { "save_config" };
-    (void)jw__wifi_run(save, 1, buf, sizeof(buf));   /* best-effort persistence */
-    jw__wifi_export();
-    (void)jw__wifi_sync_stock_profile(ssid, NULL, secured, true);
-
-    jw__wifi_dhcp();
-    return JW_WIFI_CONNECT_OK;
-#endif
 }
 
 /* Does the SSID advertise SAE (WPA3) in the latest scan? 1=yes, 0=secured but no
@@ -940,24 +774,7 @@ jw_wifi_connect_result jw_wifi_connect_psk(const char *ssid, const char *psk) {
         }
     }
 
-#ifdef JW_OS_XYLEM
     return jw__wifi_join(idbuf, ssid);
-#else
-    const char *enable[] = { "enable_network", idbuf };
-    const char *select[] = { "select_network", idbuf };
-    if (jw__wifi_run(enable, 2, buf, sizeof(buf)) < 0 ||
-        jw__wifi_run(select, 2, buf, sizeof(buf)) < 0) {
-        return JW_WIFI_CONNECT_FAILED;
-    }
-
-    const char *save2[] = { "save_config" };
-    (void)jw__wifi_run(save2, 1, buf, sizeof(buf));
-    jw__wifi_export();
-    (void)jw__wifi_sync_stock_profile(ssid, psk, true, true);
-
-    jw__wifi_dhcp();
-    return JW_WIFI_CONNECT_OK;
-#endif
 }
 
 int jw_wifi_forget(const char *ssid) {
@@ -975,18 +792,13 @@ int jw_wifi_forget(const char *ssid) {
     if (jw__wifi_run(rm, 2, buf, sizeof(buf)) < 0) {
         return -1;
     }
-#ifdef JW_OS_XYLEM
     /* A join left the others disabled; don't save them that way. */
     const char *enable_all[] = { "enable_network", "all" };
     (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
     s_wifi_joining[0] = '\0';
-#endif
     const char *save[] = { "save_config" };
     (void)jw__wifi_run(save, 1, buf, sizeof(buf));
     jw__wifi_export();
-#ifndef JW_OS_XYLEM
-    (void)jw__wifi_remove_stock_profile(ssid);
-#endif
     return 0;
 }
 
@@ -1086,7 +898,6 @@ void jw_wifi_monitor_close(int fd) {
     unlink(local_path);
 }
 
-#ifdef JW_OS_XYLEM
 /* On the radio's own thread, once the OS has wpa_supplicant running. */
 static void jw__wifi_radio_done(bool on) {
     if (on) {
@@ -1112,329 +923,6 @@ int jw_wifi_radio_result(bool *on) {
     }
     return jw_xylem_radio_take_result(JW_XYLEM_RADIO_WIFI, on);
 }
-#else
-
-/* True if the wlan0 interface carries the IFF_UP bit. Used only as a fallback
-   when loong's enable flag can't be read. */
-static bool jw__wifi_iface_up(void) {
-    FILE *f = fopen(JW_WIFI_FLAGS_PATH, "r");
-    if (!f) {
-        return false;   /* no interface = module unloaded / radio off */
-    }
-    unsigned flags = 0;
-    int ok = fscanf(f, "%x", &flags);
-    fclose(f);
-    return ok == 1 && (flags & 0x1u) != 0;   /* IFF_UP */
-}
-
-/* Read loong's persisted WIFI_PARAM enable flag from loong.db via the sqlite3
-   CLI (fork/exec, no system()). Returns 1=on, 0=off, -1 if it can't be read
-   (DB locked/missing/sqlite3 absent) so the caller can fall back. */
-static int jw__wifi_read_enable_flag(void) {
-    int pipefd[2];
-    if (pipe(pipefd) != 0) {
-        return -1;
-    }
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        dup2(pipefd[1], STDOUT_FILENO);
-        close(pipefd[0]);
-        close(pipefd[1]);
-        /* .timeout rides out a brief writer lock from loong; the query returns
-           the raw JSON value, e.g. {"enable":1}. */
-        execlp("sqlite3", "sqlite3", "-cmd", ".timeout 1000", JW_LOONG_DB_PATH,
-               "select value from system_config where param='WIFI_PARAM';",
-               (char *)NULL);
-        _exit(127);
-    }
-    close(pipefd[1]);
-    fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
-
-    char buf[128];
-    size_t total = 0;
-    int elapsed_ms = 0;
-    int timed_out = 0;
-    while (total + 1 < sizeof(buf)) {
-        fd_set rf;
-        FD_ZERO(&rf);
-        FD_SET(pipefd[0], &rf);
-        struct timeval tv = { 0, 200000 };
-        int s = select(pipefd[0] + 1, &rf, NULL, NULL, &tv);
-        if (s > 0) {
-            ssize_t n = read(pipefd[0], buf + total, sizeof(buf) - 1 - total);
-            if (n > 0) {
-                total += (size_t)n;
-            } else {
-                break;
-            }
-        } else if (s == 0) {
-            elapsed_ms += 200;
-            if (elapsed_ms >= 2000) {
-                kill(pid, SIGKILL);
-                timed_out = 1;
-                break;
-            }
-        } else if (errno != EINTR) {
-            break;
-        }
-    }
-    buf[total] = '\0';
-    close(pipefd[0]);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    if (timed_out || !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
-        return -1;
-    }
-
-    /* Parse the first 0/1 after "enable". */
-    const char *p = strstr(buf, "enable");
-    if (!p) {
-        return -1;
-    }
-    p += 6;
-    while (*p && *p != '0' && *p != '1') {
-        p++;
-    }
-    if (*p == '0') return 0;
-    if (*p == '1') return 1;
-    return -1;
-}
-
-bool jw_wifi_radio_is_on(void) {
-    /* In Leaf mode we bring wlan0 up/down ourselves on every radio toggle, and no
-       stock loong daemon runs to keep loong's persisted WIFI_PARAM flag in sync —
-       so that flag goes stale (e.g. it stays "1" after an off-toggle, leaving the
-       UI stuck showing "on"/"unavailable"). The interface IFF_UP bit reflects the
-       real radio state and is authoritative whenever it can be read; fall back to
-       the persisted flag only if the interface flags are entirely unreadable. */
-    if (access(JW_WIFI_FLAGS_PATH, R_OK) == 0) {
-        return jw__wifi_iface_up();
-    }
-    int flag = jw__wifi_read_enable_flag();
-    return flag > 0;
-}
-
-/* Loong's generic system_config writer from libloong_sdk. Driving WIFI_PARAM
-   through it is exactly how stock toggles the radio: loong applies it live AND
-   persists to loong.db, and its watchdog honors the new isEnable state — whereas
-   ifconfig is reverted by that watchdog. Signature confirmed by disassembly:
-   int WriteConfig(const char *param, const char *value, const char *backup, bool). */
-typedef int (*jw_writeconfig_fn)(const char *, const char *, const char *, int);
-static jw_writeconfig_fn jw__loong_writeconfig(void) {
-    static jw_writeconfig_fn fn = NULL;
-    static int tried = 0;
-    if (!tried) {
-        tried = 1;
-        void *h = dlopen("/usr/lib/libloong_sdk.so", RTLD_NOW | RTLD_GLOBAL);
-        if (h) {
-            /* dlsym returns void*; the *(void**)& idiom avoids the ISO-C
-               object->function pointer cast warning (matches device_mlp1.c). */
-            *(void **)(&fn) = dlsym(h, "WriteConfig");
-        }
-    }
-    return fn;
-}
-
-static int jw__wifi_write_stock(const char *param, const char *value) {
-    if (!param || !value) {
-        return -1;
-    }
-    jw_writeconfig_fn WriteConfig = jw__loong_writeconfig();
-    if (!WriteConfig) {
-        return -1;
-    }
-    return WriteConfig(param, value, "", 1) < 0 ? -1 : 0;
-}
-
-/* PID of the running wpa_supplicant, or -1 if none. (Scans /proc by comm.) */
-static int jw__wifi_supplicant_pid(void) {
-    DIR *proc = opendir("/proc");
-    if (!proc) {
-        return -1;
-    }
-    int found = -1;
-    struct dirent *e;
-    while ((e = readdir(proc)) != NULL) {
-        if (e->d_name[0] < '0' || e->d_name[0] > '9') {
-            continue;
-        }
-        char path[PATH_MAX];
-        char comm[64] = { 0 };
-        snprintf(path, sizeof(path), "/proc/%s/comm", e->d_name);
-        FILE *cf = fopen(path, "r");
-        if (!cf) {
-            continue;
-        }
-        int hit = (fgets(comm, sizeof(comm), cf) &&
-                   strncmp(comm, "wpa_supplicant", 14) == 0);
-        fclose(cf);
-        if (hit) {
-            found = atoi(e->d_name);
-            break;
-        }
-    }
-    closedir(proc);
-    return found;
-}
-
-/* Ensure the wpa conf exists with at least ctrl_interface + update_config, so a
-   freshly-started supplicant exposes its control socket and can save networks.
-   loong recreates this at boot, but if the radio booted off it may be absent. */
-static void jw__wifi_ensure_conf(void) {
-    if (access(JW_WIFI_CONF_PATH, F_OK) == 0) {
-        return;
-    }
-    mkdir(JW_WIFI_CTRL_DIR, 0755);   /* best-effort; may already exist */
-    FILE *f = fopen(JW_WIFI_CONF_PATH, "w");
-    if (!f) {
-        return;
-    }
-    fputs("ctrl_interface=" JW_WIFI_CTRL_DIR "\nupdate_config=1\n", f);
-    fclose(f);
-}
-
-/* Start wpa_supplicant the way stock loong does, if it isn't already running,
-   and wait briefly for its control socket to appear. No-op if already up. */
-static void jw__wifi_start_supplicant(void) {
-    if (jw__wifi_supplicant_pid() >= 0) {
-        return;   /* already running (loong's or ours) */
-    }
-    jw__wifi_ensure_conf();
-    pid_t pid = fork();
-    if (pid < 0) {
-        return;
-    }
-    if (pid == 0) {
-        execl(JW_WIFI_SUPPLICANT_BIN, "wpa_supplicant", "-B",
-              "-i", JW_WIFI_IFACE, "-c", JW_WIFI_CONF_PATH,
-              "-P", JW_WIFI_PIDFILE, (char *)NULL);
-        /* Fall back to a PATH lookup if the absolute path differs on a unit. */
-        execlp("wpa_supplicant", "wpa_supplicant", "-B",
-               "-i", JW_WIFI_IFACE, "-c", JW_WIFI_CONF_PATH,
-               "-P", JW_WIFI_PIDFILE, (char *)NULL);
-        _exit(127);
-    }
-    /* -B daemonizes: our direct child returns once backgrounded — reap it. */
-    int status = 0;
-    waitpid(pid, &status, 0);
-    /* Give the control socket up to ~2s to appear before issuing wpa_cli cmds. */
-    for (int i = 0; i < 20; i++) {
-        if (access(JW_WIFI_CTRL_SOCK, F_OK) == 0) {
-            break;
-        }
-        usleep(100 * 1000);
-    }
-}
-
-/* Bring wlan0 up (aligns with loong's enable intent, so the watchdog won't
-   fight it — unlike `ifconfig down`, which it reverts). */
-static void jw__wifi_iface_set_up(void) {
-    pid_t pid = fork();
-    if (pid < 0) {
-        return;
-    }
-    if (pid == 0) {
-        execlp("ifconfig", "ifconfig", JW_WIFI_IFACE, "up", (char *)NULL);
-        _exit(127);
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-}
-
-/* Bring wlan0 down. In Leaf mode stock loong_service (and its wifi watchdog) is
-   not running, so nothing reverts this — unlike on stock. */
-static void jw__wifi_iface_set_down(void) {
-    pid_t pid = fork();
-    if (pid < 0) {
-        return;
-    }
-    if (pid == 0) {
-        execlp("ifconfig", "ifconfig", JW_WIFI_IFACE, "down", (char *)NULL);
-        _exit(127);
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-}
-
-/* Stop wpa_supplicant so the radio stops scanning and won't reconnect. In Leaf
-   mode no stock daemon restarts it, so the radio stays off until the next
-   jw_wifi_set_radio(true). */
-static void jw__wifi_stop_supplicant(void) {
-    int pid = jw__wifi_supplicant_pid();
-    if (pid <= 0) {
-        return;
-    }
-    kill(pid, SIGTERM);
-    for (int i = 0; i < 20; i++) {
-        if (jw__wifi_supplicant_pid() != pid) {
-            return;
-        }
-        usleep(100 * 1000);
-    }
-    kill(pid, SIGKILL);
-}
-
-/* Persist the Wi-Fi off-intent so a reboot keeps the radio off. Stock S40network
-   re-ups wlan0 on every boot regardless of the last toggle, so without this the
-   radio always comes back on. The boot hook (00-wifi-dhcpv4.sh) honors this
-   marker and brings the interface back down. Lives in the platform state dir,
-   like the other Leaf markers (adb-enabled, boot-splash-disabled). */
-static void jw__wifi_set_disabled_marker(bool disabled) {
-    const char *dir = getenv("UMRK_INTERNAL_DATA_PATH");
-    if (!dir || !dir[0]) {
-        return;
-    }
-    char path[512];
-    int n = snprintf(path, sizeof(path), "%s/wifi-disabled", dir);
-    if (n <= 0 || (size_t)n >= sizeof(path)) {
-        return;
-    }
-    if (disabled) {
-        FILE *fp = fopen(path, "w");
-        if (fp) {
-            fclose(fp);
-        }
-    } else {
-        unlink(path);
-    }
-}
-
-int jw_wifi_set_radio(bool on) {
-    jw_writeconfig_fn WriteConfig = jw__loong_writeconfig();
-    if (!WriteConfig) {
-        return -1;
-    }
-    int rc = WriteConfig("WIFI_PARAM", on ? "{\"enable\":1}" : "{\"enable\":0}", "", 1);
-    jw__wifi_set_disabled_marker(!on);
-    if (on) {
-        /* loong sets the enable flag and re-ups the interface, but its LIVE
-           enable path does not (re)start wpa_supplicant the way its boot init
-           does — so the radio reads "on" yet there's no scan/SSIDs/IP. Bring the
-           interface up, start the supplicant ourselves if absent, then re-add
-           saved networks and (re)connect with DHCP. */
-        jw__wifi_iface_set_up();
-        jw__wifi_start_supplicant();
-        jw_wifi_restore();
-        jw_wifi_recover();
-    } else {
-        /* WriteConfig persists enable:0 to loong.db, but in Leaf mode no stock
-           loong daemon is running to act on it live — so the radio would stay on.
-           Turn it off ourselves: drop the connection, stop the supplicant, and
-           bring the interface down. With stock loong_service absent there is no
-           watchdog to revert the interface-down. */
-        const char *disconnect[] = { "disconnect" };
-        (void)jw__wifi_run_ok(disconnect, 1);
-        jw__wifi_stop_supplicant();
-        jw__wifi_iface_set_down();
-    }
-    return rc < 0 ? -1 : 0;
-}
-#endif
 
 void jw_wifi_recover(void) {
     char buf[64];
@@ -1442,16 +930,9 @@ void jw_wifi_recover(void) {
     const char *reconnect[]  = { "reconnect" };
     (void)jw__wifi_run(enable_all, 2, buf, sizeof(buf));
     (void)jw__wifi_run(reconnect, 1, buf, sizeof(buf));
-#ifdef JW_OS_XYLEM
     s_wifi_joining[0] = '\0';
-#else
-    /* Reassociating alone leaves us with no IP (the failed connect's select_network
-       tore down the lease) — kick DHCP like the connect path does. */
-    jw__wifi_dhcp();
-#endif
 }
 
-#ifdef JW_OS_XYLEM
 /* Add one imported profile. A key stays as it was stored, hashed or quoted. */
 static int jw__wifi_import_profile(const jw_xylem_wifi_profile *net) {
     char buf[128];
@@ -1595,323 +1076,6 @@ void jw_wifi_startup(void) {
         pthread_detach(thread);
     }
 }
-#else
-
-/* Add (but don't select) a profile: add_network + ssid + psk/open + enable. */
-static int jw__wifi_add_profile(const char *ssid, const char *psk) {
-    char buf[128];
-    char idbuf[16];
-    const char *add[] = { "add_network" };
-    if (jw__wifi_run(add, 1, buf, sizeof(buf)) < 0) {
-        return -1;
-    }
-    int id = atoi(buf);
-    if (id < 0) {
-        return -1;
-    }
-    snprintf(idbuf, sizeof(idbuf), "%d", id);
-
-    if (jw__wifi_set_ssid(idbuf, ssid) < 0) {
-        return -1;
-    }
-    if (psk && psk[0]) {
-        if (jw__wifi_set_secured_key_mgmt(idbuf, jw__wifi_ssid_sae(ssid)) < 0) {
-            return -1;
-        }
-        if (jw__wifi_psk_is_pmk(psk)) {
-            const char *set_psk[] = { "set_network", idbuf, "psk", psk };
-            if (jw__wifi_run_ok(set_psk, 4) < 0) {
-                return -1;
-            }
-        } else {
-            char qpsk[140];
-            snprintf(qpsk, sizeof(qpsk), "\"%s\"", psk);
-            const char *set_psk[] = { "set_network", idbuf, "psk", qpsk };
-            if (jw__wifi_run_ok(set_psk, 4) < 0) {
-                return -1;
-            }
-        }
-    } else {
-        const char *set_open[] = { "set_network", idbuf, "key_mgmt", "NONE" };
-        if (jw__wifi_run_ok(set_open, 4) < 0) {
-            return -1;
-        }
-    }
-    const char *enable[] = { "enable_network", idbuf };
-    (void)jw__wifi_run(enable, 2, buf, sizeof(buf));
-    return 0;
-}
-
-static char *jw__wifi_loong_saved_json(void) {
-    sqlite3 *db = NULL;
-    sqlite3_stmt *stmt = NULL;
-    char *copy = NULL;
-
-    if (sqlite3_open_v2(JW_LOONG_DB_PATH, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
-        goto done;
-    }
-    if (sqlite3_prepare_v2(db,
-                           "SELECT value FROM system_config "
-                           "WHERE param='WIFI_NETWORK_SAVED_LIST' LIMIT 1;",
-                           -1, &stmt, NULL) != SQLITE_OK) {
-        goto done;
-    }
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        const unsigned char *text = sqlite3_column_text(stmt, 0);
-        if (text && text[0]) {
-            copy = strdup((const char *)text);
-        }
-    }
-
-done:
-    if (stmt) {
-        sqlite3_finalize(stmt);
-    }
-    if (db) {
-        sqlite3_close(db);
-    }
-    return copy;
-}
-
-static cJSON *jw__wifi_stock_saved_root(void) {
-    char *json = jw__wifi_loong_saved_json();
-    cJSON *root = json ? cJSON_Parse(json) : NULL;
-    free(json);
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        root = cJSON_CreateObject();
-    }
-    return root;
-}
-
-static const char *jw__wifi_stock_key_type(bool secured) {
-    return secured ? "WPA2" : "OPEN";
-}
-
-static int jw__wifi_write_stock_saved_root(cJSON *root) {
-    if (!root) {
-        return -1;
-    }
-    char *json = cJSON_PrintUnformatted(root);
-    if (!json) {
-        return -1;
-    }
-    int rc = jw__wifi_write_stock("WIFI_NETWORK_SAVED_LIST", json);
-    cJSON_free(json);
-    return rc;
-}
-
-static int jw__wifi_sync_stock_profile(const char *ssid, const char *password,
-                                       bool secured, bool connected) {
-    if (!ssid || !ssid[0]) {
-        return -1;
-    }
-
-    cJSON *root = jw__wifi_stock_saved_root();
-    if (!root) {
-        return -1;
-    }
-
-    for (cJSON *other = root->child; other; other = other->next) {
-        if (!cJSON_IsObject(other)) {
-            continue;
-        }
-        cJSON_DeleteItemFromObjectCaseSensitive(other, "connected");
-        cJSON_AddNumberToObject(other, "connected", 0);
-    }
-
-    cJSON *item = cJSON_GetObjectItemCaseSensitive(root, ssid);
-    if (!cJSON_IsObject(item)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(root, ssid);
-        item = cJSON_CreateObject();
-        if (!item) {
-            cJSON_Delete(root);
-            return -1;
-        }
-        cJSON_AddItemToObject(root, ssid, item);
-    }
-
-    cJSON_DeleteItemFromObjectCaseSensitive(item, "connected");
-    cJSON_AddNumberToObject(item, "connected", connected ? 1 : 0);
-    if (!cJSON_GetObjectItemCaseSensitive(item, "hide")) {
-        cJSON_AddBoolToObject(item, "hide", false);
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(item, "keyType");
-    cJSON_AddStringToObject(item, "keyType", jw__wifi_stock_key_type(secured));
-    if (password && password[0]) {
-        cJSON_DeleteItemFromObjectCaseSensitive(item, "password");
-        cJSON_AddStringToObject(item, "password", password);
-    } else if (!secured && !cJSON_GetObjectItemCaseSensitive(item, "password")) {
-        cJSON_AddStringToObject(item, "password", "");
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(item, "saved");
-    cJSON_AddBoolToObject(item, "saved", true);
-    cJSON_DeleteItemFromObjectCaseSensitive(item, "signal");
-    cJSON_AddNumberToObject(item, "signal", 100);
-    cJSON_DeleteItemFromObjectCaseSensitive(item, "ssid");
-    cJSON_AddStringToObject(item, "ssid", ssid);
-
-    int rc = jw__wifi_write_stock_saved_root(root);
-    cJSON_Delete(root);
-    return rc;
-}
-
-static int jw__wifi_remove_stock_profile(const char *ssid) {
-    if (!ssid || !ssid[0]) {
-        return -1;
-    }
-    cJSON *root = jw__wifi_stock_saved_root();
-    if (!root) {
-        return -1;
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(root, ssid);
-    int rc = jw__wifi_write_stock_saved_root(root);
-    cJSON_Delete(root);
-    return rc;
-}
-
-static int jw__wifi_import_loong_saved(void) {
-    char *json = jw__wifi_loong_saved_json();
-    if (!json) {
-        return 0;
-    }
-
-    cJSON *root = cJSON_Parse(json);
-    free(json);
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        return 0;
-    }
-
-    int added = 0;
-    for (cJSON *item = root->child; item; item = item->next) {
-        if (!cJSON_IsObject(item)) {
-            continue;
-        }
-
-        cJSON *saved = cJSON_GetObjectItemCaseSensitive(item, "saved");
-        if (cJSON_IsBool(saved) && !cJSON_IsTrue(saved)) {
-            continue;
-        }
-
-        cJSON *ssid_item = cJSON_GetObjectItemCaseSensitive(item, "ssid");
-        const char *ssid = cJSON_IsString(ssid_item) ? ssid_item->valuestring : item->string;
-        if (!ssid || !ssid[0] || jw__wifi_saved_id(ssid) >= 0) {
-            continue;
-        }
-
-        cJSON *password = cJSON_GetObjectItemCaseSensitive(item, "password");
-        const char *psk = (cJSON_IsString(password) && password->valuestring[0])
-                              ? password->valuestring
-                              : NULL;
-        cJSON *key_type = cJSON_GetObjectItemCaseSensitive(item, "keyType");
-        bool open = cJSON_IsString(key_type) &&
-                    strcmp(key_type->valuestring, "OPEN") == 0;
-        if (!psk && !open) {
-            continue;
-        }
-
-        if (jw__wifi_add_profile(ssid, psk) == 0) {
-            added++;
-        }
-    }
-    cJSON_Delete(root);
-
-    if (added > 0) {
-        char buf[64];
-        const char *save[] = { "save_config" };
-        (void)jw__wifi_run(save, 1, buf, sizeof(buf));
-        const char *reconnect[] = { "reconnect" };
-        (void)jw__wifi_run(reconnect, 1, buf, sizeof(buf));
-    }
-    return added;
-}
-
-int jw_wifi_restore(void) {
-    char path[PATH_MAX];
-    if (jw__wifi_durable_path(path, sizeof(path)) != 0) {
-        return -1;
-    }
-    int added = 0;
-    int failed = 0;
-    int stored_networks = 0;
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        char line[256];
-        char ssid[64] = { 0 };
-        char psk[128] = { 0 };
-        int in_block = 0;
-        while (fgets(line, sizeof(line), f)) {
-            if (strstr(line, "network={")) {
-                in_block = 1;
-                ssid[0] = '\0';
-                psk[0] = '\0';
-                continue;
-            }
-            if (in_block && strchr(line, '}')) {
-                if (ssid[0]) {
-                    stored_networks++;
-                    if (jw__wifi_saved_id(ssid) < 0) {
-                        if (jw__wifi_add_profile(ssid, psk[0] ? psk : NULL) == 0) {
-                            added++;
-                        } else {
-                            failed++;
-                        }
-                    }
-                }
-                in_block = 0;
-                continue;
-            }
-            if (in_block) {
-                const char *p = jw__wifi_config_value(line, "ssid");
-                if (p) {
-                    if (jw_wifi_ssid_parse_config(p, ssid, sizeof(ssid)) < 0) {
-                        ssid[0] = '\0';
-                    }
-                } else if ((p = jw__wifi_config_value(line, "psk")) != NULL &&
-                           *p == '"') {
-                    sscanf(p, "\"%127[^\"]\"", psk);
-                } else if (p) {
-                    while (*p == ' ' || *p == '\t') p++;
-                    if (*p && *p != '"') {
-                        size_t i = 0;
-                        while (p[i] && p[i] != '\n' && p[i] != '\r' &&
-                               p[i] != ' ' && p[i] != '\t' &&
-                               i + 1 < sizeof(psk)) {
-                            psk[i] = p[i];
-                            i++;
-                        }
-                        psk[i] = '\0';
-                    }
-                }
-            }
-        }
-        fclose(f);
-
-        if (added > 0) {
-            char buf[64];
-            const char *save[] = { "save_config" };
-            (void)jw__wifi_run(save, 1, buf, sizeof(buf));
-            const char *reconnect[] = { "reconnect" };
-            (void)jw__wifi_run(reconnect, 1, buf, sizeof(buf));
-        }
-    }
-
-    int imported = jw__wifi_import_loong_saved();
-    if (imported > 0) {
-        added += imported;
-    }
-
-    /* Seed a missing/empty durable store from live config, and refresh after a
-       complete restore. If the SD store had profiles but live restore failed,
-       never export the live tmpfs config back over the durable copy; at boot
-       that live file may simply not be ready yet. */
-    if (!f || stored_networks == 0 || (added > 0 && failed == 0)) {
-        jw__wifi_export();
-    }
-    return failed > 0 ? -1 : added;
-}
-#endif
 
 int jw_wifi_harden(void) {
     char path[PATH_MAX];

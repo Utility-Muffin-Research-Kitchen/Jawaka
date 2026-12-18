@@ -79,23 +79,28 @@ static void sleep_ms(long ms) {
     nanosleep(&ts, NULL);
 }
 
-/* The state letter from /proc/<pid>/stat, or 0 once the process is gone. */
-static char proc_state(pid_t pid) {
+/* Whether the process catches sig (/proc/<pid>/status SigCgt). */
+static bool catches(pid_t pid, int sig) {
     char path[64];
-    char buf[512];
-    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    char line[256];
+    snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
     FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    if (!f) return false;
+    unsigned long long mask = 0;
+    bool found = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "SigCgt: %llx", &mask) == 1) {
+            found = true;
+            break;
+        }
+    }
     fclose(f);
-    buf[n] = '\0';
-    char *end = strrchr(buf, ')');
-    return end && end[1] == ' ' ? end[2] : 0;
+    return found && (mask & (1ULL << (sig - 1))) != 0;
 }
 
-static bool wait_for_state(pid_t pid, char want, long timeout_ms) {
+static bool wait_for_handler(pid_t pid, int sig, long timeout_ms) {
     for (long waited = 0; waited <= timeout_ms; waited += 10) {
-        if (proc_state(pid) == want) return true;
+        if (catches(pid, sig)) return true;
         sleep_ms(10);
     }
     return false;
@@ -118,27 +123,6 @@ static void stop(pid_t pid) {
     kill(pid, SIGKILL);
     kill(pid, SIGCONT);
     waitpid(pid, NULL, 0);
-}
-
-/* Stands in for the stock LED daemon that ledd freezes while it draws. */
-static pid_t start_fake_loong_light(void) {
-    pid_t pid = fork();
-    if (pid == 0) {
-        prctl(PR_SET_NAME, (unsigned long)"loong_light", 0L, 0L, 0L);
-        for (;;) pause();
-    }
-    char path[64];
-    char comm[32] = "";
-    snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
-    for (int i = 0; i < 200 && strcmp(comm, "loong_light\n") != 0; i++) {
-        FILE *f = fopen(path, "r");
-        if (f) {
-            if (!fgets(comm, sizeof(comm), f)) comm[0] = '\0';
-            fclose(f);
-        }
-        sleep_ms(10);
-    }
-    return pid;
 }
 
 /* Stands in for jawakad: starts ledd through the real spawn path, reports its
@@ -173,18 +157,17 @@ static pid_t start_daemon(bool hostile_sigterm, pid_t *ledd) {
 
 static void test_killed_daemon_takes_ledd_with_it(bool hostile_sigterm) {
     const char *label = hostile_sigterm ? "daemon ignoring and blocking SIGTERM" : "daemon";
-    pid_t light = start_fake_loong_light();
     pid_t ledd = -1;
     pid_t daemon = start_daemon(hostile_sigterm, &ledd);
     CHECK(daemon > 0 && ledd > 0, "%s: could not start ledd", label);
     if (daemon <= 0 || ledd <= 0) {
         stop(daemon);
-        stop(light);
         return;
     }
 
-    /* A frozen stand-in means ledd is past its handlers and drawing. */
-    CHECK(wait_for_state(light, 'T', 3000), "%s: ledd never froze loong_light", label);
+    /* Its SIGTERM handler means ledd is past its handlers and drawing (the
+       ring's chip is missing on a host, which it survives). */
+    CHECK(wait_for_handler(ledd, SIGTERM, 3000), "%s: ledd never set its handlers", label);
 
     kill(daemon, SIGKILL);
     waitpid(daemon, NULL, 0);
@@ -193,14 +176,12 @@ static void test_killed_daemon_takes_ledd_with_it(bool hostile_sigterm) {
     bool exited = wait_for_exit(ledd, 3000, &status);
     CHECK(exited, "%s: ledd pid %d outlived its killed parent", label, (int)ledd);
     if (exited) {
-        /* Exit 0 is ledd's own SIGTERM path, the one that thaws the daemon. */
+        /* Exit 0 is ledd's own SIGTERM path, the one that darkens the ring. */
         CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0,
               "%s: ledd did not stop cleanly (status 0x%x)", label, status);
-        CHECK(proc_state(light) != 'T', "%s: loong_light left frozen", label);
     } else {
         stop(ledd);
     }
-    stop(light);
 }
 
 static void test_parent_already_gone_is_refused(void) {

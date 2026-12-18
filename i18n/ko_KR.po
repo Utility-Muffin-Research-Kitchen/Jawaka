@@ -81,10 +81,6 @@ msgstr "%d개 %s 게임"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d개 Pak Rat 앱"
@@ -505,10 +501,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45초"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr "게임은 최대 5개입니다 — 먼저 하나를 선택 해제하세요"
@@ -593,50 +585,6 @@ msgstr "A: 선택   B: 뒤로"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: 켜기/끄기   X: 잡아서 순서 변경"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "ADB 비활성화 취소됨"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "ADB 비활성화 실패"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr "ADB 비활성화"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB 비활성화됨, 마커 제거 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB 비활성화됨; USB 재시작 실패"
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "ADB 활성화 취소됨"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "ADB 활성화 실패"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr "ADB 활성화"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB 활성화됨, 마커 복원 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB 활성화됨; USB 재시작 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "ADB 실패"
@@ -644,18 +592,6 @@ msgstr "ADB 실패"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "ADB 실패: 데몬을 사용할 수 없음"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "ADB 고정 실패"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "ADB 지원을 사용할 수 없음"
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "이 플랫폼에서는 ADB를 사용할 수 없습니다"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1405,14 +1341,6 @@ msgstr "색상"
 msgid "Color Scheme"
 msgstr "색상 구성"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "색온도"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "색온도 변경 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr "색온도 설정 실패"
@@ -1420,26 +1348,6 @@ msgstr "색온도 설정 실패"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "색온도 설정 실패: 데몬을 사용할 수 없음"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "색온도 중립"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "외부 디스플레이 색온도를 중립으로 설정"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "외부 디스플레이 색온도 초기화 실패"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "이 플랫폼에서는 색온도 조절을 지원하지 않습니다"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "HDMI 활성화 중에는 색온도를 조절할 수 없습니다"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1833,14 +1741,6 @@ msgstr "기기를 찾을 수 없습니다\n"
 msgid "Digit"
 msgstr "숫자"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "비활성화"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "USB ADB를 비활성화하고 Leaf 부팅 복원 표시를 제거하시겠습니까?"
-
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
 msgstr "비활성화됨"
@@ -1978,10 +1878,6 @@ msgid "Enable"
 msgstr "활성화"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "USB ADB를 활성화하고 부팅 시 복원하시겠습니까?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr "활성화됨"
 
@@ -2008,14 +1904,6 @@ msgstr "제외된 항목은 순서를 변경할 수 없습니다."
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "5-게임 모드를 종료하시겠습니까?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "순정 시스템으로 전환"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr "순정 시스템으로 전환 실패"
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2277,14 +2165,6 @@ msgstr "격자"
 msgid "Grid Size"
 msgstr "격자 크기"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "HDMI 출력"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "HDMI 출력 변경 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr "HDMI 출력 실패"
@@ -2292,14 +2172,6 @@ msgstr "HDMI 출력 실패"
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr "HDMI 출력 실패: 데몬을 사용할 수 없음"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr "HDMI 출력을 사용할 수 없습니다."
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "이 플랫폼에서는 HDMI 출력을 지원하지 않습니다"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2376,10 +2248,6 @@ msgstr "단축키 및 진동"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -2910,10 +2778,6 @@ msgid "Network: %s"
 msgstr "네트워크: %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr "중립"
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr "사용 안 함"
 
@@ -2956,10 +2820,6 @@ msgstr "BIOS 파일 없음"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "선택된 BIOS 파일 없음"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr "HDMI 케이블이 연결되어 있지 않습니다."
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3390,10 +3250,6 @@ msgid "Pakistan"
 msgstr "파키스탄"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "HDMI전용"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr "%s 비밀번호\nStart: 확인\nY: 취소"
 
@@ -3729,10 +3585,6 @@ msgstr "블루투스 다시 연결"
 msgid "Recording"
 msgstr "녹화"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "녹화 단축키"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "새로고침"
@@ -3832,10 +3684,6 @@ msgstr "유지된 Pak Rat 데이터 삭제 중"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "순서 변경"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "복구"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4880,10 +4728,6 @@ msgstr "저장소 문제로 일시 중지됨, "
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "진동 세기"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "늘이기"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -6093,17 +5937,9 @@ msgstr "차단된 게임 실행은 강제로 진행할 수 없습니다."
 msgid "blocked game launch is not retryable"
 msgstr "차단된 게임 실행은 재시도할 수 없습니다."
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "부팅 스플래시 비활성화 실패"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "부팅 스플래시 비활성화됨"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "부팅 스플래시 활성화 실패"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

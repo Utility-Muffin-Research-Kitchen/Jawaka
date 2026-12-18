@@ -17,7 +17,6 @@ all:
 		BUILD="$(BUILD)" \
 		CSTD="-std=gnu11" \
 		PLATFORM=rgdsplus \
-		OS=xylem \
 		MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \
 		I18N_COVERAGE="$(I18N_COVERAGE)" \
 		CATASTROPHE_DIR="$(CATASTROPHE_DIR)" \

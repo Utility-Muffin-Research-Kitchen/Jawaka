@@ -1,4 +1,4 @@
-/* The launcher's side of the second screen (OS=xylem; scene.h): it says what
+/* The launcher's side of the second screen (scene.h): it says what
  * the screen shows, and never waits to say it.
  *
  * The render thread offers a scene every frame. Offering is a comparison and,

@@ -6,10 +6,8 @@
 #include "internal/platform/input_proxy.h"
 #include "internal/platform/calibration.h"
 #include "internal/core/log.h"
-#ifdef JW_OS_XYLEM
 #include "internal/platform/leaf_gamepad.h"
 #include "internal/platform/platform_id.h"
-#endif
 
 #include <errno.h>
 #include <fcntl.h>
@@ -38,13 +36,7 @@
             JAWAKA_XYLEM_PAD_NAME overrides the pad's name. The virtual pad
             is the Leaf Gamepad, the same on every board, which the board's
             devices are translated into. */
-#ifdef JW_OS_XYLEM
 #define JW_MLP1_VIRTUAL_NAME JW_LEAF_PAD_NAME
-#else
-#define JW_MLP1_INPUT_NAME "Loong Gamepad"
-#define JW_MLP1_VIRTUAL_NAME JW_MLP1_INPUT_NAME
-#endif
-#define JW_MLP1_PWRKEY_NAME "rk805 pwrkey"   /* physical power button (KEY_POWER) */
 #define JW_MLP1_BRIGHTNESS_REPEAT_MS 120u
 #define JW_MLP1_MENU_TAP_MS 80u
 #define JW_MLP1_POWER_EDGE_MAX 8   /* pending press/release edges (4 full taps) */
@@ -82,7 +74,6 @@ typedef struct {
     bool     threshold;   /* menu escape */
 } jw__proxy_call;
 
-#ifdef JW_OS_XYLEM
 /* A device beside the pad (xylem_board.h): its events join the pad's in kernel
    order, so a board that spreads its controls over several devices behaves as
    one pad, and Volume and Menu+Volume behave as stock's in-pad keys do. */
@@ -92,7 +83,6 @@ typedef struct {
     bool failed;    /* the fd reported an error; no longer read */
     bool dropped;   /* lost events: skip to the next SYN_REPORT */
 } jw__xylem_source;
-#endif
 
 typedef struct {
     int input_fd;
@@ -129,11 +119,9 @@ typedef struct {
     bool menu_up_pending;
     uint64_t last_brightness_ms;
     uint64_t last_activity_ms;     /* monotonic ms of the last EV_KEY (auto-sleep) */
-#ifdef JW_OS_XYLEM
     uint64_t last_press_ms;        /* monotonic ms of the last press read or dropped. A resume
                                       moves last_activity_ms but never this, so the battery
                                       check while asleep can tell a person from its alarm */
-#endif
     bool ui_input;                 /* this batch forwarded input for proxy->activity */
     bool ui_held;                  /* held state proxy->activity last reported */
     bool swallow;                  /* screen-off stage: wake on input but don't forward it */
@@ -189,14 +177,12 @@ typedef struct {
     bool            call_pending;
     bool            call_taken;
     bool            call_result;
-#ifdef JW_OS_XYLEM
     jw__xylem_source sources[JW_LEAF_PAD_MAX_SOURCES];
     int              source_count;
     /* The board the pad belongs to, and what its d-pad buttons leave the
        Leaf Gamepad's hat at. */
     const jw_leaf_pad_board *board;
     jw_leaf_pad_state        leaf;
-#endif
 } jw_mlp1_input_proxy_data;
 
 /* Stamped on each proxy at init; see jw_input_proxy_tick(). */
@@ -360,46 +346,7 @@ static bool jw__event_name_matches(int fd, const char *expected) {
            strcmp(name, expected) == 0;
 }
 
-#ifndef JW_OS_XYLEM
-static int jw__open_loong_gamepad(char *out_path, size_t out_size) {
-    for (int i = 0; i < 32; i++) {
-        char path[64];
-        snprintf(path, sizeof(path), "/dev/input/event%d", i);
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) {
-            continue;
-        }
 
-        if (jw__event_name_matches(fd, JW_MLP1_INPUT_NAME)) {
-            snprintf(out_path, out_size, "%s", path);
-            return fd;
-        }
-        close(fd);
-    }
-    return -1;
-}
-
-/* Open the physical power key read-only (no grab — stock loong_power still owns
-   it). We only watch it so a power press counts as activity and wakes the
-   auto-sleep screen-off stage. Returns fd or -1 if not present. */
-static int jw__open_power_key(void) {
-    for (int i = 0; i < 32; i++) {
-        char path[64];
-        snprintf(path, sizeof(path), "/dev/input/event%d", i);
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) {
-            continue;
-        }
-        if (jw__event_name_matches(fd, JW_MLP1_PWRKEY_NAME)) {
-            return fd;
-        }
-        close(fd);
-    }
-    return -1;
-}
-#endif
-
-#ifdef JW_OS_XYLEM
 /* The first event device that is the board's pad, or -1. */
 static int jw__xylem_open_pad(char *out_path, size_t out_size,
                               const jw_leaf_pad_board *board) {
@@ -517,89 +464,14 @@ static int jw__xylem_abs_fd(const jw_mlp1_input_proxy_data *data, int code) {
     return -1;
 }
 #define JW__ABS_FD(data, code) jw__xylem_abs_fd(data, code)
-#else
-#define JW__ABS_FD(data, code) ((data)->input_fd)
-#endif
 
 /* Give up the inputs an unfinished init has opened. */
-#ifdef JW_OS_XYLEM
 #define JW__CLOSE_INPUTS(data) \
     do { jw__xylem_close_sources(data); close((data)->input_fd); } while (0)
-#else
-#define JW__CLOSE_INPUTS(data) close((data)->input_fd)
-#endif
 
-#ifndef JW_OS_XYLEM
-static int jw__uinput_copy_capabilities(int input_fd, int uinput_fd,
-                                        const jw_stick_calibration *cal) {
-    unsigned char ev_bits[(EV_MAX + 8) / 8];
-    unsigned char key_bits[(KEY_MAX + 8) / 8];
-    unsigned char abs_bits[(ABS_MAX + 8) / 8];
-    memset(ev_bits, 0, sizeof(ev_bits));
-    memset(key_bits, 0, sizeof(key_bits));
-    memset(abs_bits, 0, sizeof(abs_bits));
-
-    if (ioctl(input_fd, EVIOCGBIT(0, sizeof(ev_bits)), ev_bits) < 0) {
-        return -1;
-    }
-
-    if (jw__bit_is_set(ev_bits, EV_KEY)) {
-        if (ioctl(uinput_fd, UI_SET_EVBIT, EV_KEY) < 0 ||
-            ioctl(input_fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0) {
-            return -1;
-        }
-        for (int code = 0; code <= KEY_MAX; code++) {
-            if (jw__bit_is_set(key_bits, code)) {
-                if (ioctl(uinput_fd, UI_SET_KEYBIT, code) < 0) {
-                    return -1;
-                }
-            }
-        }
-    }
-
-    if (jw__bit_is_set(ev_bits, EV_ABS)) {
-        if (ioctl(uinput_fd, UI_SET_EVBIT, EV_ABS) < 0 ||
-            ioctl(input_fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) < 0) {
-            return -1;
-        }
-        for (int code = 0; code <= ABS_MAX; code++) {
-            if (!jw__bit_is_set(abs_bits, code)) {
-                continue;
-            }
-            if (ioctl(uinput_fd, UI_SET_ABSBIT, code) < 0) {
-                return -1;
-            }
-            struct input_absinfo absinfo;
-            memset(&absinfo, 0, sizeof(absinfo));
-            if (ioctl(input_fd, EVIOCGABS(code), &absinfo) < 0) {
-                return -1;
-            }
-            /* The stick's current value seeds the virtual axis, and anything
-               that opens the pad reads it before the first event. Seed it
-               normalized like every forwarded value, or a resting stick's
-               latched leftover shows up as a deflection until it next moves. */
-            if (code == ABS_X || code == ABS_Y) {
-                absinfo.value = jw_calibration_axis(cal, code == ABS_X, absinfo.value);
-            }
-            {
-                struct uinput_abs_setup setup;
-                memset(&setup, 0, sizeof(setup));
-                setup.code = (uint16_t)code;
-                setup.absinfo = absinfo;
-                if (ioctl(uinput_fd, UI_ABS_SETUP, &setup) < 0) {
-                    return -1;
-                }
-            }
-        }
-    }
-
-    return 0;
-}
-#endif
 
 /* Record where each ABS axis rests, for jw_input_proxy_release_buttons. A hat
    rests at 0; a stick rests at the midpoint of its range. */
-#ifdef JW_OS_XYLEM
 /* xylem: the Leaf Gamepad's axes rather than the board's. Its hat comes from
    the d-pad buttons' key state on a board that has those; the rest are read
    from the board's own axes. Board axes the pad lacks are never tracked. */
@@ -645,34 +517,7 @@ static bool jw__capture_abs_neutrals(jw_mlp1_input_proxy_data *data) {
     }
     return true;
 }
-#else
-static bool jw__capture_abs_neutrals(jw_mlp1_input_proxy_data *data) {
-    unsigned char abs_bits[(ABS_MAX + 8) / 8];
-    memset(abs_bits, 0, sizeof(abs_bits));
-    if (ioctl(data->input_fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) < 0) {
-        return false;
-    }
-    for (int code = 0; code <= ABS_MAX; code++) {
-        if (!jw__bit_is_set(abs_bits, code)) {
-            continue;
-        }
-        data->abs_present[code] = true;
-        struct input_absinfo absinfo;
-        memset(&absinfo, 0, sizeof(absinfo));
-        if (ioctl(data->input_fd, EVIOCGABS(code), &absinfo) == 0) {
-            data->abs_neutral[code] = code >= ABS_HAT0X && code <= ABS_HAT3Y
-                ? 0 : (absinfo.minimum + absinfo.maximum) / 2;
-            data->abs_deadzone[code] = absinfo.flat;
-            data->abs_value[code] = absinfo.value;
-        } else {
-            return false;
-        }
-    }
-    return true;
-}
-#endif
 
-#ifdef JW_OS_XYLEM
 /* A board stick value on the pad's scale: the left stick through its
    calibration, a right stick through the board's default. */
 static int32_t jw__xylem_stick_value(const jw_mlp1_input_proxy_data *data,
@@ -729,57 +574,6 @@ static int jw__create_virtual_gamepad(jw_mlp1_input_proxy_data *data) {
     }
     return ufd;
 }
-#else
-static int jw__create_virtual_gamepad(int input_fd, const jw_stick_calibration *cal) {
-    /* O_RDWR, not O_WRONLY: force-feedback upload requests and playback commands
-       come back to us *through* this fd, so the write-only handle the pad used
-       before FF existed can no longer serve the device. */
-    int ufd = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (ufd < 0) {
-        return -1;
-    }
-
-    if (jw__uinput_copy_capabilities(input_fd, ufd, cal) != 0) {
-        close(ufd);
-        return -1;
-    }
-
-    /* FF_RUMBLE is *added*, not copied: the physical Loong Gamepad has no force
-       feedback at all -- the motor hangs off a PWM channel jawakad owns. Putting
-       it on the virtual pad is what lets an emulator rumble through the ordinary
-       SDL/evdev path and reach that channel, with no per-emulator sysfs sink. */
-    bool have_ff = ioctl(ufd, UI_SET_EVBIT, EV_FF) >= 0 &&
-                   ioctl(ufd, UI_SET_FFBIT, FF_RUMBLE) >= 0;
-    if (!have_ff) {
-        jw_log_warn("input proxy: force feedback unavailable on the virtual pad: %s",
-                    strerror(errno));
-    }
-
-    struct input_id id;
-    memset(&id, 0, sizeof(id));
-    if (ioctl(input_fd, EVIOCGID, &id) != 0) {
-        close(ufd);
-        return -1;
-    }
-
-    struct uinput_setup setup;
-    memset(&setup, 0, sizeof(setup));
-    if (ioctl(input_fd, EVIOCGNAME(sizeof(setup.name)), setup.name) < 0 ||
-        !setup.name[0]) {
-        close(ufd);
-        return -1;
-    }
-    setup.id = id;
-    setup.ff_effects_max = have_ff ? JW_MLP1_FF_EFFECTS_MAX : 0;
-    if (ioctl(ufd, UI_DEV_SETUP, &setup) < 0 ||
-        ioctl(ufd, UI_DEV_CREATE) < 0) {
-        close(ufd);
-        return -1;
-    }
-
-    return ufd;
-}
-#endif
 
 static bool jw__same_rdev(const char *a, const char *b) {
     struct stat sa;
@@ -879,7 +673,6 @@ static void jw__sync_stick(jw_mlp1_input_proxy_data *data) {
                         jw_calibration_axis(&data->cal, code == ABS_X, info.value));
         wrote = true;
     }
-#ifdef JW_OS_XYLEM
     for (int code = ABS_RX; code <= ABS_RY; code++) {
         struct input_absinfo info;
         if (!data->abs_present[code] ||
@@ -891,7 +684,6 @@ static void jw__sync_stick(jw_mlp1_input_proxy_data *data) {
                         jw__xylem_stick_value(data, (uint16_t)code, info.value));
         wrote = true;
     }
-#endif
     if (wrote) {
         jw__emit_syn(data);
     }
@@ -905,11 +697,7 @@ static void jw__forward_stick_abs(jw_mlp1_input_proxy_data *data,
         return;   /* watch-only mode: there is nothing to forward */
     }
     struct input_event out = *ev;
-#ifdef JW_OS_XYLEM
     out.value = jw__xylem_stick_value(data, ev->code, ev->value);
-#else
-    out.value = jw_calibration_axis(&data->cal, ev->code == ABS_X, ev->value);
-#endif
     jw__forward_event(data, &out);
 }
 
@@ -1025,7 +813,6 @@ static void jw__read_physical_state(jw_mlp1_input_proxy_data *data) {
     data->physical_state_valid =
         ioctl(data->input_fd, EVIOCGKEY(sizeof(data->physical_keys)),
               data->physical_keys) >= 0;
-#ifdef JW_OS_XYLEM
     /* The board's key state in the Leaf Gamepad's shape: d-pad buttons
        become the hat, and codes the pad does not carry are dropped. The
        translator restarts from here too, after a flush or lost events. */
@@ -1038,12 +825,9 @@ static void jw__read_physical_state(jw_mlp1_input_proxy_data *data) {
             data->abs_value[ABS_HAT0Y] = jw_leaf_pad_hat(&data->leaf, ABS_HAT0Y);
         }
     }
-#endif
     for (int code = 0; code < ABS_CNT; code++) {
         if (!data->abs_present[code]) continue;
-#ifdef JW_OS_XYLEM
         if (button_hat && (code == ABS_HAT0X || code == ABS_HAT0Y)) continue;
-#endif
         struct input_absinfo info;
         if (ioctl(JW__ABS_FD(data, code), EVIOCGABS(code), &info) < 0) {
             data->physical_state_valid = false;
@@ -1058,7 +842,6 @@ static void jw__read_physical_state(jw_mlp1_input_proxy_data *data) {
         else
             data->power_held = jw__bit_is_set(keys, KEY_POWER);
     }
-#ifdef JW_OS_XYLEM
     /* The pad's EVIOCGKEY above cleared the volume bits it does not carry.
        A failed read leaves them clear rather than invalidating the pad's
        state: losing the volume keys must not cost the Menu escape. */
@@ -1070,7 +853,6 @@ static void jw__read_physical_state(jw_mlp1_input_proxy_data *data) {
             if (jw__bit_is_set(keys, KEY_VOLUMEDOWN)) jw__bit_set(data->physical_keys, KEY_VOLUMEDOWN);
         }
     }
-#endif
 }
 
 static void jw__menu_end(jw_input_proxy *proxy) {
@@ -1552,7 +1334,6 @@ static int jw__input_proxy_init_impl(jw_input_proxy *proxy,
        and let a stray stop for effect 0 through before anything was ever sent. */
     data->ff_playing_id = -1;
     data->last_activity_ms = jw__monotonic_ms();   /* don't count boot as idle */
-#ifdef JW_OS_XYLEM
     /* The calibration belongs to the board's stick, so it waits for the pad
        below. */
     data->board = &jw_xylem_board_current()->pad;
@@ -1575,21 +1356,6 @@ static int jw__input_proxy_init_impl(jw_input_proxy *proxy,
     jw_log_info("input proxy: " JW_LEAF_DEVICE_ID " pad %s becomes \"%s\" %04x:%04x",
                 data->physical_path, JW_LEAF_PAD_NAME,
                 JW_LEAF_PAD_VENDOR, JW_LEAF_PAD_PRODUCT);
-#else
-    if (!jw_calibration_load(&data->cal)) {
-        jw_calibration_default(&data->cal);
-        jw_log_info("calibration: no profile; default X[%d..%d] Y[%d..%d] dz=%d",
-                    data->cal.x_min, data->cal.x_max, data->cal.y_min,
-                    data->cal.y_max, data->cal.deadzone);
-    }
-
-    data->input_fd = jw__open_loong_gamepad(data->physical_path, sizeof(data->physical_path));
-    if (data->input_fd < 0) {
-        jw_log_warn("input proxy: Loong Gamepad not found");
-        free(data);
-        return 0;
-    }
-#endif
     snprintf(proxy->physical_event_path, sizeof(proxy->physical_event_path),
              "%s", data->physical_path);
     snprintf(proxy->device_name, sizeof(proxy->device_name), "%s", JW_MLP1_VIRTUAL_NAME);
@@ -1603,10 +1369,8 @@ static int jw__input_proxy_init_impl(jw_input_proxy *proxy,
         free(data);
         return -1;
     }
-#ifdef JW_OS_XYLEM
     jw__xylem_open_sources(data, watch_only, proxy->stick_event_path,
                            sizeof(proxy->stick_event_path));
-#endif
 
     if (!watch_only) {
         if (!jw__capture_abs_neutrals(data)) {
@@ -1615,11 +1379,7 @@ static int jw__input_proxy_init_impl(jw_input_proxy *proxy,
             free(data);
             return -1;
         }
-#ifdef JW_OS_XYLEM
         data->uinput_fd = jw__create_virtual_gamepad(data);
-#else
-        data->uinput_fd = jw__create_virtual_gamepad(data->input_fd, &data->cal);
-#endif
         if (data->uinput_fd < 0) {
             jw_log_warn("input proxy: could not create virtual gamepad: %s", strerror(errno));
             JW__CLOSE_INPUTS(data);
@@ -1647,11 +1407,7 @@ static int jw__input_proxy_init_impl(jw_input_proxy *proxy,
        and jawakad owns the whole sleep/wake story (power = sleep when the screen is
        on, wake when it's off — all through jawakad's own real-suspend path). The
        PMIC still hard-powers-off on a long hold regardless of this grab. */
-#ifdef JW_OS_XYLEM
     data->power_fd = jw__xylem_open_named(data->board->power_key_name);
-#else
-    data->power_fd = jw__open_power_key();
-#endif
     if (data->power_fd >= 0 && ioctl(data->power_fd, EVIOCGRAB, 1) == 0) {
         data->power_grabbed = true;
     }
@@ -1808,10 +1564,8 @@ static void jw__handle_input(jw_input_proxy *proxy, const struct input_event *ev
     if (ev->type == EV_KEY) jw__handle_key(proxy, ev);
     else if (ev->type == EV_ABS && (ev->code == ABS_X || ev->code == ABS_Y))
         jw__forward_stick_abs(data, ev);
-#ifdef JW_OS_XYLEM
     else if (ev->type == EV_ABS && (ev->code == ABS_RX || ev->code == ABS_RY))
         jw__forward_stick_abs(data, ev);
-#endif
     else jw__forward_event(data, ev);
     /* Reported after the batch (jw__process), so the report never sits
        between an event and its SYN_REPORT. The volume keys never reach the
@@ -1880,7 +1634,6 @@ static void jw__handle_power(jw_input_proxy *proxy, const struct input_event *ev
     }
 }
 
-#ifdef JW_OS_XYLEM
 /* An event from the board's pad, in the Leaf Gamepad's shape, into the path
    stock's pad events take. Everything past here (chords, the Menu tap and
    escape, shortcuts, release and resync) sees a pad shaped like stock's:
@@ -1969,22 +1722,16 @@ static bool jw__xylem_event_after(const struct input_event *a, const struct inpu
            (a->input_event_sec == b->input_event_sec &&
             a->input_event_usec > b->input_event_usec);
 }
-#endif
 
 /* Keeps the time of a press, whether it is then forwarded or dropped, for
    jw_input_proxy_wake_pending(). Releases and stick noise are not presses. */
 static inline void jw__note_press(jw_mlp1_input_proxy_data *data,
                                   const struct input_event *ev) {
-#ifdef JW_OS_XYLEM
     if ((ev->type == EV_KEY && ev->value == 1) ||
         (ev->type == EV_ABS && (ev->code == ABS_HAT0X || ev->code == ABS_HAT0Y) &&
          ev->value != 0)) {
         data->last_press_ms = jw__monotonic_ms();
     }
-#else
-    (void)data;
-    (void)ev;
-#endif
 }
 
 static bool jw__read_input_edge(jw_input_proxy *proxy, int fd, struct input_event *ev) {
@@ -2014,14 +1761,12 @@ static void jw__process(jw_input_proxy *proxy) {
        separate Power press; draining it last could leak a queued Menu+Power tap. */
     struct input_event input, power;
     bool have_input = false, have_power = false;
-#ifdef JW_OS_XYLEM
     /* xylem's other streams, one per device beside the pad: the earliest of
        them goes first whenever it is not later than the pad and the power key,
        so a Menu hold on the pad and a volume press on its own device keep
        their real order. */
     struct input_event src_ev[JW_LEAF_PAD_MAX_SOURCES];
     bool have_src[JW_LEAF_PAD_MAX_SOURCES] = { false };
-#endif
     uint64_t generation = data->input_generation;
     for (;;) {
         if (data->io_quit) break;   /* shutting down: leave the rest unread */
@@ -2029,23 +1774,18 @@ static void jw__process(jw_input_proxy *proxy) {
             /* Either stream may already have a prefetched edge whose release
                the daemon flushed while a callback was waiting. */
             have_input = have_power = false;
-#ifdef JW_OS_XYLEM
             memset(have_src, 0, sizeof(have_src));
-#endif
             generation = data->input_generation;
         }
         if (!have_input && !data->input_fd_failed)
             have_input = jw__read_input_edge(proxy, data->input_fd, &input);
         if (!have_power && !data->power_fd_failed)
             have_power = jw__read_input_edge(proxy, data->power_fd, &power);
-#ifdef JW_OS_XYLEM
         for (int i = 0; i < data->source_count; i++) {
             if (!have_src[i] && jw__xylem_source_readable(&data->sources[i]))
                 have_src[i] = jw__read_input_edge(proxy, data->sources[i].fd, &src_ev[i]);
         }
-#endif
         if (generation != data->input_generation) continue;
-#ifdef JW_OS_XYLEM
         int first = -1;
         for (int i = 0; i < data->source_count; i++) {
             if (have_src[i] &&
@@ -2059,7 +1799,6 @@ static void jw__process(jw_input_proxy *proxy) {
             have_src[first] = false;
             continue;
         }
-#endif
         if (!have_input && !have_power) break;
         bool power_first = !have_input || (have_power &&
             (power.input_event_sec < input.input_event_sec ||
@@ -2069,11 +1808,7 @@ static void jw__process(jw_input_proxy *proxy) {
             jw__handle_power(proxy, &power);
             have_power = false;
         } else {
-#ifdef JW_OS_XYLEM
             jw__xylem_handle_pad(proxy, &input);
-#else
-            jw__handle_input(proxy, &input);
-#endif
             have_input = false;
         }
     }
@@ -2197,13 +1932,9 @@ static void jw__release_buttons(jw_input_proxy *proxy) {
        to rest as well. */
     for (int code = 0; code <= ABS_MAX; code++) {
         if (data->abs_present[code]) {
-#ifdef JW_OS_XYLEM
             /* abs_neutral is in the board's raw units; every axis of the Leaf
                Gamepad rests at 0. */
             jw__write_event(data, EV_ABS, (uint16_t)code, 0);
-#else
-            jw__write_event(data, EV_ABS, (uint16_t)code, data->abs_neutral[code]);
-#endif
             released_any = true;
         }
     }
@@ -2337,7 +2068,6 @@ static void jw__flush(jw_input_proxy *proxy) {
             jw__note_press(data, &pev);   /* discard */
         }
     }
-#ifdef JW_OS_XYLEM
     for (int i = 0; i < data->source_count; i++) {
         struct input_event sev;
         while (read(data->sources[i].fd, &sev, sizeof(sev)) == (ssize_t)sizeof(sev)) {
@@ -2346,7 +2076,6 @@ static void jw__flush(jw_input_proxy *proxy) {
         }
         data->sources[i].dropped = false;
     }
-#endif
     data->power_edge_count = 0;   /* drop already-queued edges too */
 
     /* The drain above just discarded whatever releases were queued, which
@@ -2374,7 +2103,6 @@ void jw_input_proxy_flush(jw_input_proxy *proxy) {
    queue a moment earlier, and a press it dropped counts too. */
 bool jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms) {
     bool pending = false;
-#ifdef JW_OS_XYLEM
     if (!proxy || !proxy->enabled || !proxy->backend_data) {
         return false;
     }
@@ -2384,10 +2112,6 @@ bool jw_input_proxy_wake_pending(jw_input_proxy *proxy, uint64_t since_ms) {
     pending = data->power_held ||
               (data->last_press_ms > 0 && now - data->last_press_ms < since_ms);
     jw__api_unlock(data);
-#else
-    (void)proxy;
-    (void)since_ms;
-#endif
     return pending;
 }
 
@@ -2456,11 +2180,7 @@ static void jw__io_check_resume(jw_input_proxy *proxy) {
 
 /* The forwarding thread's poll set: pad, power key, kick pipe, and on xylem
    the devices beside the pad last. */
-#ifdef JW_OS_XYLEM
 #define JW__IO_POLL_FDS (3 + JW_LEAF_PAD_MAX_SOURCES)
-#else
-#define JW__IO_POLL_FDS 3
-#endif
 
 static void *jw__io_thread_main(void *arg) {
     jw_input_proxy *proxy = (jw_input_proxy *)arg;
@@ -2475,13 +2195,11 @@ static void *jw__io_thread_main(void *arg) {
             { data->power_fd_failed ? -1 : data->power_fd, POLLIN, 0 },
             { data->io_kick_pipe[0], POLLIN, 0 },
         };
-#ifdef JW_OS_XYLEM
         for (int i = 0; i < JW_LEAF_PAD_MAX_SOURCES; i++) {
             bool read_it = i < data->source_count &&
                            jw__xylem_source_readable(&data->sources[i]);
             fds[3 + i] = (struct pollfd){ read_it ? data->sources[i].fd : -1, POLLIN, 0 };
         }
-#endif
         int timeout = jw__io_timeout_ms(proxy);
         pthread_mutex_unlock(&data->lock);
         int rc = poll(fds, JW__IO_POLL_FDS, timeout);
@@ -2516,7 +2234,6 @@ static void *jw__io_thread_main(void *arg) {
                         (unsigned)fds[1].revents);
             data->power_fd_failed = true;
         }
-#ifdef JW_OS_XYLEM
         for (int i = 0; i < data->source_count; i++) {
             if (fds[3 + i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
                 jw_log_warn("input proxy: source %d fd error (revents=0x%x); no longer reading it",
@@ -2530,7 +2247,6 @@ static void *jw__io_thread_main(void *arg) {
                 }
             }
         }
-#endif
         jw__io_check_resume(proxy);
         jw__process(proxy);
     }
@@ -2648,9 +2364,7 @@ void jw_input_proxy_shutdown(jw_input_proxy *proxy) {
     if (data->power_fd >= 0) {
         close(data->power_fd);
     }
-#ifdef JW_OS_XYLEM
     jw__xylem_close_sources(data);
-#endif
     free(data);
     memset(proxy, 0, sizeof(*proxy));
 }

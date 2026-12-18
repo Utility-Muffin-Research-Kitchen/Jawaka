@@ -14,7 +14,7 @@ static const char *catalog_versions =
     "\"schema\":1,"
     "\"product\":\"pak-rat\","
     "\"apps\":[{"
-      "\"id\":\"org.umrk.portmaster\","
+      "\"id\":\"org.umrk.example\","
       "\"name\":\"PortMaster\","
       "\"summary\":\"Ports\","
       "\"version\":\"0.1.2\","
@@ -394,16 +394,16 @@ int main(void) {
     assert(strcmp(selection.package.version, "0.2.0") == 0);
 
     assert(jw_pakrat_catalog_find_exact(
-               catalog_versions, "mlp1", "org.umrk.portmaster", "0.2.0",
+               catalog_versions, "mlp1", "org.umrk.example", "0.2.0",
                &exact) == 0);
     assert(strcmp(exact.version, "0.2.0") == 0);
     assert(strcmp(exact.min_leaf_version, "0.7.0") == 0);
     assert(strcmp(exact.artifact_sha256, SHA_NEW) == 0);
     assert(jw_pakrat_catalog_find_exact(
-               catalog_versions, "mlp1", "org.umrk.portmaster", "0.3.0",
+               catalog_versions, "mlp1", "org.umrk.example", "0.3.0",
                &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(
-               catalog_versions, "mlp1", "org.umrk.portmaster", "v0.2.0",
+               catalog_versions, "mlp1", "org.umrk.example", "v0.2.0",
                &exact) == -1);
 
     const char *schema_newer =
@@ -411,7 +411,7 @@ int main(void) {
     assert(parse(schema_newer, "0.7.0", 0, &selection) ==
            JW_PAKRAT_CATALOG_REQUIRES_NEWER_LEAF);
     assert(jw_pakrat_catalog_find_exact(
-               schema_newer, "mlp1", "org.umrk.portmaster", "0.2.0",
+               schema_newer, "mlp1", "org.umrk.example", "0.2.0",
                &exact) == JW_PAKRAT_CATALOG_REQUIRES_NEWER_LEAF);
 
     char mismatch[8192];

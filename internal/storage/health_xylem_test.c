@@ -1,4 +1,4 @@
-/* Card health as xylem builds it (-DJW_OS_XYLEM): no /dev/disk/by-uuid, so a
+/* Card health on xylem: no /dev/disk/by-uuid, so a
    card's UUID comes from its boot sector, and the recovery state lives on the
    data partition. Uses the boot-sector fixtures (fixtures/make-boot-sectors.sh);
    run from the repo root. */
@@ -11,9 +11,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifndef JW_OS_XYLEM
-#error "build with -DJW_OS_XYLEM (make xylem-storage-tests)"
-#endif
 
 #define FIXTURES "internal/storage/fixtures"
 

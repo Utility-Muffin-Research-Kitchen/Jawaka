@@ -1,14 +1,10 @@
-/* xylem's in-game shortcuts (built with -DJW_OS_XYLEM): game recording has no
-   button there, since xylem has no MPP encoder. The other actions are as on
-   stock (input_shortcuts_test.c). */
+/* xylem's in-game shortcuts: game recording has no button there, since xylem
+   has no MPP encoder. The other actions are in input_shortcuts_test.c. */
 #include "internal/platform/input_shortcuts.h"
 
 #include <assert.h>
 #include <stdio.h>
 
-#ifndef JW_OS_XYLEM
-#error "build with -DJW_OS_XYLEM"
-#endif
 
 int main(void) {
     jw_input_shortcuts s;

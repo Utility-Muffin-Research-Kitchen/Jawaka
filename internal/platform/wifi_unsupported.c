@@ -66,6 +66,15 @@ int jw_wifi_set_radio(bool on) {
     return -1;
 }
 
+int jw_wifi_radio_result(bool *on) {
+    if (on) *on = false;
+    return 0;
+}
+
+bool jw_wifi_radio_switching(void) {
+    return false;
+}
+
 int jw_wifi_forget(const char *ssid) {
     (void)ssid;
     return -1;
@@ -81,4 +90,7 @@ int jw_wifi_restore(void) {
 
 int jw_wifi_harden(void) {
     return 0;
+}
+
+void jw_wifi_startup(void) {
 }

@@ -1,4 +1,4 @@
-/* wifi_mlp1.c's xylem side (OS=xylem): what does not go through wpa_cli.
+/* wifi_mlp1.c's xylem side: what does not go through wpa_cli.
  *
  * On xylem the OS runs wpa_supplicant and DHCP, its wpa_supplicant.conf is
  * live and durable (save_config is enough), and the radio is xylem_radio.h's.

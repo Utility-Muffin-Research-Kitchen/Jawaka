@@ -1,7 +1,7 @@
 /* xylem's full screens (osd_screen.h): the text table, wrapping, the
    framebuffer's turn, and every screen drawn with the real font under SDL's
    dummy driver. Set JAWAKA_OSD_SCREEN_DUMP=<dir> to write BMPs of the
-   pictures as the user sees them. Built with -DJW_OS_XYLEM. */
+   pictures as the user sees them. */
 #include "cmd/jawaka-osd/osd_screen.h"
 #include "cmd/jawaka-osd/osd_text.h"
 #include "internal/i18n/i18n.h"

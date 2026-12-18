@@ -147,10 +147,8 @@ static void reset_proxy(bool watch_only) {
     g_data.input_evdev_clock = true;
     g_data.physical_state_valid = true;
     g_data.power_fd = -1;
-#ifdef JW_OS_XYLEM
     g_data.board = &jw_xylem_board_by_id("mlp1")->pad;
     jw_leaf_pad_state_init(&g_data.leaf, g_data.board);
-#endif
     g_proxy.backend_data = &g_data;
     g_proxy.enabled = true;
     g_proxy.shortcut = test_dispatch;
@@ -201,7 +199,6 @@ static void queue_key(uint16_t code, int value, uint64_t ms) {
    Returns the count; SYN reports are skipped as framing. */
 typedef struct { uint16_t code; int32_t value; } emitted;
 
-#ifdef JW_OS_XYLEM
 /* xylem: one event from the board's pad, through the Leaf Gamepad's
    translation, the way jw__process hands it on. */
 static void raw_event(uint16_t type, uint16_t code, int32_t value) {
@@ -269,7 +266,6 @@ static void ds_queue(int source, uint16_t type, uint16_t code, int32_t value, ui
 /* Like drain(), but EV_KEY and EV_ABS both, tagged by type. */
 typedef struct { uint16_t type; uint16_t code; int32_t value; } emitted_any;
 static int drain_any(emitted_any *out, int max);
-#endif
 
 static int drain(emitted *out, int max) {
     if (g_data.uinput_fd < 0) return 0;
@@ -294,7 +290,6 @@ static int drain(emitted *out, int max) {
     return n;
 }
 
-#ifdef JW_OS_XYLEM
 static int drain_any(emitted_any *out, int max) {
     int fd = g_data.uinput_fd;
     if (fd < 0 || lseek(fd, 0, SEEK_SET) != 0) exit(2);
@@ -319,7 +314,6 @@ static bool any_has(const emitted_any *got, int n, uint16_t type, uint16_t code,
     }
     return false;
 }
-#endif
 
 /* Forwarding-thread helpers. The thread writes the sink on its own schedule,
    so read it only under the proxy lock, and give it real time to get there. */
@@ -810,7 +804,6 @@ int main(void) {
     expect("lost gesture cannot tap or re-arm", g_taps == 0 && g_thresholds == 1);
     expect("lost events retain session configuration", g_proxy.menu_config.tap_only);
 
-#ifdef JW_OS_XYLEM
     /* ── xylem: the board's pad through the Leaf Gamepad ───────────────── */
     {
         emitted_any any[16];
@@ -1127,7 +1120,6 @@ int main(void) {
                jw__menu_alone(&g_data));
         ds_close();
     }
-#endif
 
     /* ── forwarding thread ─────────────────────────────────────────────── */
 

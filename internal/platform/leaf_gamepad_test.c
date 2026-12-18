@@ -1,8 +1,7 @@
 /* The Leaf Gamepad on xylem: the board table, the pad's descriptor, the
  * translation from the board's pad, and the xylem stick calibration.
  *
- * Linux hosts only (<linux/input.h>), built with -DJW_OS_XYLEM by
- * `make xylem-input-tests`. No device is opened: everything here is pure,
+ * Linux hosts only (<linux/input.h>), built by `make xylem-input-tests`. No device is opened: everything here is pure,
  * apart from the profile files, which live in a temp directory. */
 
 #define _GNU_SOURCE

@@ -1,4 +1,5 @@
 #include "cJSON.h"
+#include "internal/platform/platform_id.h"
 #include "internal/update/sha256.h"
 
 #include <dirent.h>
@@ -1072,10 +1073,11 @@ int main(int argc, char **argv) {
         jw__usage(stderr);
         return 2;
     }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* Its install arms stock's loong_upgrade, which xylem doesn't have, and
-       beta 1 on xylem has no in-app updates: a newer Leaf is a zip on the
-       LEAF drive. jawakad refuses the request before it gets here. */
+       Leaf on xylem has no in-app updates yet: a newer Leaf is a zip on the
+       LEAF drive. jawakad refuses the request before it gets here. Host
+       builds keep the runner for development. */
     fprintf(stderr, "jawaka-update-runner: no in-app updates on xylem; "
                     "copy a newer Leaf zip to the LEAF drive\n");
     return 1;

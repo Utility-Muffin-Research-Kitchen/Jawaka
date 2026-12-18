@@ -5,7 +5,9 @@
 #include <string.h>
 
 /* Build the `values` array resolve() takes, so a case reads as the three
-   stored strings it actually is. NULL means the key is absent. */
+   stored strings it actually is. NULL means the key is absent. Recording has
+   no button on xylem (no MPP encoder), so its stored value is passed and
+   ignored: input_shortcuts_xylem_test.c has the rest of that. */
 static int resolve3(const char *switcher, const char *shot, const char *rec,
                     jw_input_shortcuts *out, bool *invalid, int *duplicate) {
     const char *values[JW_INPUT_SHORTCUT_ACTION_COUNT];
@@ -94,13 +96,13 @@ int main(void) {
     jw_input_shortcuts defaults;
     jw_input_shortcuts_defaults(&defaults);
     expect_bindings(&defaults, JW_INPUT_SHORTCUT_BUTTON_SELECT,
-                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_NONE);
 
     /* A device that has never opened the screen has no keys at all. Absent is
        the ordinary case and is not counted as rejected. */
     assert(resolve3(NULL, NULL, NULL, &s, invalid, duplicate) == 0);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_SELECT,
-                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_NONE);
     assert(!invalid[0] && !invalid[1] && !invalid[2]);
     assert(jw_input_shortcuts_resolve(NULL, &s, NULL, NULL) == 0);
 
@@ -121,7 +123,7 @@ int main(void) {
        an absent key still keeps its default. */
     assert(resolve3("select", "nonsense", NULL, &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_SELECT,
-                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
     assert(!invalid[JW_INPUT_SHORTCUT_GAME_SWITCHER]);
     assert(invalid[JW_INPUT_SHORTCUT_SCREENSHOT]);
     assert(!invalid[JW_INPUT_SHORTCUT_RECORDING]);
@@ -130,20 +132,21 @@ int main(void) {
        "" is corruption, not "never configured". */
     assert(resolve3("", NULL, NULL, &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_NONE,
-                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_L1, JW_INPUT_SHORTCUT_BUTTON_NONE);
     assert(invalid[JW_INPUT_SHORTCUT_GAME_SWITCHER]);
 
-    /* All three unreadable: everything off, nothing guessed. */
-    assert(resolve3("x!", "??", "  ", &s, invalid, duplicate) == 3);
+    /* All three unreadable: everything off, nothing guessed. Recording's value
+       is not read, so it is not counted. */
+    assert(resolve3("x!", "??", "  ", &s, invalid, duplicate) == 2);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_NONE,
                     JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
-    assert(invalid[0] && invalid[1] && invalid[2]);
+    assert(invalid[0] && invalid[1] && !invalid[2]);
 
     /* Duplicate: the lower-priority action loses and is disabled, never
        silently moved to some other button. */
     assert(resolve3("l1", "l1", "r1", &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_L1,
-                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
     /* The loser records WHICH action kept the button, so a log can name both
        sides of the clash. */
     assert(duplicate[JW_INPUT_SHORTCUT_SCREENSHOT] == JW_INPUT_SHORTCUT_GAME_SWITCHER);
@@ -154,25 +157,28 @@ int main(void) {
        default and the switcher is the value that changed. */
     assert(resolve3("l1", NULL, NULL, &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_L1,
-                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_R1);
+                    JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
 
-    /* Recording loses to both of its seniors. */
-    assert(resolve3("y", "y", "y", &s, invalid, duplicate) == 2);
+    /* Screenshot loses to the Game Switcher, which declared first; recording,
+       never read, is not part of the clash. */
+    assert(resolve3("y", "y", "y", &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_Y,
                     JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
-    /* Both losers point at the Game Switcher, which declared first. */
     assert(duplicate[JW_INPUT_SHORTCUT_SCREENSHOT] == JW_INPUT_SHORTCUT_GAME_SWITCHER);
-    assert(duplicate[JW_INPUT_SHORTCUT_RECORDING] == JW_INPUT_SHORTCUT_GAME_SWITCHER);
+    assert(duplicate[JW_INPUT_SHORTCUT_RECORDING] == -1);
 
     /* Invalid and duplicate in one load: both counted, each reported through
        its own channel, and an invalid entry cannot also read as a duplicate. */
-    assert(resolve3("r1", "bogus", "r1", &s, invalid, duplicate) == 2);
+    assert(resolve3("r1", "bogus", "r1", &s, invalid, duplicate) == 1);
     expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_R1,
                     JW_INPUT_SHORTCUT_BUTTON_NONE, JW_INPUT_SHORTCUT_BUTTON_NONE);
     assert(invalid[JW_INPUT_SHORTCUT_SCREENSHOT]);
     assert(duplicate[JW_INPUT_SHORTCUT_SCREENSHOT] == -1);
     assert(!invalid[JW_INPUT_SHORTCUT_RECORDING]);
-    assert(duplicate[JW_INPUT_SHORTCUT_RECORDING] == JW_INPUT_SHORTCUT_GAME_SWITCHER);
+    assert(duplicate[JW_INPUT_SHORTCUT_RECORDING] == -1);
+    assert(resolve3("l1", "r1", "l1", &s, invalid, duplicate) == 0);
+    expect_bindings(&s, JW_INPUT_SHORTCUT_BUTTON_L1,
+                    JW_INPUT_SHORTCUT_BUTTON_R1, JW_INPUT_SHORTCUT_BUTTON_NONE);
 
     /* A disabled winner is not a winner: three explicit "disabled" values are
        all legal and none of them collide. */
@@ -196,9 +202,8 @@ int main(void) {
     assert(jw_input_shortcuts_action_for_button(&s, JW_INPUT_SHORTCUT_BUTTON_SELECT,
                                                 &action));
     assert(action == JW_INPUT_SHORTCUT_GAME_SWITCHER);
-    assert(jw_input_shortcuts_action_for_button(&s, JW_INPUT_SHORTCUT_BUTTON_R1,
-                                                &action));
-    assert(action == JW_INPUT_SHORTCUT_RECORDING);
+    assert(!jw_input_shortcuts_action_for_button(&s, JW_INPUT_SHORTCUT_BUTTON_R1,
+                                                 &action));   /* no recording */
     assert(!jw_input_shortcuts_action_for_button(&s, JW_INPUT_SHORTCUT_BUTTON_START,
                                                  &action));
     assert(!jw_input_shortcuts_action_for_button(NULL, JW_INPUT_SHORTCUT_BUTTON_A,

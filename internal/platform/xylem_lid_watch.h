@@ -1,4 +1,4 @@
-/* A lid that closes puts the unit to sleep (OS=xylem, -DJW_OS_XYLEM).
+/* A lid that closes puts the unit to sleep.
  *
  * A board that folds shut has a switch that says so (xylem_board.h,
  * lid_name: SW_LID on the RG DS Plus's hall sensor). This watches it as the

@@ -77,10 +77,6 @@ msgstr "%d %s jogos"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d app do Pak Rat"
@@ -501,10 +497,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45 seg"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr ""
@@ -589,50 +581,6 @@ msgstr "A: Escolher   B: Voltar"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Lig/Desl   X: Segure para reordenar"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "ADB disable cancelado"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "ADB disable falhou"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "ADB enable cancelado"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "ADB enable falhou"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr ""
@@ -640,18 +588,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "ADB indisponível nesta plataforma"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1401,14 +1337,6 @@ msgstr "Cor"
 msgid "Color Scheme"
 msgstr "Esquema de Cores"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "Temperatura de Cor"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "Falha ao mudar a temperatura de cor"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr ""
@@ -1416,26 +1344,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "Temperatura de cor indisponível nesta plataforma"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "Temperatura de cor indisponível enquanto o HDMI estiver ativo"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1829,14 +1737,6 @@ msgstr ""
 msgid "Digit"
 msgstr "Dígito"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "Desabilitar"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "Desabilitar o ADB via USB e remover o marcador de restauração de boot do Leaf?"
-
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
 msgstr "Desabilitado"
@@ -1974,10 +1874,6 @@ msgid "Enable"
 msgstr "Habilitar"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "Habilitar o ADB via USB e restaurá-lo durante a inicialização?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr ""
 
@@ -2004,14 +1900,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "Sair do Modo 5 Jogos?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "Voltar ao sistema padrão"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2273,14 +2161,6 @@ msgstr "Grade"
 msgid "Grid Size"
 msgstr "Tamanho de Grade"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "Saída HDMI"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "Falha ao trocar para a saída HDMI"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr ""
@@ -2288,14 +2168,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "Saída HDMI não disponível nesta plataforma"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2372,10 +2244,6 @@ msgstr "Teclas de Atalho & Vibração"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -2906,10 +2774,6 @@ msgid "Network: %s"
 msgstr "Rede: %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr "Neutro"
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr "Nunca"
 
@@ -2952,10 +2816,6 @@ msgstr "Nenhum arquivo de BIOS"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "Nenhum arquivo de BIOS selecionado"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3386,10 +3246,6 @@ msgid "Pakistan"
 msgstr "Paquistão"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "Apenas painel"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr ""
 
@@ -3725,10 +3581,6 @@ msgstr "Reconectar Bluetooth"
 msgid "Recording"
 msgstr "Gravando"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "Gravando Tecla de Atalho"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "Recarregar"
@@ -3828,10 +3680,6 @@ msgstr "Removendo dados retidos do Pak Rat"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "Reorganizar"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "Corrigir"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4876,10 +4724,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "Intensidade"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "Esticar"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -6089,16 +5933,8 @@ msgstr ""
 msgid "blocked game launch is not retryable"
 msgstr ""
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

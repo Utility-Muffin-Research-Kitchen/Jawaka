@@ -1,29 +1,23 @@
 /* jawaka-ledd — Miniloong Pocket 1 LED effects engine.
  *
- * The stock loong_light daemon owns the AW20036 ring and re-asserts its config
- * on a refresh loop, so to run custom per-LED animations we FREEZE it
- * (SIGSTOP), drive /sys/.../mmrgball directly at a per-effect frame rate, and THAW
- * it (SIGCONT) on exit. On SIGCONT the daemon resumes and re-applies its cfg,
- * so the ring returns to the cooperative (Path A) state automatically.
+ * Drives the AW20036 ring's chip itself over I2C (xylem.h): no kernel driver
+ * is bound to it and nothing else lights it, so the helper owns the ring from
+ * the start and puts the chip to sleep when it exits.
  *
- * Crash-safety: the freeze is a hostage situation — if this process dies while
- * loong_light is stopped, the ring would be stuck. So we thaw from atexit() AND
- * from handlers for every fatal/term signal. Killing this process is therefore
- * the clean "stop the effect" operation: death itself thaws the daemon.
- * jawakad arms SIGTERM as this process's parent-death signal, so a daemon that
- * dies without stopping the effect stops it all the same.
+ * Crash-safety: the ring keeps the last frame while the chip is awake, so the
+ * chip is put to sleep from atexit() AND from handlers for every fatal/term
+ * signal. Killing this process is therefore the clean "stop the effect"
+ * operation: death itself darkens the ring. jawakad arms SIGTERM as this
+ * process's parent-death signal, so a daemon that dies without stopping the
+ * effect stops it all the same.
  *
  * Usage: jawaka-ledd <effect> <r> <g> <b> <brightness 0-10> <speed 0-10>
  *   effects: off static breath rainbow comet sweep fountain hiccup battery
  *   (battery ignores the color and speed; see battery.h)
  *   off, static, and battery write only when the frame changes (steady.h).
  *
- * Standalone + MLP1-specific (like device_mlp1.c): pure libc + sysfs, no deps.
- *
- * OS=xylem has no loong_light and no mmrgball: the helper drives the ring's
- * chip itself over I2C (xylem.h). Exiting leaves the ring dark there.
+ * Standalone + MLP1-specific (like device_mlp1.c): pure libc + I2C, no deps.
  */
-#include <dirent.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,11 +26,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifdef JW_OS_XYLEM
-/* OS=xylem: the chip over I2C, no loong_light, battery by type. Before
-   battery.h, which takes its capacity path from it. */
+/* The chip over I2C and the battery by type. Before battery.h, which takes
+   its capacity path from it. */
 #include "xylem.h"
-#endif
 #include "battery.h"
 #include "steady.h"
 
@@ -50,11 +42,6 @@
 #endif
 
 #define JW_LED_COUNT      8
-/* Overridable so a host run can point the helper at a fixture. */
-#ifndef JW_LED_MMRGBALL
-#define JW_LED_MMRGBALL   "/sys/class/leds/aw20036_led/mmrgball"
-#endif
-#define JW_LED_DAEMON     "loong_light"
 
 /* Sub-LED resolution: the moving dot's position is tracked in 1/256 of an LED
    so it can sit *between* physical LEDs, splitting its glow across the two it
@@ -73,38 +60,9 @@ static const int kRightChain[4] = { 7, 0, 1, 2 };  /* bottom → top, right side
 static const int kLeftChain[4]  = { 6, 5, 4, 3 };  /* bottom → top, left side  */
 
 static volatile sig_atomic_t g_running = 1;
-static pid_t g_daemon_pid = -1;
-
-#ifndef JW_OS_XYLEM   /* xylem has no loong_light to freeze */
-static pid_t jw__find_daemon(const char *name) {
-    DIR *proc = opendir("/proc");
-    if (!proc) return -1;
-    struct dirent *entry;
-    char path[300];
-    char comm[128];
-    pid_t found = -1;
-    while ((entry = readdir(proc)) != NULL) {
-        if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
-        snprintf(path, sizeof(path), "/proc/%s/comm", entry->d_name);
-        FILE *fp = fopen(path, "r");
-        if (!fp) continue;
-        if (fgets(comm, sizeof(comm), fp)) {
-            comm[strcspn(comm, "\n")] = '\0';
-            if (strcmp(comm, name) == 0) { found = (pid_t)atoi(entry->d_name); }
-        }
-        fclose(fp);
-        if (found > 0) break;
-    }
-    closedir(proc);
-    return found;
-}
-#endif
 
 static void jw__thaw(void) {
-#ifdef JW_OS_XYLEM
-    jw_ledd_ring_off();   /* nothing else lights the ring on xylem */
-#endif
-    if (g_daemon_pid > 0) kill(g_daemon_pid, SIGCONT);
+    jw_ledd_ring_off();   /* nothing else lights the ring */
 }
 
 static void jw__on_term(int sig) {
@@ -119,15 +77,7 @@ static void jw__on_fatal(int sig) {
 }
 
 static void jw__write_frame(const uint32_t argb[JW_LED_COUNT]) {
-#ifdef JW_OS_XYLEM
     jw_ledd_ring_write(argb, JW_LED_COUNT);
-    return;
-#endif
-    FILE *fp = fopen(JW_LED_MMRGBALL, "w");
-    if (!fp) return;
-    for (int i = 0; i < JW_LED_COUNT; i++)
-        fprintf(fp, "%s0x%08x", i ? " " : "", argb[i]);
-    fclose(fp);
 }
 
 static int jw__clamp8(int v) {
@@ -375,9 +325,9 @@ int main(int argc, char **argv) {
     if (step < 1) step = 1;
     long advance = 6 + (long)speed * 6;   /* sub-LED units per tick */
 
-    /* Handlers before the freeze: jawakad sends SIGTERM as soon as it stops
-       an effect or dies, and a default-action SIGTERM after the SIGSTOP would
-       leave the daemon frozen. */
+    /* Handlers before the ring is lit: jawakad sends SIGTERM as soon as it
+       stops an effect or dies, and a default-action SIGTERM would leave the
+       ring lit. */
     atexit(jw__thaw);
     signal(SIGTERM, jw__on_term);
     signal(SIGINT,  jw__on_term);
@@ -387,13 +337,8 @@ int main(int argc, char **argv) {
     signal(SIGFPE,  jw__on_fatal);
     signal(SIGBUS,  jw__on_fatal);
 
-#ifdef JW_OS_XYLEM
-    /* Nothing to freeze: the ring is the helper's from the start. */
+    /* The ring is the helper's from the start. */
     jw_ledd_ring_open();
-#else
-    g_daemon_pid = jw__find_daemon(JW_LED_DAEMON);
-    if (g_daemon_pid > 0) kill(g_daemon_pid, SIGSTOP);
-#endif
 
     if (strcmp(effect, "off") == 0 || strcmp(effect, "static") == 0 ||
         strcmp(effect, "battery") == 0) {

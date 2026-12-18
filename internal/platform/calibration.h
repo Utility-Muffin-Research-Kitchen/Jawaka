@@ -16,15 +16,12 @@ typedef struct {
     int32_t deadzone;        /* center deadzone in raw units (>= center_noise) */
     int32_t out_min, out_max;/* normalized output range (default -32768..32767) */
     bool    radial_clamp;    /* clamp combined magnitude to out_max after scale */
-#ifdef JW_OS_XYLEM
     bool    y_reversed;      /* the stick reads higher as it is pushed up: Y is
                                 turned round after scaling, so up is negative as
                                 on every pad. A board's fact (xylem_board.h),
                                 never a profile's */
-#endif
 } jw_stick_calibration;
 
-#ifdef JW_OS_XYLEM
 /* xylem: load the profile for one board's stick from
    $JAWAKA_STICK_CAL_PROFILE, else $USERDATA_PATH/input/leaf-gamepad-calibration.json
    (never stock's file, whose units are another driver's). `board` is that
@@ -40,19 +37,6 @@ typedef struct {
    failure. */
 bool jw_calibration_load_board(jw_stick_calibration *out,
                                const jw_stick_calibration *board);
-#else
-/* Load the profile from $JAWAKA_STICK_CAL_PROFILE, else
-   $USERDATA_PATH/input/loong-gamepad-calibration.json. On success fills *out
-   with loaded=true and returns true. On any failure (missing, unreadable,
-   malformed, or failing sanity checks) sets out->loaded=false and returns
-   false; callers then use jw_calibration_default(). A profile's deadzone never
-   drops below the driver's own (1800). */
-bool jw_calibration_load(jw_stick_calibration *out);
-
-/* The built-in Loong Gamepad calibration: a range every measured unit reaches,
-   zero at the driver's center, and the driver's deadzone. loaded=true. */
-void jw_calibration_default(jw_stick_calibration *out);
-#endif
 
 /* Map one raw axis value to the normalized output range using deadzone-aware
    per-axis scaling. Pure; safe to call only when cal->loaded. is_x selects the

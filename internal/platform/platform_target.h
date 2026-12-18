@@ -8,7 +8,6 @@
    a package made for xylem never reaches it. xylem also takes <board>-xylem,
    which is how a package says it runs on xylem only; the folder it installs
    to is still Apps/<board>. */
-#ifdef JW_OS_XYLEM
 #define JW_XYLEM_PLATFORM_SUFFIX "-xylem"
 
 static inline int jw_platform_xylem_target(const char *target) {
@@ -42,11 +41,5 @@ static inline int jw_xylem_leaves_out(const char *store_id) {
     }
     return 0;
 }
-#else
-static inline int jw_platform_target_matches(const char *target,
-                                             const char *board) {
-    return strcmp(target, board) == 0;
-}
-#endif
 
 #endif /* JW_PLATFORM_PLATFORM_TARGET_H */

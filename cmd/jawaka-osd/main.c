@@ -1,13 +1,12 @@
 #include "cmd/jawaka-osd/osd_backend.h"
-#ifdef JW_OS_XYLEM
 #include "cmd/jawaka-osd/osd_screen.h"
-#endif
 
 #include "cJSON.h"
 #include "internal/core/log.h"
 #include "internal/i18n/i18n.h"
 #include "internal/ipc/ipc.h"
 #include "internal/platform/paths.h"
+#include "internal/platform/platform_id.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -224,10 +223,11 @@ static void jw__announce_ready(void) {
     close((int)fd);
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 int main(int argc, char *argv[]) {
     /* `jawaka-osd --screen NAME`: one of Leaf's full screens for the session,
-       which serves no requests (osd_screen.h). */
+       which serves no requests (osd_screen.h). Drawn on the framebuffer, so a
+       board's only; the host OSD is an SDL window. */
     if (argc > 1) {
         return jw_osd_screen_main(argc, argv);
     }
