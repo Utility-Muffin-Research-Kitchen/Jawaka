@@ -9,7 +9,7 @@ name: LED effects engine lifetime
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

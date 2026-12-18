@@ -24,7 +24,7 @@ name: Launch core selection
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read
