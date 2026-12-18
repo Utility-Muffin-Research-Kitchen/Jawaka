@@ -1,7 +1,7 @@
 #ifndef JW_OSD_SCREEN_H
 #define JW_OSD_SCREEN_H
 
-/* Leaf's full screens on xylem (OS=xylem): `jawaka-osd --screen NAME`.
+/* Leaf's full screens on xylem: `jawaka-osd --screen NAME`.
  *
  * On stock, umrk-leaf-session shows its shutdown pauses as loong_transition
  * pictures. xylem has no loong_transition, so leaf-xylem-session starts one of

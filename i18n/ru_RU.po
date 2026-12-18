@@ -94,10 +94,6 @@ msgstr "Игры: %d (%s)"
 msgid "%d Hz"
 msgstr "%d Гц"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "Приложение Pak Rat: %d"
@@ -520,10 +516,6 @@ msgstr "400 МГц"
 msgid "45 sec"
 msgstr "45 сек."
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr ""
@@ -608,40 +600,12 @@ msgstr "A: Выбрать   B: Назад"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Вкл/Выкл   X: Переместить"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "Отключение ADB отменено"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "Не удалось отключить ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr ""
-
 #: internal/platform/device_mlp1.c
 msgid "ADB disabled, marker removal failed"
 msgstr ""
 
 #: internal/platform/device_mlp1.c
 msgid "ADB disabled; USB restart failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "Включение ADB отменено"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "Не удалось включить ADB"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
 msgstr ""
 
 #: internal/platform/device_mlp1.c
@@ -667,10 +631,6 @@ msgstr ""
 #: internal/platform/device_mlp1.c
 msgid "ADB support unavailable"
 msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "ADB недоступен на этой платформе"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1420,15 +1380,6 @@ msgstr "Цвет"
 msgid "Color Scheme"
 msgstr "Цветовая схема"
 
-# Display warmth/coolness slider, not a palette selector.
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "Цветовая температура"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "Не удалось изменить цветовую температуру"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr ""
@@ -1448,14 +1399,6 @@ msgstr ""
 #: internal/platform/device_mlp1.c
 msgid "Color temperature reset for the external display failed"
 msgstr ""
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "Цветовая температура недоступна на этой платформе"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "Цветовая температура недоступна, пока активен HDMI"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1849,14 +1792,6 @@ msgstr ""
 msgid "Digit"
 msgstr "Цифра"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "Отключить"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "Отключить USB ADB и убрать маркер восстановления Leaf при загрузке?"
-
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
 msgstr "Выключено"
@@ -1994,10 +1929,6 @@ msgid "Enable"
 msgstr "Включить"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "Включить USB ADB и восстанавливать его при загрузке?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr ""
 
@@ -2024,14 +1955,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "Выйти из режима «5 игр»?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "Выйти в стоковую систему"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2293,14 +2216,6 @@ msgstr "Сетка"
 msgid "Grid Size"
 msgstr "Размер сетки"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "Выход HDMI"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "Не удалось сменить выход HDMI"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr ""
@@ -2308,14 +2223,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "Выход HDMI недоступен на этой платформе"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2393,10 +2300,6 @@ msgstr "Горячие кнопки и вибрация"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -2926,11 +2829,6 @@ msgstr "Непал"
 msgid "Network: %s"
 msgstr "Сеть: %s"
 
-# Color temperature value at 6500 K: no correction. Keep the full word.
-#: internal/settings/settings.c
-msgid "Neutral"
-msgstr "Нейтральная"
-
 #: internal/settings/settings.c
 msgid "Never"
 msgstr "Никогда"
@@ -2974,10 +2872,6 @@ msgstr "Нет файла BIOS"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "Файл BIOS не выбран"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3408,10 +3302,6 @@ msgid "Pakistan"
 msgstr "Пакистан"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "Только экран"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr ""
 
@@ -3748,10 +3638,6 @@ msgstr "Переподключить Bluetooth"
 msgid "Recording"
 msgstr "Запись"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "Горячая кнопка для записи"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "Обновить"
@@ -3851,10 +3737,6 @@ msgstr "Удаление сохранённых данных Pak Rat"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "Переместить"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "Восстановить"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4900,10 +4782,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "Сила"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "Растянуть"
 
 #: internal/settings/settings.c
 msgid "Strong"

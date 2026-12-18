@@ -1,4 +1,4 @@
-/* The panel's refresh rate on xylem (OS=xylem, -DJW_OS_XYLEM).
+/* The panel's refresh rate on xylem.
  *
  * The OS owns the compositor, so the rate is Weston's output mode and the OS
  * sets it. Its one script, /usr/sbin/xylem-display, keeps the board's rates

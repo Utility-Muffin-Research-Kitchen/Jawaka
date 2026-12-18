@@ -28,7 +28,6 @@ static const struct {
     [JW_INPUT_SHORTCUT_BUTTON_L3]     = {"l3", "L3"},
 };
 
-#ifdef JW_OS_XYLEM
 /* xylem records no games: RetroArch's recording encodes with Rockchip's MPP
    (h264_rkmpp), which a mainline kernel doesn't have, so its payload leaves the
    preset and the conversion pass out and RetroArch runs with record_driver
@@ -36,9 +35,6 @@ static const struct {
    says, so Menu + its button reaches the game and the button is free for the
    other actions. */
 #define JW__RECORDING_FALLBACK JW_INPUT_SHORTCUT_BUTTON_NONE
-#else
-#define JW__RECORDING_FALLBACK JW_INPUT_SHORTCUT_BUTTON_R1
-#endif
 
 /* Declaration order is also the duplicate-resolution priority, so the Game
    Switcher keeps its button when two actions collide. It is the one action
@@ -137,11 +133,9 @@ int jw_input_shortcuts_resolve(const char *const *values,
         if (!value) {
             continue;   /* absent: keep the default */
         }
-#ifdef JW_OS_XYLEM
         if (i == JW_INPUT_SHORTCUT_RECORDING) {
             continue;   /* no recording on xylem: stays without a button */
         }
-#endif
         jw_input_shortcut_button button;
         if (value[0] && jw_input_shortcut_button_parse(value, &button)) {
             out->buttons[i] = button;

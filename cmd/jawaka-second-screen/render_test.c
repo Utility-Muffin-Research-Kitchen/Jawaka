@@ -4,7 +4,7 @@
    on it, text that doesn't fit, a synopsis that scrolls, the clock, and art
    decoded on its thread.
    Set JAWAKA_SECOND_SCREEN_DUMP=<dir> to write BMPs of the pictures.
-   Built with -DJW_OS_XYLEM; any host with SDL2_ttf. */
+   Any host with SDL2_ttf. */
 #include "cmd/jawaka-second-screen/art.h"
 #include "cmd/jawaka-second-screen/backdrop.h"
 #include "cmd/jawaka-second-screen/icons.h"

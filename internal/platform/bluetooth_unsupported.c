@@ -61,6 +61,11 @@ int jw_bt_set_radio(bool on) {
     return -1;
 }
 
+jw_bt_operation_status jw_bt_radio_poll(bool *on) {
+    if (on) *on = false;
+    return JW_BT_OP_IDLE;
+}
+
 int jw_bt_any_connected(void) {
     return 0;
 }

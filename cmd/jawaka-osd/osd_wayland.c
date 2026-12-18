@@ -681,7 +681,6 @@ static int jw__apply(jw_osd_view_effect effect) {
     return -1;
 }
 
-#ifdef JW_OS_XYLEM
 int jw_osd_backend_show_picture(const uint32_t *picture, int w, int h) {
     if (!picture || w != s_osd.width || h != s_osd.height) return -1;
     if (jw__ensure_surface() != 0) return -1;
@@ -697,7 +696,6 @@ int jw_osd_backend_show_picture(const uint32_t *picture, int w, int h) {
     s_osd.visible = true;
     return 0;
 }
-#endif
 
 int jw_osd_backend_show_brightness(int percent, uint64_t now_ms) {
     return jw__apply(jw_osd_view_level(&s_osd.view, JW_OSD_VIEW_BRIGHTNESS,

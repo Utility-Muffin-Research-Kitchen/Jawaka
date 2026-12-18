@@ -1,5 +1,5 @@
 /* jawaka-second-screen: what Leaf shows on a second screen, on xylem
- * (OS=xylem), on a board with two panels while the display runs on both.
+ * on a board with two panels while the display runs on both.
  * The scenes and the requests are in internal/second_screen/scene.h.
  *
  * jawakad starts it beside the launcher and sends it the launcher's scenes

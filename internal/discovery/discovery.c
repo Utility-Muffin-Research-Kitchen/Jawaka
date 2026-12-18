@@ -1773,7 +1773,6 @@ static bool jw__load_pak_manifest(const char *pak_abs,
     return ok;
 }
 
-#ifdef JW_OS_XYLEM
 static cJSON *jw__xylem_read_json(const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) {
@@ -1852,7 +1851,6 @@ static bool jw__xylem_pak_left_out(jw_scan_tx *tx,
     sqlite3_finalize(stmt);
     return left_out;
 }
-#endif
 
 static int jw__scan_apps_dir(jw_scan_tx *tx, const jw_storage_source *source,
                              const char *platform_dir,
@@ -1930,7 +1928,6 @@ static int jw__scan_apps_dir(jw_scan_tx *tx, const jw_storage_source *source,
                     pak_abs, platform_buf, expected_platform);
             continue;
         }
-#ifdef JW_OS_XYLEM
         if (jw__xylem_pak_left_out(tx, source, platform_dir, entry->d_name,
                                    pak_abs, name_buf, platform_buf,
                                    expected_platform)) {
@@ -1941,7 +1938,6 @@ static int jw__scan_apps_dir(jw_scan_tx *tx, const jw_storage_source *source,
         }
         /* The row records the board the pak runs on, as stock's do. */
         snprintf(platform_buf, sizeof(platform_buf), "%s", expected_platform);
-#endif
 
         /* CONTENT-1 classification is independent of whether validation or
            contribution succeeded. A pure content pak has no app to launch;

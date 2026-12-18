@@ -306,11 +306,9 @@ int jw_ipc_launch_game_switcher(const char *socket_path, const char *system,
  * Populates status[status_len] with a human-readable result when provided. */
 int jw_ipc_launch_app(const char *socket_path, const char *pak_dir,
                       char *status, int status_len);
-#ifdef JW_OS_XYLEM
 /* entry is "settings", "launch", or NULL for the normal entrypoint. */
 int jw_ipc_launch_app_entry(const char *socket_path, const char *pak_dir,
                              const char *entry, char *reply, size_t reply_size);
-#endif
 
 /* Ask jawakad to open the in-game game switcher overlay for the active RetroArch
  * session. Reversible: the daemon pauses + overlays only; it does not save or
@@ -375,12 +373,10 @@ int jw_ipc_exit_stock(const char *socket_path);
  * ready. role is usually "launcher" or "menu". Returns 0 on success. */
 int jw_ipc_frontend_ready(const char *socket_path, const char *role);
 
-#ifdef JW_OS_XYLEM
 /* "Connect to a computer" (xylem): ask jawakad to restart into the OS's USB
  * storage mode. 0 when the restart is under way; otherwise -1, with jawakad's
  * reason in err ("unavailable", "busy", "failed", ...) when it gave one. */
 int jw_ipc_usb_storage(const char *socket_path, char *err, int err_len);
-#endif
 
 /* Send a platform-action request to jawakad (e.g. "poweroff", "reboot").
  * Returns 0 on success. */
@@ -490,15 +486,12 @@ typedef struct {
     int  hdmi_connected;
     int  hdmi_output_mode;
     bool hdmi_supported;
-#ifdef JW_OS_XYLEM
     int  screens;             /* panels the display runs on: 1 or 2 */
     bool screens_supported;   /* the device has a second one to choose */
-#endif
 } jw_ipc_display_status;
 int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *out);
 int jw_ipc_set_refresh_rate(const char *socket_path, int hz,
                             char *status, int status_len);
-#ifdef JW_OS_XYLEM
 /* Run the display on `screens` panels, 1 or 2. The daemon restarts the display
    and this launcher with it, as for a refresh rate. */
 int jw_ipc_set_screens(const char *socket_path, int screens,
@@ -507,7 +500,6 @@ int jw_ipc_set_screens(const char *socket_path, int screens,
    finger, with this launcher's scene on it, so the tap is one to act on. A
    tap on a dark panel only lights it. */
 int jw_ipc_second_screen_tap(const char *socket_path, bool *out_lit);
-#endif
 int jw_ipc_get_color_temp(const char *socket_path, int *out_kelvin,
                           bool *out_supported);
 int jw_ipc_set_color_temp(const char *socket_path, int kelvin,
@@ -527,12 +519,10 @@ int jw_ipc_set_language(const char *socket_path, const char *lang,
    banner font no longer matches; fire-and-forget like the haptics. */
 int jw_ipc_refresh_osd_appearance(const char *socket_path);
 
-#ifdef JW_OS_XYLEM
 /* xylem: a notice on the OSD, which dismisses itself: "wifi-on-failed" or
    "wifi-off-failed", the only ones jawakad takes from a client.
    Fire-and-forget. */
 int jw_ipc_show_notice(const char *socket_path, const char *stage);
-#endif
 /* HDMI output: status (connected/current mode/supported) + set (0 off/1 4:3/2 stretch). */
 int jw_ipc_get_hdmi_status(const char *socket_path, int *out_connected,
                            int *out_mode, bool *out_supported);

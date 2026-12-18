@@ -14,7 +14,8 @@
 #include "internal/launcher/game_switcher.h"
 #include "internal/platform/cat_services.h"
 #include "internal/platform/paths.h"
-#ifdef JW_OS_XYLEM
+#include "internal/platform/platform_id.h"
+#ifdef JW_LEAF_DEVICE
 #include "internal/platform/drm_panel.h"
 #include "internal/platform/power_supply_sysfs.h"
 #endif
@@ -174,9 +175,9 @@ static void jw__menu_wait_for_show(void) {
    top, session in the middle, the destructive power trio anchored at the bottom
    so it can't be fat-fingered. About and System Update are hosted here (they no
    longer live in Settings) via the shared jw_settings_ui render API. */
-#ifdef JW_OS_XYLEM
-/* No Exit to Stock and no System Update on xylem (see the launcher's System
-   menu): no stock OS to hand the boot to, and no in-app updates in beta 1. */
+#ifdef JW_LEAF_DEVICE
+/* No System Update on the device (see the launcher's System menu): no in-app
+   updates on xylem yet. */
 static const char *kMenuItems[] = {
     JW_UI("Search"),
     JW_UI("About"),
@@ -195,6 +196,7 @@ static const char *kMenuItems[] = {
 #define JW_MENU_REBOOT      5
 #define JW_MENU_POWEROFF    6
 #else
+/* Host builds keep System Update for development. */
 static const char *kMenuItems[] = {
     JW_UI("Search"),
     JW_UI("System Update"),
@@ -202,20 +204,18 @@ static const char *kMenuItems[] = {
     JW_UI("Rescan Library"),
     JW_UI("Return to Launcher"),
     JW_UI("Sleep"),
-    JW_UI("Exit to Stock"),
     JW_UI("Reboot"),
     JW_UI("Power Off"),
 };
-#define JW_MENU_COUNT       9
+#define JW_MENU_COUNT       8
 #define JW_MENU_SEARCH      0
 #define JW_MENU_UPDATE      1
 #define JW_MENU_ABOUT       2
 #define JW_MENU_RESCAN      3
 #define JW_MENU_RETURN      4
 #define JW_MENU_SLEEP       5
-#define JW_MENU_EXIT_STOCK  6
-#define JW_MENU_REBOOT      7
-#define JW_MENU_POWEROFF    8
+#define JW_MENU_REBOOT      6
+#define JW_MENU_POWEROFF    7
 #endif
 
 /* Picking Search drops a /tmp marker and returns to the launcher, which opens its
@@ -489,7 +489,7 @@ static int jw__activate(const char *socket_path, jw_menu_state *state, bool *run
             *running = false;
             return 0;
         }
-#ifndef JW_OS_XYLEM
+#ifndef JW_LEAF_DEVICE
         case JW_MENU_UPDATE:
             /* Hosted in this popup via the shared settings UI; main() picks it up
                after input so the modal sub-loop runs outside the event drain. */
@@ -540,16 +540,6 @@ static int jw__activate(const char *socket_path, jw_menu_state *state, bool *run
            disappears and the caller's haptic says "committed" for something
            that never happened -- the same contract the Sleep case above already
            gets right. */
-#ifndef JW_OS_XYLEM
-        case JW_MENU_EXIT_STOCK:
-            if (jw_ipc_exit_stock(socket_path) != 0) {
-                snprintf(state->status, sizeof(state->status), "%s",
-                         T("Exit to stock failed"));
-                return -1;
-            }
-            *running = false;
-            return 0;
-#endif
         case JW_MENU_REBOOT:
             if (jw_ipc_platform_action(socket_path, "reboot", 0) != 0) {
                 snprintf(state->status, sizeof(state->status), "%s", T("Reboot failed"));
@@ -587,7 +577,7 @@ static void jw__handle_input(const char *socket_path, jw_menu_state *state,
                launcher uses; the rest report what actually happened, since
                Rescan and Sleep can come back having failed. */
             int cur = state->list.cursor;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
             bool opens_surface = (cur == JW_MENU_SEARCH ||
                                   cur == JW_MENU_ABOUT);
 #else
@@ -1197,7 +1187,7 @@ static int g_kms_crtc = -2; /* -2 = not probed, -1 = unavailable, else crtc id *
    crtc id if parsing fails. */
 static int jw__kms_probe_crtc(void) {
     int crtc = -1;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
     crtc = jw_xylem_panel_crtc();
     if (crtc > 0) return crtc;
@@ -2860,8 +2850,8 @@ static void jw__ingame_load_status_bar(const char *db_path, jw_ingame_state *sta
         state->status_bar.wifi_supplied = true;
         state->status_bar.wifi_strength = jw_wifi_strength_now();
     }
-#ifdef JW_OS_XYLEM
-    /* Except on xylem, where the supplies don't have the stock names
+#ifdef JW_LEAF_DEVICE
+    /* Except on the device, where the supplies don't have the names
        Catastrophe reads: found by type, once per reveal. */
     {
         static char battery[JW_POWER_SUPPLY_PATH_MAX];

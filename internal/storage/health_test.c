@@ -128,10 +128,12 @@ static void test_kernel_scan(void) {
                            "mmcblk1", &ev);
     assert(!ev.mount_seen && !ev.set_read_only);
 
-    /* The mount line was overwritten: an orphaned error is not attributable. */
+    /* No mount line: xylem's scripts mount a clean volume without one, so the
+       first message about the device stands for its mount, and the error is
+       the card's (health_xylem_test.c has the rest of this). */
     jw_storage_kernel_scan("<3>[ 22.1] FAT-fs (mmcblk1): Filesystem has been set read-only\n",
                            "mmcblk1", &ev);
-    assert(!ev.mount_seen && !ev.set_read_only);
+    assert(ev.mount_seen && ev.set_read_only);
 
     /* A card replaced after the error starts a new lifetime. */
     char replaced[4096];

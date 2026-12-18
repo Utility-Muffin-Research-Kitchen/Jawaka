@@ -1,5 +1,5 @@
 /* The Leaf Gamepad: the virtual pad jawakad's input proxy presents on xylem
- * (OS=xylem, -DJW_OS_XYLEM). Stock keeps cloning "Loong Gamepad".
+ * (it took over from stock's "Loong Gamepad" clone).
  *
  * xylem is not tied to one device, so neither is its pad. Every board shows
  * the same name, ids and layout, built from that board's own input devices
@@ -26,7 +26,7 @@
  * No device-specific codes: the volume keys are jawakad's and never reach the
  * pad.
  *
- * Only built for OS=xylem (and the Linux host tests). */
+ * Only built for a board (and the Linux host tests). */
 #ifndef JW_PLATFORM_LEAF_GAMEPAD_H
 #define JW_PLATFORM_LEAF_GAMEPAD_H
 

@@ -136,11 +136,9 @@ int jw_osd_banner_render(jw_osd_game_stage stage, int pending_items,
     return 0;
 }
 
-#ifdef JW_OS_XYLEM
 bool jw_osd_text_font_path(char *out, size_t size) {
     return out && size > 0 && jw__resolve_font(out, size);
 }
-#endif
 
 void jw_osd_banner_free(jw_osd_banner *banner) {
     if (!banner) return;

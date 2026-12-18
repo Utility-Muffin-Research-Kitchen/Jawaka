@@ -167,13 +167,11 @@ static int jw__fill_package(const cJSON *app, const cJSON *package,
                         sizeof(out->runtime_manifest_path), "pak.json") != 0) {
         return -1;
     }
-#ifdef JW_OS_XYLEM
     /* Catalog targeting is OS-specific; the filesystem namespace is not. */
     if (!theme && jw_platform_xylem_target(out->platform)) {
         out->platform[strlen(out->platform) -
                       (sizeof(JW_XYLEM_PLATFORM_SUFFIX) - 1)] = '\0';
     }
-#endif
     if (snprintf(out->install_path, sizeof(out->install_path), "%s/%s",
                  theme ? JW_PAKRAT_THEMES_DIR : out->platform,
                  out->install_name) >=
@@ -467,7 +465,6 @@ static int jw__catalog_root_valid(const cJSON *root) {
                : -1;
 }
 
-#ifdef JW_OS_XYLEM
 /* An app may carry a package for the board and one for <board>-xylem; xylem
    takes the -xylem one and passes over the other. */
 static int jw__xylem_twin_hides(const cJSON *packages, const char *pkg_platform,
@@ -485,7 +482,6 @@ static int jw__xylem_twin_hides(const cJSON *packages, const char *pkg_platform,
     }
     return 0;
 }
-#endif
 
 int jw_pakrat_catalog_parse_and_select(
     const char *json,
@@ -547,11 +543,9 @@ int jw_pakrat_catalog_parse_and_select(
                 cJSON_Delete(root);
                 return -1;
             }
-#ifdef JW_OS_XYLEM
             if (jw_xylem_leaves_out(app_id)) {
                 continue;
             }
-#endif
             if (lanes[l].kind == JW_PAKRAT_LANE_THEMES) {
                 /* One entry is one package on every platform. */
                 if (*out_count >= max_count) {
@@ -596,11 +590,9 @@ int jw_pakrat_catalog_parse_and_select(
                 if (!jw_platform_target_matches(pkg_platform, platform)) {
                     continue;
                 }
-#ifdef JW_OS_XYLEM
                 if (jw__xylem_twin_hides(packages, pkg_platform, platform)) {
                     continue;
                 }
-#endif
                 if (*out_count >= max_count) {
                     cJSON_Delete(root);
                     return -1;
@@ -670,11 +662,9 @@ int jw_pakrat_catalog_find_exact(
         if (strcmp(jw__json_string(app, "id"), store_id) != 0) {
             continue;
         }
-#ifdef JW_OS_XYLEM
         if (jw_xylem_leaves_out(store_id)) {
             continue;
         }
-#endif
         if (lane_list[l] == themes) {
             int found = jw__find_in_history(app, app, JW_PAKRAT_LANE_THEMES,
                                             requested_version, out);
@@ -697,13 +687,11 @@ int jw_pakrat_catalog_find_exact(
                                             platform)) {
                 continue;
             }
-#ifdef JW_OS_XYLEM
             if (jw__xylem_twin_hides(packages,
                                      jw__json_string(package, "platform"),
                                      platform)) {
                 continue;
             }
-#endif
             int found = jw__find_in_history(
                 app, package,
                 lane_list[l] == apps ? JW_PAKRAT_LANE_APPS

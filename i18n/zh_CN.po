@@ -348,10 +348,6 @@ msgid "45 sec"
 msgstr "45 秒"
 
 #: internal/settings/settings.c
-msgid "4:3"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "5 min"
 msgstr "5 分钟"
 
@@ -426,22 +422,6 @@ msgstr "A：选择   B：返回"
 #: internal/settings/settings.c
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A：开/关   X：按下调整顺序"
-
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "ADB 禁用已取消"
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "ADB 启用已取消"
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "此平台不支持 ADB"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -947,10 +927,6 @@ msgid "Color Scheme"
 msgstr "配色方案"
 
 #: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "色温"
-
-#: internal/settings/settings.c
 msgid "Colors"
 msgstr "颜色"
 
@@ -1085,14 +1061,6 @@ msgstr "设备"
 msgid "Digit"
 msgstr "数字"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "禁用"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "要禁用 USB ADB 并清除 Leaf 启动恢复标记吗？"
-
 # In-game shortcut bindings.
 # "Game Switcher" follows the existing "Switcher" -> 游戏切换; "Screenshot"
 # follows "Screenshots" -> 截图; "Disabled" pairs with "Enabled" -> 已启用.
@@ -1166,10 +1134,6 @@ msgstr "空"
 msgid "Enable"
 msgstr "启用"
 
-#: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "要启用 USB ADB 并设为开机自启吗？"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Enter PIN to exit"
 msgstr "输入 PIN 退出"
@@ -1185,10 +1149,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "退出精选游戏模式？"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "退出到原厂系统"
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -1330,18 +1290,6 @@ msgstr "网格"
 msgid "Grid Size"
 msgstr "网格大小"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "HDMI 输出"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "HDMI 输出切换失败"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "此平台不支持 HDMI 输出"
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -1402,10 +1350,6 @@ msgstr "按键与震动"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP：%s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -1765,10 +1709,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Network: %s"
 msgstr "网络：%s"
-
-#: internal/settings/settings.c
-msgid "Neutral"
-msgstr "中性"
 
 #: internal/settings/settings.c
 msgid "Never"
@@ -2172,10 +2112,6 @@ msgstr "重新连接蓝牙"
 msgid "Recording"
 msgstr "录制"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "录制快捷键"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "刷新"
@@ -2227,10 +2163,6 @@ msgstr "正在清除 Pak Rat 残留数据"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "重新排序"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "修复"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -2806,10 +2738,6 @@ msgstr "剩余存储"
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "震动强度"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "拉伸"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -3760,22 +3688,6 @@ msgstr ""
 #~ msgid "Layout"
 #~ msgstr "布局"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "色温调整失败"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "此平台不支持调整色温"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "HDMI 启用时无法调整色温"
-
 #: internal/settings/storage_ui.c
 msgid "Leaf checked this card and found file system errors, usually left by a shutdown that didn't finish saving. To keep your files safe, you can't save to this card until it's repaired."
 msgstr ""
@@ -3789,10 +3701,6 @@ msgstr ""
 "Leaf 无法在设备上修复此卡。请关闭设备，在\n"
 "电脑上修复存储卡，然后返回此处检查，检查通\n"
 "过后才能再次写入。"
-
-#: internal/settings/settings.c
-msgid "Panel only"
-msgstr "仅限设备屏幕"
 
 #: internal/settings/storage_ui.c
 msgid "The last check took too long and stopped. Restart your device to check the card again before saving is enabled."
@@ -4252,14 +4160,6 @@ msgstr "ScreenScraper 校验失败"
 #: internal/settings/settings.c
 msgid "%s (current)"
 msgstr "%s（当前）"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "ADB 禁用失败"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "ADB 启用失败"
 
 #: internal/settings/settings.c
 msgid "Already on the latest version"
@@ -4961,17 +4861,11 @@ msgstr "文件正在移动。请等它完成后再试。"
 msgid "A game is being deleted. Try again when it finishes."
 msgstr "游戏正在删除。请等它完成后再试。"
 
-msgid "ADB disabled"
-msgstr "ADB 已禁用"
-
 msgid "ADB disabled, marker removal failed"
 msgstr "ADB 已禁用，但标记移除失败"
 
 msgid "ADB disabled; USB restart failed"
 msgstr "ADB 已禁用；USB 重启失败"
-
-msgid "ADB enabled"
-msgstr "ADB 已启用"
 
 msgid "ADB enabled, restore marker failed"
 msgstr "ADB 已启用，但恢复标记失败"
@@ -5360,9 +5254,6 @@ msgstr "已启用"
 msgid "Excluded entries cannot be reordered"
 msgstr "排除的条目无法重新排序"
 
-msgid "Exit to stock failed"
-msgstr "退出到官方系统失败"
-
 msgid "Extracting update files"
 msgstr "正在解压更新文件"
 
@@ -5417,9 +5308,6 @@ msgstr "HDMI 输出失败"
 msgid "HDMI output failed: daemon unavailable"
 msgstr "HDMI 输出失败：守护进程不可达"
 
-msgid "HDMI output unavailable"
-msgstr "HDMI 输出不可用"
-
 msgid "Image decode failed (stb_image)"
 msgstr "图像解码失败（stb_image）"
 
@@ -5470,9 +5358,6 @@ msgstr "媒体库正在更新；另一次扫描已排队"
 
 msgid "Menu + %s"
 msgstr "菜单 + %s"
-
-msgid "No HDMI cable connected"
-msgstr "未连接 HDMI 线"
 
 msgid "No Pak Rat apps found"
 msgstr "未找到 Pak Rat 应用"

@@ -105,7 +105,6 @@ int main(void) {
     assert(listed_on_board("Plain.pak") == 1);
     assert(listed_on_board("Kept.pak") == 1);
     assert(listed("Other.pak") == 0);
-#ifdef JW_OS_XYLEM
     assert(listed_on_board("Xylem.pak") == 1);
     assert(listed_on_board("PortMasterXylem.pak") == 1);
     assert(listed("PortMaster.pak") == 0);
@@ -113,23 +112,10 @@ int main(void) {
     assert(listed("ByMarker.pak") == 0);
     assert(listed("ByRecord.pak") == 0);
     assert(scalar("SELECT COUNT(*) FROM apps") == 4);
-#else
-    assert(listed("Xylem.pak") == 0);
-    assert(listed("PortMasterXylem.pak") == 0);
-    assert(listed_on_board("PortMaster.pak") == 1);
-    assert(listed_on_board("ById.pak") == 1);
-    assert(listed_on_board("ByMarker.pak") == 1);
-    assert(listed_on_board("ByRecord.pak") == 1);
-    assert(scalar("SELECT COUNT(*) FROM apps") == 6);
-#endif
 
     jw_db_close(g_db);
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     assert(system(cmd) == 0);
-#ifdef JW_OS_XYLEM
     printf("app_targets_test (xylem): ok\n");
-#else
-    printf("app_targets_test (stock): ok\n");
-#endif
     return 0;
 }

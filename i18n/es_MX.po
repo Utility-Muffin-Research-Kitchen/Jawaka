@@ -75,10 +75,6 @@ msgstr "%d %s juegos"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d app de Pak Rat"
@@ -556,10 +552,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45 seg"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr "Máximo 5 juegos — deselecciona uno primero"
@@ -664,22 +656,6 @@ msgstr "A: Elegir   B: Atrás"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Encendido/Apagado   X: Tomar para reordenar"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "Desactivación de ADB cancelada"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "Error al desactivar ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr "ADB desactivado"
-
 #: internal/platform/device_mlp1.c
 msgid "ADB disabled, marker removal failed"
 msgstr "ADB desactivado, falló la eliminación del marcador"
@@ -687,18 +663,6 @@ msgstr "ADB desactivado, falló la eliminación del marcador"
 #: internal/platform/device_mlp1.c
 msgid "ADB disabled; USB restart failed"
 msgstr "ADB desactivado; falló el reinicio de USB"
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "Activación de ADB cancelada"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "Error al activar ADB"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr "ADB activado"
 
 #: internal/platform/device_mlp1.c
 msgid "ADB enabled, restore marker failed"
@@ -723,10 +687,6 @@ msgstr "Error de PIN de ADB"
 #: internal/platform/device_mlp1.c
 msgid "ADB support unavailable"
 msgstr "Soporte para ADB no disponible"
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "ADB no disponible en esta plataforma"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1517,14 +1477,6 @@ msgstr "Color"
 msgid "Color Scheme"
 msgstr "Esquema de color"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "Temperatura de color"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "Error al cambiar la temperatura de color"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr "Error de temperatura de color"
@@ -1544,14 +1496,6 @@ msgstr "Temperatura de color neutra para la pantalla externa"
 #: internal/platform/device_mlp1.c
 msgid "Color temperature reset for the external display failed"
 msgstr "Falló el restablecimiento de la temperatura de color para la pantalla externa"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "Temperatura de color no disponible en esta plataforma"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "Temperatura de color no disponible mientras HDMI esté activo"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1948,15 +1892,6 @@ msgstr "Dispositivo no encontrado\n"
 msgid "Digit"
 msgstr "Dígito"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "Desactivar"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr ""
-"¿Desactivar USB ADB y eliminar el marcador de restauración de inicio de Leaf?"
-
 # In-game shortcut bindings.
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
@@ -2099,10 +2034,6 @@ msgid "Enable"
 msgstr "Activar"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "¿Activar USB ADB y restaurarlo al iniciar?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr "Activado"
 
@@ -2129,14 +2060,6 @@ msgstr "Las entradas excluidas no se pueden reordenar"
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "¿Salir del modo de 5 juegos?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "Volver al sistema de fábrica"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr "Error al salir al sistema de fábrica"
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2398,14 +2321,6 @@ msgstr "Cuadrícula"
 msgid "Grid Size"
 msgstr "Tamaño de cuadrícula"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "Salida HDMI"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "Error al cambiar la salida HDMI"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr "Falló la salida HDMI"
@@ -2413,14 +2328,6 @@ msgstr "Falló la salida HDMI"
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr "Falló la salida HDMI: demonio no disponible"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr "Salida HDMI no disponible"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "Salida HDMI no disponible en esta plataforma"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2498,10 +2405,6 @@ msgstr "Accesos rápidos y vibración"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -3060,10 +2963,6 @@ msgid "Network: %s"
 msgstr "Red: %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr "Neutro"
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr "Nunca"
 
@@ -3106,10 +3005,6 @@ msgstr "Sin archivo BIOS"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "Ningún archivo BIOS seleccionado"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr "No hay cable HDMI conectado"
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3540,10 +3435,6 @@ msgid "Pakistan"
 msgstr "Pakistán"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "Solo panel"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr "Contraseña para %s\nStart: Confirmar\nY: Cancelar"
 
@@ -3883,10 +3774,6 @@ msgstr "Reconectar Bluetooth"
 msgid "Recording"
 msgstr "Grabando"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "Acceso rápido para grabar"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "Actualizar"
@@ -3988,10 +3875,6 @@ msgstr "Eliminando datos retenidos de Pak Rat"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "Reordenar"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "Reparar"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -5049,10 +4932,6 @@ msgstr "Almacenamiento pausado, "
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "Intensidad"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "Estirar"
 
 #: internal/settings/settings.c
 msgid "Strong"

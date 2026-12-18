@@ -26,15 +26,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include "internal/platform/power_request.h"
-#include "internal/platform/stock_volume.h"
 #include "internal/platform/game_display.h"
 #include "internal/platform/weston_initd.h"
 #include "internal/platform/mlp1_adb.h"
 #include "internal/platform/perf_policy.h"
 #include "internal/power/power_hard_cut.h"
-#ifdef JW_OS_XYLEM
-/* OS=xylem: the parts stock's vendor services did. Each seam below is marked
-   JW_OS_XYLEM; everything else is the same board on both kernels. */
+/* The parts stock's vendor services did (device_mlp1_xylem.h). */
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/wifi.h"
 #include "internal/storage/boot_sector.h"
@@ -42,7 +39,6 @@
 #include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_radio.h"
 #include <sys/mount.h>
-#endif
 #include <linux/i2c-dev.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -61,19 +57,8 @@
    minimum clamp the dimmest the user can select is raw 60 - reliably lit with
    headroom above the marginal 56-58 zone, yet still dimmer than the original
    raw-65 floor for night use. Percents below 5% (raw 56-59) are clamped away. */
-#ifdef JW_OS_XYLEM
 /* On xylem the range follows the device tree's brightness table, which the
    backlight's max_brightness names (xylem_board.c). */
-#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) \
-    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_min)
-#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) \
-    (jw_xylem_board_backlight_range(NULL, (max_raw))->raw_max)
-#else
-#define JW_MLP1_BACKLIGHT_RAW_MIN 56
-#define JW_MLP1_BACKLIGHT_RAW_MAX 135
-#define JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MIN
-#define JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) JW_MLP1_BACKLIGHT_RAW_MAX
-#endif
 
 /* Stock's userspace daemon (/loong/loong_power) watches the charger and refuses
    any backlight below raw 70: on a plug OR unplug transition it slams anything
@@ -87,24 +72,12 @@
    clamp UP to its floor while charging and restore the user's value on unplug.
    Writing exactly 70 is the point: it satisfies stock, so the two daemons never
    fight over the node. */
-#define JW_MLP1_BACKLIGHT_CHARGE_MIN_RAW 70
 #define JW_MLP1_CHARGE_SETTLE_MS 600
 #define JW_MLP1_CHARGE_POLL_MS 400
 
-#ifdef JW_OS_XYLEM
 #define JW_MLP1_BACKLIGHT_BRIGHTNESS jw_mlp1_xylem_backlight("brightness")
 #define JW_MLP1_BACKLIGHT_ACTUAL jw_mlp1_xylem_backlight("actual_brightness")
 #define JW_MLP1_BACKLIGHT_MAX jw_mlp1_xylem_backlight("max_brightness")
-#else
-#define JW_MLP1_BACKLIGHT_DIR "/sys/class/backlight/backlight"
-#define JW_MLP1_BACKLIGHT_BRIGHTNESS JW_MLP1_BACKLIGHT_DIR "/brightness"
-/* FB_BLANK control: 0 = unblank (on), 4 = powerdown (off). Independent of the
-   brightness value, so blanking/unblanking preserves the user's brightness and
-   loong_power doesn't fight it (unlike direct brightness writes to 0). */
-#define JW_MLP1_BACKLIGHT_BL_POWER JW_MLP1_BACKLIGHT_DIR "/bl_power"
-#define JW_MLP1_BACKLIGHT_ACTUAL JW_MLP1_BACKLIGHT_DIR "/actual_brightness"
-#define JW_MLP1_BACKLIGHT_MAX JW_MLP1_BACKLIGHT_DIR "/max_brightness"
-#endif
 
 #define JW_MLP1_CPUFREQ_POLICY "/sys/devices/system/cpu/cpufreq/policy0"
 #define JW_MLP1_SCHEDUTIL_RATE_LIMIT_US 50000
@@ -113,23 +86,12 @@
 #define JW_MLP1_SOC_TEMP "/sys/class/thermal/thermal_zone0/temp"
 
 #define JW_MLP1_LOONG_DB_PATH "/oem/loong/loong.db"
-/* Read once to tell LoongOS 1.4's volume names and scale from 1.3's. */
-#define JW_MLP1_LOONG_SERVICE_PATH "/loong/loong_service"
 #define JW_MLP1_STOCK_CFG_DIR "/oem/loong/record/config"
 #define JW_MLP1_POWER_CFG "/oem/loong/record/config/loong_power.cfg"
 #define JW_MLP1_POWER_DAEMON "loong_power"
 
 #define JW_MLP1_PACTL_GET_VOLUME "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null"
 #define JW_MLP1_PACTL_SET_VOLUME "pactl set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null"
-#define JW_MLP1_PACTL_GET_DEFAULT_SINK "pactl get-default-sink 2>/dev/null"
-#define JW_MLP1_PACTL_SET_DEFAULT_RK817 \
-    "pactl set-default-sink alsa_output.platform-rk817-sound.stereo-fallback 2>/dev/null"
-#define JW_MLP1_PACTL_SET_DEFAULT_HDMI \
-    "pactl set-default-sink hdmi_out 2>/dev/null"
-#define JW_MLP1_PACTL_RK817_SINK "alsa_output.platform-rk817-sound.stereo-fallback"
-/* The HDMI sink jawakad loads on demand (device=hw:0,0 sink_name=hdmi_out); the
-   vendor udev-detect name is never produced on this build, so we own the name. */
-#define JW_MLP1_PACTL_HDMI_SINK "hdmi_out"
 /* USB-C audio. The OTG port role-switches to host on its own when a device is
    attached and snd_usb_audio binds it as a new ALSA card, but Leaf's trimmed
    pulse-default.pa has no module-udev-detect, so pulse never learns about it.
@@ -137,43 +99,8 @@
    turning udev-detect on — that would duplicate both the rk817 sink (already
    loaded statically as alsa_output.hw_1_0) and the HDMI sink we manage here. */
 #define JW_MLP1_PACTL_USB_SINK "usb_out"
-#define JW_MLP1_PACTL_SET_DEFAULT_USB \
-    "pactl set-default-sink usb_out 2>/dev/null"
-#define JW_MLP1_PLAYBACK_PATH_CMD "amixer -c 1 cget numid=13 2>/dev/null"
-#define JW_MLP1_PLAYBACK_PATH_SPK "amixer -c 1 cset numid=13 2 >/dev/null 2>&1"
-#define JW_MLP1_PLAYBACK_PATH_HP  "amixer -c 1 cset numid=13 3 >/dev/null 2>&1"
-#define JW_MLP1_PLAYBACK_PATH_BT  "amixer -c 1 cset numid=13 5 >/dev/null 2>&1"
-/* Playback Path item #0 = OFF: disconnects the codec output stage. Used to mute
-   before suspend so the powered-but-idle analog output doesn't hiss. */
-#define JW_MLP1_PLAYBACK_PATH_OFF "amixer -c 1 cset numid=13 0 >/dev/null 2>&1"
 #define JW_MLP1_HP_JACK_CMD "amixer -c 1 cget numid=1 2>/dev/null"
 #define JW_MLP1_HDMI_STATUS "/sys/class/drm/card0-HDMI-A-1/status"
-/* External speaker amp enable (0 = off, 1 = on). Stock loong_service drives it;
-   in Leaf mode jawakad does (see jw__mlp1_speaker_gate_sync). */
-#define JW_MLP1_SPK_CTL "/sys/kernel/powerCtrl/spk_ctl"
-#define JW_MLP1_RK817_PCM_STATUS "/proc/asound/card1/pcm0p/sub0/status"
-/* Every rk817 player opens this node, and inotify reports each open and close
-   (devtmpfs delivers the events). The speaker gate follows them. */
-#define JW_MLP1_RK817_PCM_DEV "/dev/snd/pcmC1D0p"
-/* Without a watch (the node missing), poll the PCM state this often instead
-   and try to arm the watch again. */
-#define JW_MLP1_SPK_GATE_FALLBACK_POLL_MS 1000
-
-/* The rk817 DAC (ALSA numid=16) is the dominant hardware loudness control and is
-   pinned to a fixed level at boot (platform.d/00-audio-init.sh). The user-facing
-   volume runs through PulseAudio's software sink volume above. PulseAudio can,
-   however, drift this hardware element low (we have seen it stuck at 0 = muted
-   and at ~167 = barely audible), leaving the speaker silent no matter the sink %.
-   This self-heal re-asserts the pin whenever it has fallen below it. 222 is what
-   stock's loudest volume level (14 via /sys/kernel/rk817/volume) sets, so Leaf
-   at 100% matches stock at max. Keep the value (222) in sync with
-   00-audio-init.sh. */
-#define JW_MLP1_DAC_PIN 222
-#define JW_MLP1_ENSURE_DAC_FLOOR \
-    "v=$(amixer -c 1 cget numid=16 2>/dev/null | " \
-    "sed -n 's/.*: values=\\([0-9]*\\).*/\\1/p' | head -1); " \
-    "if [ -n \"$v\" ] && [ \"$v\" -lt 222 ]; then " \
-    "amixer -c 1 cset numid=16 222,222 >/dev/null 2>&1; fi"
 /* Suspend/resume the PulseAudio sink around a system suspend. Suspending the sink
    closes the ALSA device, which powers the codec output stage down through the
    driver's DAPM sequence (pop-free, unlike an amixer Playback Path switch) - the
@@ -182,43 +109,22 @@
    `echo mem` otherwise leaves the sink and its ALSA device stale = silent). */
 #define JW_MLP1_PA_SUSPEND_SINK "pactl suspend-sink @DEFAULT_SINK@ 1 >/dev/null 2>&1"
 #define JW_MLP1_PA_RESUME_SINK  "pactl suspend-sink @DEFAULT_SINK@ 0 >/dev/null 2>&1"
-/* The rk817 headphone output amp has no external gate (unlike the speaker's
-   spk_ctl), so it stays biased through `echo mem` and hisses once the SoC's I2S
-   clocks stop. The codec's Playback Path control (numid=13) is a no-op at the
-   register level, so it cannot power the amp down. Instead power down just the
-   analog headphone stage over i2c (bus 0, addr 0x20): AHP_CFG0 0x3d=0xe0 and its
-   charge pump AHP_CP 0x3f=0x09 — the same values the codec driver uses, so it is
-   pop-free. It touches ONLY the headphone amp, not the shared DAC
-   (DDAC_MUTE_MIXCTL/ADAC_CFG1), so the speaker path (same DAC) is unaffected.
-   An earlier attempt muted the DAC in this path and lost PulseAudio, but that
-   was the wake-time RLIMIT_RTTIME kill (the refill after resume ran at sleep
-   clocks), not the mute: muting the DAC under a live stream leaves PulseAudio's
-   realtime thread at ~110 ms of its budget (measured 2026-09-28). The two register values are read and restored on
-   resume (see the SLEEP action). */
-#define JW_MLP1_HP_POWERDOWN \
-    "i2cset -f -y 0 0x20 0x3d 0xe0 >/dev/null 2>&1; " \
-    "i2cset -f -y 0 0x20 0x3f 0x09 >/dev/null 2>&1"
-#define JW_MLP1_WIFI_PROC "/proc/net/wireless"
 #define JW_MLP1_SECONDARY_SOURCE_ID "secondary_sd"
 #define JW_MLP1_SECONDARY_LABEL "Secondary SD"
 #define JW_MLP1_LAUNCHER_SOURCE_ID "launcher_sd"
 #define JW_MLP1_LAUNCHER_LABEL "Launcher SD"
 #define JW_MLP1_FSCK_FAT "/usr/sbin/fsck.fat"
-#ifdef JW_OS_XYLEM
 #define JW_MLP1_FSCK_EXFAT "/usr/sbin/fsck.exfat"
-#endif
 #define JW_MLP1_STORAGE_DEBOUNCE_MS 750
-
-/* The stock loong_light daemon owns the AW20036 LED ring. It reads this JSON
-   config and applies it on SIGUSR1 (write cfg, then signal). We cooperate with
-   it rather than fighting its refresh loop. */
-#define JW_MLP1_LED_CFG  "/oem/loong/record/config/loong_light.cfg"
-#define JW_MLP1_LED_DAEMON "loong_light"
 
 /* ADB paths and commands: see mlp1_adb.h. */
 #define JW_MLP1_ADB_MARKER_FILE "adb-enabled"
 #define JW_MLP1_BOOT_SPLASH_DISABLED_FILE "boot-splash-disabled"
 
+#define JW_MLP1_SPK_CTL "/sys/kernel/powerCtrl/spk_ctl"
+#define JW_MLP1_SPK_GATE_FALLBACK_POLL_MS 1000
+#define JW_MLP1_RK817_PCM_DEV "/dev/snd/pcmC1D0p"
+#define JW_MLP1_RK817_PCM_STATUS "/proc/asound/card1/pcm0p/sub0/status"
 /* Run a shell command via /bin/sh -c (for commands with arguments/pipes). */
 static int jw__exec_shell(const char *cmd) {
     pid_t pid = fork();
@@ -254,11 +160,9 @@ typedef struct {
     int last_ac_online;
     bool resume_mount_repair_pending;
     long long resume_mount_repair_at_ms;
-#ifdef JW_OS_XYLEM
     /* The second slot's card was taken out (a remove uevent) since the last
        storage tick, so a mount of it is of a device that's gone. */
     bool secondary_removed;
-#endif
 } jw_mlp1_platform_data;
 
 static int (*s_event_opend)(const char *id);
@@ -276,7 +180,6 @@ static bool jw__mlp1_test_sound_active(void);
 static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]);
 static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
                                      jw_platform_result *out);
-static void jw__mlp1_sync_sound_volume(jw_platform_audio_output output, int percent);
 static int jw__mlp1_get_bluealsa_volume_percent(void);
 static int jw__mlp1_set_bluealsa_volume_percent(int percent);
 static int jw__mlp1_apply_power_cfg_live(void);
@@ -287,8 +190,6 @@ static int jw__mlp1_jack_input_state(void);
 static bool jw__mlp1_bt_audio_present(void);
 static jw_platform_audio_output jw__mlp1_desired_audio_output(bool allow_hdmi);
 static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx);
-static void jw__mlp1_pcm_watch_arm(void);
-static void jw__mlp1_speaker_gate_sync(bool force);
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason);
 
 /* The user's Refresh Rate setting (60/100/120), cached when set so the HDMI apply
@@ -307,6 +208,9 @@ static int s_mlp1_hdmi_mode = -1;
    platform-status without re-reading the ramp. */
 static int s_mlp1_color_temp_k = -1;
 
+static int s_mlp1_pcm_watch_fd = -1;
+static long long s_mlp1_gate_polled_ms = -1;
+static int s_mlp1_pcm_watch_wd = -1;
 static long long jw__monotonic_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
@@ -322,43 +226,9 @@ static bool jw__mlp1_source_is_secondary(const char *source_id) {
 
 static void jw__mlp1_secondary_mount(const jw_platform_context *ctx,
                                      char *out, size_t out_size) {
-#ifdef JW_OS_XYLEM
     /* xylem: the second slot has one mount point; nothing swaps. */
     (void)ctx;
     snprintf(out, out_size, "%s", jw_mlp1_xylem_secondary_mount());
-#else
-    const char *primary = ctx && ctx->sdcard_root[0]
-                              ? ctx->sdcard_root : "/mnt/sdcard";
-    const char *paths = getenv("SDCARD_PATHS");
-    if (paths && paths[0]) {
-        const char *cursor = paths;
-        while (*cursor) {
-            const char *separator = strchr(cursor, ':');
-            size_t length = separator ? (size_t)(separator - cursor)
-                                      : strlen(cursor);
-            bool known_mount =
-                (length == strlen("/mnt/sdcard") &&
-                 strncmp(cursor, "/mnt/sdcard", length) == 0) ||
-                (length == strlen("/media/sdcard1") &&
-                 strncmp(cursor, "/media/sdcard1", length) == 0);
-            if (known_mount &&
-                !(strlen(primary) == length &&
-                  strncmp(cursor, primary, length) == 0) &&
-                length + 1u <= out_size) {
-                memcpy(out, cursor, length);
-                out[length] = '\0';
-                return;
-            }
-            if (!separator) {
-                break;
-            }
-            cursor = separator + 1;
-        }
-    }
-    snprintf(out, out_size, "%s",
-             strcmp(primary, "/media/sdcard1") == 0
-                 ? "/mnt/sdcard" : "/media/sdcard1");
-#endif
 }
 
 static bool jw__mlp1_mount_lookup(const char *wanted_mount,
@@ -485,7 +355,6 @@ static bool jw__mlp1_device_repair_held(const char *device) {
 
 static int jw__mlp1_remount_exec(const char *mount) {
     char device[256] = "";
-#ifdef JW_OS_XYLEM
     /* xylem: only the second slot's card. Its only caller here is the
        secondary mount; stock's resume repair of the launcher card does not
        run on xylem. */
@@ -493,14 +362,6 @@ static int jw__mlp1_remount_exec(const char *mount) {
         !jw__mlp1_mount_lookup(mount, device, sizeof(device))) {
         return -1;
     }
-#else
-    if (!mount ||
-        (strcmp(mount, "/mnt/sdcard") != 0 &&
-         strcmp(mount, "/media/sdcard1") != 0) ||
-        !jw__mlp1_mount_lookup(mount, device, sizeof(device))) {
-        return -1;
-    }
-#endif
 
     if (!jw__mlp1_mount_has_option(mount, "noexec")) {
         return 0;
@@ -521,7 +382,6 @@ static bool jw__mlp1_secondary_device(const jw_platform_context *ctx,
     if (jw__mlp1_mount_lookup(secondary_mount, out, out_size)) {
         return true;
     }
-#ifdef JW_OS_XYLEM
     /* xylem: the card in the second slot, found by its controller, and never
        the one the launcher root is on. */
     if (ctx && ctx->sdcard_root[0]) {
@@ -532,20 +392,6 @@ static bool jw__mlp1_secondary_device(const jw_platform_context *ctx,
         strcmp(out, primary_device) != 0) {
         return true;
     }
-#else
-    if (ctx && ctx->sdcard_root[0]) {
-        (void)jw__mlp1_mount_lookup(ctx->sdcard_root, primary_device,
-                                    sizeof(primary_device));
-    }
-    const char *candidates[] = {"/dev/mmcblk1p1", "/dev/mmcblk3p1"};
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (access(candidates[i], F_OK) == 0 &&
-            strcmp(candidates[i], primary_device) != 0) {
-            snprintf(out, out_size, "%s", candidates[i]);
-            return true;
-        }
-    }
-#endif
     if (out && out_size > 0) {
         out[0] = '\0';
     }
@@ -591,7 +437,6 @@ static bool jw__mlp1_storage_busy(const jw_platform_context *ctx) {
     return false;
 }
 
-#ifdef JW_OS_XYLEM
 /* An exFAT volume on device, by its boot sector (boot_sector.h). */
 static bool jw__mlp1_device_is_exfat(const char *device) {
     unsigned char sector[512];
@@ -602,9 +447,7 @@ static bool jw__mlp1_device_is_exfat(const char *device) {
     }
     return got == (ssize_t)sizeof(sector) && jw_storage_boot_sector_is_exfat(sector);
 }
-#endif
 
-#ifdef JW_OS_XYLEM
 /* xylem has no automounter to unmount a card taken out, as stock's does: its
    mount stays, on a device that's gone, and the next card put in gets the
    same name (mmcblk2p1), so it reads as mounted and is never mounted itself.
@@ -622,7 +465,6 @@ static void jw__mlp1_drop_removed_secondary(jw_platform_context *ctx) {
                     mount, strerror(errno));
     }
 }
-#endif
 
 static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
     char mount[PATH_MAX];
@@ -644,7 +486,6 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
         return -1;
     }
 
-#ifdef JW_OS_XYLEM
     /* xylem: a card a computer formatted exFAT, as most cards over 32 GB
        come, as well as FAT. The OS's boot mount (/etc/init.d/storage) takes
        both; this is a card put in after boot. The FAT mount's options below,
@@ -656,7 +497,6 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
                  "%s %s >/dev/null 2>&1", device, mount);
         return jw__exec_shell(command);
     }
-#endif
     snprintf(command, sizeof(command),
              "mount -t vfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
              "fmask=0022,dmask=0022,iocharset=utf8,shortname=mixed,"
@@ -721,7 +561,6 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     data->last_present = jw__mlp1_block_present(ctx) ? 1 : 0;
     data->last_mounted = jw__mlp1_mount_is_active(ctx) ? 1 : 0;
     ctx->backend_data = data;
-#ifdef JW_OS_XYLEM
     /* No loong_power, so no charge floor to keep: the charger poll in the
        storage tick never runs (see jw__mlp1_apply_charge_brightness). */
     data->charge_poll_next_ms = INT64_MAX;
@@ -734,16 +573,13 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
        second panel: a board with one never pays for the question. */
     ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
                                     jw_xylem_display_screens_offered();
-#endif
     return 0;
 }
 
 static void jw__mlp1_bt_monitor_stop(void);
 
 static void jw__mlp1_shutdown(jw_platform_context *ctx) {
-#ifdef JW_OS_XYLEM
     jw_mlp1_xylem_shutdown();
-#endif
     jw__mlp1_bt_monitor_stop();
     jw_mlp1_platform_data *data = ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
     if (data) {
@@ -968,9 +804,6 @@ static void jw__mlp1_get_performance_status(jw_platform_context *ctx,
 
     out->supported = out->domains[JW_PLATFORM_PERF_DOMAIN_CPU].supported &&
                      out->domains[JW_PLATFORM_PERF_DOMAIN_GPU].supported
-#ifndef JW_OS_XYLEM
-                     && out->domains[JW_PLATFORM_PERF_DOMAIN_DMC].supported
-#endif
                      ;
     snprintf(out->message, sizeof(out->message), "%s",
              out->supported ? "performance ready" : "performance partially unavailable");
@@ -1073,7 +906,6 @@ static void jw__mlp1_apply_performance(jw_platform_context *ctx,
     (void)ctx;
     char message[JW_PLATFORM_MAX_MESSAGE];
     for (int i = 0; i < JW_PLATFORM_PERF_DOMAIN_COUNT; i++) {
-#ifdef JW_OS_XYLEM
         /* Mainline has no driver for the RK356x memory controller: the memory
            clock stays as the boot loader left it, and a profile is the CPU
            and the GPU. */
@@ -1081,7 +913,6 @@ static void jw__mlp1_apply_performance(jw_platform_context *ctx,
             access(JW_MLP1_DMC_DEVFREQ, F_OK) != 0) {
             continue;
         }
-#endif
         message[0] = '\0';
         if (jw__mlp1_apply_perf_domain((jw_platform_perf_domain)i,
                                        &request->domains[i],
@@ -1142,35 +973,14 @@ static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
 /* Map raw backlight value (56-135; on xylem the table's range) to 0-100% for
    the user-facing OSD. */
 static int jw__brightness_raw_to_percent(int raw, int max_raw) {
-#ifdef JW_OS_XYLEM
     return jw_xylem_backlight_raw_to_percent(
         jw_xylem_board_backlight_range(NULL, max_raw), raw);
-#else
-    (void)max_raw;
-    if (raw < 0) {
-        return -1;
-    }
-    if (raw <= JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) return 0;
-    if (raw >= JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw)) return 100;
-
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
-    return ((raw - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw)) * 100 + range / 2) / range;
-#endif
 }
 
 /* Map 0-100% OSD value to the usable raw range (56-135; on xylem the table's). */
 static int jw__brightness_percent_to_raw(int percent, int max_raw) {
-#ifdef JW_OS_XYLEM
     return jw_xylem_backlight_percent_to_raw(
         jw_xylem_board_backlight_range(NULL, max_raw), percent);
-#else
-    (void)max_raw;
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
-
-    int range = JW_MLP1_BACKLIGHT_RAW_MAX_FOR(max_raw) - JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw);
-    return JW_MLP1_BACKLIGHT_RAW_MIN_FOR(max_raw) + (percent * range + 50) / 100;
-#endif
 }
 
 static int jw__mlp1_get_brightness_percent(void) {
@@ -1180,25 +990,6 @@ static int jw__mlp1_get_brightness_percent(void) {
         raw = jw__read_int_file(JW_MLP1_BACKLIGHT_BRIGHTNESS);
     }
     return jw__brightness_raw_to_percent(raw, max_raw);
-}
-
-static int jw__read_command_line(const char *cmd, char *out, size_t out_size) {
-    if (!cmd || !out || out_size == 0) {
-        return -1;
-    }
-    out[0] = '\0';
-    FILE *fp = popen(cmd, "r");
-    if (!fp) {
-        return -1;
-    }
-    char *line = fgets(out, (int)out_size, fp);
-    int close_rc = pclose(fp);
-    if (!line || close_rc == -1) {
-        out[0] = '\0';
-        return -1;
-    }
-    out[strcspn(out, "\r\n")] = '\0';
-    return out[0] ? 0 : -1;
 }
 
 static int jw__parse_percent_from_stream(FILE *fp) {
@@ -1255,9 +1046,7 @@ static int jw__mlp1_get_volume_percent(void) {
 
 static int jw__mlp1_read_volume_percent(void) {
     jw_platform_audio_output output = jw__mlp1_get_audio_output();
-#ifdef JW_OS_XYLEM
     output = JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;   /* every output is the default sink */
-#endif
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         int bt_percent = jw__mlp1_get_bluealsa_volume_percent();
         if (bt_percent >= 0) {
@@ -1296,77 +1085,17 @@ static int jw__mlp1_set_volume_percent(int percent) {
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
 
-#ifdef JW_OS_XYLEM
     /* The sink volume alone: no numid=16 DAC floor (no such control on the
        mainline codec) and no loong.db mirror. Leaf's database keeps the level. */
-    {
-        char xylem_cmd[128];
-        snprintf(xylem_cmd, sizeof(xylem_cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
-        if (jw__exec_shell(xylem_cmd) != 0) {
-            jw_mlp1_xylem_volume_refused(percent);
-            return -1;
-        }
-        jw_mlp1_xylem_volume_refused(-1);
-        jw__mlp1_volume_cache_set(percent);
-        return 0;
+    char xylem_cmd[128];
+    snprintf(xylem_cmd, sizeof(xylem_cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
+    if (jw__exec_shell(xylem_cmd) != 0) {
+        jw_mlp1_xylem_volume_refused(percent);
+        return -1;
     }
-#endif
-    jw_platform_audio_output output = jw__mlp1_get_audio_output();
-    int rc;
-    if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
-        rc = jw__mlp1_set_bluealsa_volume_percent(percent);
-        if (rc == 0) {
-            jw__mlp1_sync_sound_volume(output, percent);
-            jw__mlp1_volume_cache_set(percent);
-        }
-        return rc == 0 ? 0 : -1;
-    }
-
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
-    rc = jw__exec_shell(cmd);
-
-    /* Safety net: ensure the hardware DAC has not been left stuck low/muted,
-       which would silence the speaker regardless of the sink %. Re-assert the
-       boot pin if it has drifted below it. Best-effort; its result does not
-       affect whether the volume change itself succeeded. */
-    (void)jw__exec_shell(JW_MLP1_ENSURE_DAC_FLOOR);
-
-    if (rc == 0) {
-        jw__mlp1_sync_sound_volume(output, percent);
-        jw__mlp1_volume_cache_set(percent);
-    }
-    return rc == 0 ? 0 : -1;
-}
-
-static void jw__mlp1_get_wifi_status(jw_platform_status *out) {
-    FILE *fp = fopen(JW_MLP1_WIFI_PROC, "r");
-    if (!fp) {
-        return;
-    }
-
-    char line[256];
-    /* Skip header lines */
-    if (!fgets(line, sizeof(line), fp)) { fclose(fp); return; }
-    if (!fgets(line, sizeof(line), fp)) { fclose(fp); return; }
-
-    /* Data line: " wlan0: 0000   95.   23.    0. ..." */
-    if (fgets(line, sizeof(line), fp)) {
-        int link = 0;
-        if (sscanf(line, " %*[^:]: %*d %d.", &link) == 1) {
-            out->wifi_connected = (link > 0) ? 1 : 0;
-            if (link <= 0) {
-                out->wifi_strength = 0;
-            } else if (link < 40) {
-                out->wifi_strength = 1;
-            } else if (link < 70) {
-                out->wifi_strength = 2;
-            } else {
-                out->wifi_strength = 3;
-            }
-        }
-    }
-    fclose(fp);
+    jw_mlp1_xylem_volume_refused(-1);
+    jw__mlp1_volume_cache_set(percent);
+    return 0;
 }
 
 static void jw__loong_load(void) {
@@ -1531,12 +1260,6 @@ static int jw__mlp1_adb_marker_path(jw_platform_context *ctx,
                                       out, out_size);
 }
 
-static bool jw__mlp1_adb_intent_enabled(jw_platform_context *ctx) {
-    char path[JW_PLATFORM_MAX_PATH];
-    return jw__mlp1_adb_marker_path(ctx, path, sizeof(path)) == 0 &&
-           access(path, F_OK) == 0;
-}
-
 static int jw__mlp1_set_adb_intent(jw_platform_context *ctx, bool enabled) {
     char path[JW_PLATFORM_MAX_PATH];
     if (jw__mlp1_adb_marker_path(ctx, path, sizeof(path)) != 0) {
@@ -1564,14 +1287,6 @@ static int jw__mlp1_boot_splash_disabled_path(jw_platform_context *ctx,
     return jw__mlp1_state_marker_path(ctx, "UMRK_BOOT_SPLASH_DISABLED_PATH",
                                       JW_MLP1_BOOT_SPLASH_DISABLED_FILE,
                                       out, out_size);
-}
-
-static bool jw__mlp1_boot_splash_enabled(jw_platform_context *ctx) {
-    char path[JW_PLATFORM_MAX_PATH];
-    if (jw__mlp1_boot_splash_disabled_path(ctx, path, sizeof(path)) != 0) {
-        return true;
-    }
-    return access(path, F_OK) != 0;
 }
 
 static int jw__mlp1_set_boot_splash(jw_platform_context *ctx, bool enabled) {
@@ -1605,78 +1320,7 @@ static int jw__mlp1_set_boot_splash(jw_platform_context *ctx, bool enabled) {
    = write the override; 60 Hz = remove it (Weston falls back to the stock 60 Hz
    preferred mode). The override lives on rootfs and persists across reboots,
    so no boot hook is needed — Weston reads it at S49 every boot. */
-#define JW_MLP1_WESTON_STOCK_INI    "/etc/xdg/weston/weston.ini"
 #define JW_MLP1_WESTON_OVERRIDE_INI "/userdata/root/.config/weston.ini"
-/* Stock 720x960 panel timing held constant; only the pixel clock scales with
-   the target rate. htotal*vtotal = 769*1018 = 782842 px/frame, so the dot clock
-   (MHz) = 782842 * hz / 1e6 (100->78.28, 120->93.94). -hsync -vsync
-   matches the panel's stock mode flags. Driver+panel verified clean to 120 Hz on
-   the MLP1; 110 is the highest rate that logged zero VOP errors, so 100 sits
-   inside the clean range (120 logs one POST_BUF_EMPTY at the modeset only). */
-#define JW_MLP1_PANEL_PX_PER_FRAME 782842.0
-#ifndef JW_OS_XYLEM   /* xylem's rates are the OS's (xylem_display.h) */
-static void jw__mlp1_weston_mode_line(int hz, char *buf, size_t n) {
-    double clk = (JW_MLP1_PANEL_PX_PER_FRAME * (double)hz) / 1.0e6;
-    snprintf(buf, n,
-             "mode=%.2f 720 735 749 769 960 990 998 1018 -hsync -vsync\n", clk);
-}
-
-/* Build the override from the stock config: copy it verbatim, drop any
-   pre-existing `mode=` line (so re-toggling never duplicates), and append the
-   modeline for the target rate. [output] is the stock file's last section, so
-   EOF == inside it. Written via a temp + rename so a partial write never breaks
-   the boot. */
-static int jw__mlp1_write_weston_override(int hz) {
-    FILE *in = fopen(JW_MLP1_WESTON_STOCK_INI, "r");
-    if (!in) {
-        return -1;
-    }
-    char tmp[PATH_MAX];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", JW_MLP1_WESTON_OVERRIDE_INI);
-    if (jw__mkdir_parent(tmp) != 0) {
-        fclose(in);
-        return -1;
-    }
-    FILE *out = fopen(tmp, "w");
-    if (!out) {
-        fclose(in);
-        return -1;
-    }
-    char line[512];
-    int ok = 1;
-    while (fgets(line, sizeof(line), in)) {
-        const char *s = line;
-        while (*s == ' ' || *s == '\t') {
-            s++;
-        }
-        if (strncmp(s, "mode=", 5) == 0) {
-            continue;
-        }
-        if (fputs(line, out) < 0) {
-            ok = 0;
-            break;
-        }
-    }
-    char mode_line[96];
-    jw__mlp1_weston_mode_line(hz, mode_line, sizeof(mode_line));
-    if (ok && fputs(mode_line, out) < 0) {
-        ok = 0;
-    }
-    fclose(in);
-    if (fclose(out) != 0) {
-        ok = 0;
-    }
-    if (!ok) {
-        unlink(tmp);
-        return -1;
-    }
-    if (rename(tmp, JW_MLP1_WESTON_OVERRIDE_INI) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    return 0;
-}
-#endif
 
 /* ── Color temperature (DRM CRTC gamma LUT) ─────────────────────────────
    The RK3566 VOP2 exposes a per-CRTC GAMMA_LUT (1024 entries here). We found no
@@ -1868,44 +1512,6 @@ static int jw__mlp1_set_color_temp(int kelvin) {
     return rc;
 }
 
-static int jw__mlp1_get_color_temp(void) {
-    return s_mlp1_color_temp_k;
-}
-
-#ifndef JW_OS_XYLEM
-static int jw__mlp1_set_refresh_rate(int hz) {
-    s_mlp1_target_refresh_hz = hz;
-    /* Persist the panel modeline regardless, so the internal screen uses this
-       rate now (panel active) and later when HDMI is turned off. */
-    if (hz > 60) {
-        if (jw__mlp1_write_weston_override(hz) != 0) {
-            return -1;
-        }
-    } else {
-        if (unlink(JW_MLP1_WESTON_OVERRIDE_INI) != 0 && errno != ENOENT) {
-            return -1;
-        }
-    }
-
-    /* If the TV is the active output, re-apply the HDMI mode at the new rate
-       (1080p120 vs the crisp 720p60) rather than restarting onto the panel. */
-    if (jw__mlp1_hdmi_tv_active()) {
-        return jw__mlp1_set_hdmi_output(s_mlp1_hdmi_mode);
-    }
-
-    /* Restart Weston so it re-reads the config at the new mode, then drop the
-       launcher AND the OSD so jawakad respawns fresh ones that reconnect to the
-       new compositor and repaint (both Wayland clients black-screen across a
-       restart). The OSD also exits by itself once Weston goes; the kill is the
-       backstop for one that has not noticed yet.
-       Detached child so the action returns to the caller immediately. Double-fork
-       so the grandchild reparents to init and is auto-reaped (no zombie). */
-    (void)jw_weston_initd_spawn_detached(
-        JW_WESTON_INITD("restart") "; sleep 1; "
-        "kill -9 $(pgrep -x jawaka-launcher) $(pgrep -x jawaka-osd) 2>/dev/null");
-    return 0;
-}
-#endif
 
 /* ── HDMI output ──────────────────────────────────────────────────────────
    The vendor-patched Weston DRM backend exposes env knobs + a live command file
@@ -2356,140 +1962,6 @@ static int jw__mlp1_update_display_param(int seconds) {
     return rc;
 }
 
-static const char *jw__mlp1_sound_output_key(jw_platform_audio_output output) {
-    switch (output) {
-        case JW_PLATFORM_AUDIO_OUTPUT_SPEAKER: return "SPEAKER";
-        case JW_PLATFORM_AUDIO_OUTPUT_HEADSET: return "HEADSET";
-        case JW_PLATFORM_AUDIO_OUTPUT_HDMI: return "HDMI";
-        case JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH: return "BLUETOOTH";
-        /* Without a key here the level is neither restored nor saved: the switch
-           silently keeps whatever the previous output was at, and the first volume
-           press jumps to an unrelated value. */
-        case JW_PLATFORM_AUDIO_OUTPUT_USB: return "USB";
-        default: return NULL;
-    }
-}
-
-/* True once a system_config row (see stock_volume.h) holds want. Only a seen
-   tag is cached; until Leaf's first write sets it, each load asks again. */
-static bool jw__mlp1_sound_tag_is(const char *param, int want, bool *cache) {
-    if (!*cache) {
-        char *value = jw__mlp1_read_system_config(param);
-        *cache = value && atoi(value) == want;
-        free(value);
-    }
-    return *cache;
-}
-
-/* Set after SOUND_PARAM is written, never before: a tag over levels still on
-   the old scale would misread them. If this write fails, the exact percents
-   beside the levels still read first; only a stock session (which drops them)
-   before the next write retries the tag would read the levels on the old
-   scale. */
-static void jw__mlp1_sound_tag_set(const char *param, int value, bool *cache) {
-    if (*cache) {
-        return;
-    }
-    char text[8];
-    snprintf(text, sizeof(text), "%d", value);
-    *cache = jw__mlp1_write_system_config(param, text) == 0;
-}
-
-static bool s_mlp1_sound_levels_tagged = false;
-static bool s_mlp1_sound_audio_levels_tagged = false;
-
-/* 1 or 0 once loong_service has been read; -1 until then. */
-static int s_mlp1_stock_audio_keys = -1;
-
-static bool jw__mlp1_stock_audio_keys(const cJSON *root) {
-    if (s_mlp1_stock_audio_keys < 0) {
-        int found = jw_stock_volume_service_has_audio_keys(JW_MLP1_LOONG_SERVICE_PATH);
-        if (found < 0) {
-            /* Unreadable: a SOUND_PARAM stock 1.4 has saved says as much. */
-            return jw_stock_volume_has_audio_keys(root);
-        }
-        s_mlp1_stock_audio_keys = found;
-    }
-    return s_mlp1_stock_audio_keys == 1;
-}
-
-static jw_stock_volume_scale jw__mlp1_sound_scale(const cJSON *root) {
-    jw_stock_volume_scale scale = {
-        .tagged = jw__mlp1_sound_tag_is(JW_STOCK_VOLUME_SCALE_PARAM,
-                                        JW_STOCK_VOLUME_LEVELS,
-                                        &s_mlp1_sound_levels_tagged),
-        .audio_keys = jw__mlp1_stock_audio_keys(root),
-    };
-    if (scale.audio_keys) {
-        scale.audio_tagged = jw__mlp1_sound_tag_is(JW_STOCK_VOLUME_AUDIO_SCALE_PARAM,
-                                                   JW_STOCK_VOLUME_AUDIO_LEVELS,
-                                                   &s_mlp1_sound_audio_levels_tagged);
-    }
-    return scale;
-}
-
-static void jw__mlp1_tag_sound_levels(const jw_stock_volume_scale *scale) {
-    jw__mlp1_sound_tag_set(JW_STOCK_VOLUME_SCALE_PARAM, JW_STOCK_VOLUME_LEVELS,
-                           &s_mlp1_sound_levels_tagged);
-    if (scale->audio_keys) {
-        jw__mlp1_sound_tag_set(JW_STOCK_VOLUME_AUDIO_SCALE_PARAM,
-                               JW_STOCK_VOLUME_AUDIO_LEVELS,
-                               &s_mlp1_sound_audio_levels_tagged);
-    }
-}
-
-static cJSON *jw__mlp1_load_sound_param(void) {
-    char *current = jw__mlp1_read_system_config("SOUND_PARAM");
-    cJSON *root = current ? cJSON_Parse(current) : NULL;
-    free(current);
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        root = cJSON_CreateObject();
-    }
-    if (!root) {
-        return NULL;
-    }
-
-    (void)jw__json_ensure_number(root, "bgm", 0);
-    (void)jw__json_ensure_number(root, "sysVolume",
-                                 jw__mlp1_stock_audio_keys(root)
-                                     ? JW_STOCK_VOLUME_AUDIO_LEVELS
-                                     : JW_STOCK_VOLUME_LEVELS);
-    (void)jw__json_ensure_number(root, "toneVolume", 10);
-    /* Outputs without a level are left out: jw_stock_volume_get reads them as
-       100%, and adding one here (a "USB" key above all) would change how the
-       others read. jw_stock_volume_put adds them when it writes. */
-    cJSON *devices = cJSON_GetObjectItemCaseSensitive(root, "devices");
-    if (!cJSON_IsObject(devices)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(root, "devices");
-        devices = cJSON_CreateObject();
-        if (!devices || !cJSON_AddItemToObject(root, "devices", devices)) {
-            cJSON_Delete(devices);
-            cJSON_Delete(root);
-            return NULL;
-        }
-    }
-    return root;
-}
-
-static int jw__mlp1_write_sound_param(cJSON *root) {
-    if (!root) {
-        return -1;
-    }
-    char *printed = cJSON_PrintUnformatted(root);
-    if (!printed) {
-        return -1;
-    }
-
-    jw__loong_load();
-    if (s_write_config) {
-        (void)s_write_config("SOUND_PARAM", printed, printed, 1);
-    }
-    int rc = jw__mlp1_write_system_config("SOUND_PARAM", printed);
-    cJSON_free(printed);
-    return rc;
-}
-
 static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) {
     if (!out) {
         return;
@@ -2497,90 +1969,8 @@ static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) 
     for (int i = 0; i < JW_PLATFORM_AUDIO_OUTPUT_COUNT; i++) {
         out[i] = -1;
     }
-#ifdef JW_OS_XYLEM
     /* No SOUND_PARAM in loong.db: no stored per-output levels. PulseAudio
        keeps each sink's. */
-    return;
-#endif
-
-    cJSON *root = jw__mlp1_load_sound_param();
-    if (!root) {
-        return;
-    }
-    jw_stock_volume_scale scale = jw__mlp1_sound_scale(root);
-    for (int i = 0; i < JW_PLATFORM_AUDIO_OUTPUT_COUNT; i++) {
-        const char *key = jw__mlp1_sound_output_key((jw_platform_audio_output)i);
-        if (key) {
-            out[i] = jw_stock_volume_get(root, key, &scale);
-        }
-    }
-    cJSON_Delete(root);
-}
-
-static void jw__mlp1_sync_sound_volume(jw_platform_audio_output output, int percent) {
-    const char *key = jw__mlp1_sound_output_key(output);
-    if (!key) {
-        return;
-    }
-    cJSON *root = jw__mlp1_load_sound_param();
-    if (!root) {
-        return;
-    }
-    const char *keys[JW_PLATFORM_AUDIO_OUTPUT_COUNT];
-    int key_count = 0;
-    for (int i = 0; i < JW_PLATFORM_AUDIO_OUTPUT_COUNT; i++) {
-        const char *k = jw__mlp1_sound_output_key((jw_platform_audio_output)i);
-        if (k) {
-            keys[key_count++] = k;
-        }
-    }
-    /* Every write moves all outputs to stock's scale (0-14, and 0-16 under the
-       AUDIO_ names on LoongOS 1.4), so stock reads Leaf's 100% as its own
-       maximum. */
-    jw_stock_volume_scale scale = jw__mlp1_sound_scale(root);
-    if (jw_stock_volume_put(root, keys, key_count, key, percent, &scale) == 0 &&
-        jw__mlp1_write_sound_param(root) == 0) {
-        jw__mlp1_tag_sound_levels(&scale);
-    }
-    cJSON_Delete(root);
-}
-
-static int jw__mlp1_playback_path(void) {
-    FILE *fp = popen(JW_MLP1_PLAYBACK_PATH_CMD, "r");
-    if (!fp) {
-        return -1;
-    }
-    char line[256];
-    int value = -1;
-    while (fgets(line, sizeof(line), fp)) {
-        if (sscanf(line, " : values=%d", &value) == 1 ||
-            sscanf(line, "  : values=%d", &value) == 1 ||
-            sscanf(line, ": values=%d", &value) == 1) {
-            break;
-        }
-    }
-    pclose(fp);
-    return value;
-}
-
-static bool jw__mlp1_pulse_sink_exists(const char *needle) {
-    if (!needle || !needle[0]) {
-        return false;
-    }
-    FILE *fp = popen("pactl list short sinks 2>/dev/null", "r");
-    if (!fp) {
-        return false;
-    }
-    char line[512];
-    bool found = false;
-    while (fgets(line, sizeof(line), fp)) {
-        if (strstr(line, needle)) {
-            found = true;
-            break;
-        }
-    }
-    pclose(fp);
-    return found;
 }
 
 static bool jw__mlp1_hdmi_connected(void) {
@@ -2784,52 +2174,6 @@ static bool jw__mlp1_usb_audio_ensure_sink(void) {
     return ok;
 }
 
-/* Tearing the USB sink down leaves the analog sink wedged: pulse still reports
-   it RUNNING, streams reattach to it, the codec path is SPK and the DAC is open
-   — and nothing is audible, because the underlying ALSA device is never reopened.
-   Suspending and resuming forces that reopen in place. Deliberately not a module
-   reload: that changes the sink index, and every stream pointed at the old one
-   has to be chased down and moved again. */
-static void jw__mlp1_analog_sink_reset(void) {
-    char sink[256];
-    if (!jw__mlp1_default_audio_sink(sink, sizeof(sink))) {
-        return;
-    }
-    char cmd[640];
-    /* The gap matters. Resuming immediately after the suspend — or straight off
-       the back of the USB sink's unload — reopens into the same wedged state;
-       pulse needs a beat to finish tearing the old device down first. */
-    snprintf(cmd, sizeof(cmd),
-             "pactl suspend-sink %s 1 2>/dev/null; sleep 1; "
-             "pactl suspend-sink %s 0 2>/dev/null",
-             sink, sink);
-    (void)jw__exec_shell(cmd);
-}
-
-/* Drop the USB sink and move any streams back to the analog codec. Unlike HDMI
-   we always unload once the device is gone: the ALSA card disappears with it, so
-   keeping the sink loaded would strand every stream on a dead device. */
-static void jw__mlp1_usb_audio_drop(void) {
-    if (s_mlp1_usb_audio_module < 0) {
-        return;
-    }
-    char sink[256];
-    if (jw__mlp1_default_audio_sink(sink, sizeof(sink))) {
-        char cmd[768];
-        snprintf(cmd, sizeof(cmd),
-                 "pactl set-default-sink %s 2>/dev/null; "
-                 "pactl list short sink-inputs | while read id _rest; do "
-                 "pactl move-sink-input \"$id\" %s 2>/dev/null; done",
-                 sink, sink);
-        (void)jw__exec_shell(cmd);
-    }
-    char cmd[64];
-    snprintf(cmd, sizeof(cmd), "pactl unload-module %d 2>/dev/null",
-             s_mlp1_usb_audio_module);
-    (void)jw__exec_shell(cmd);
-    s_mlp1_usb_audio_module = -1;
-}
-
 /* Escape a string for safe inclusion inside single quotes in a shell command:
    each ' becomes '\''. Everything else (spaces, UTF-8, apostrophes from device
    names like "Eric's AirPods Pro") is passed through literally. */
@@ -3030,53 +2374,11 @@ static int jw__mlp1_set_bluealsa_volume_percent(int percent) {
 }
 
 static unsigned jw__mlp1_get_audio_available_outputs(void) {
-#ifdef JW_OS_XYLEM
     return jw_mlp1_xylem_audio_outputs();
-#endif
-    unsigned mask = JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
-    if (jw__mlp1_headphone_jack_present()) {
-        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
-    }
-    if (jw__mlp1_hdmi_connected() &&
-        jw__mlp1_pulse_sink_exists(JW_MLP1_PACTL_HDMI_SINK)) {
-        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HDMI);
-    }
-    if (jw__mlp1_bt_audio_present() || jw_bt_audio_connected() == 1) {
-        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
-    }
-    /* Offer USB-C whenever the card is present, loading the sink on demand — the
-       card can appear well before anything asks to route to it. */
-    if (jw__mlp1_usb_audio_present() && jw__mlp1_usb_audio_ensure_sink()) {
-        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_USB);
-    }
-    return mask;
 }
 
 static jw_platform_audio_output jw__mlp1_get_audio_output(void) {
-#ifdef JW_OS_XYLEM
     return jw_mlp1_xylem_audio_output();
-#endif
-    int path = jw__mlp1_playback_path();
-    if (path == 5) {
-        return JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH;
-    }
-
-    char sink[256];
-    if (jw__read_command_line(JW_MLP1_PACTL_GET_DEFAULT_SINK, sink, sizeof(sink)) == 0) {
-        if (strstr(sink, "hdmi")) {
-            return JW_PLATFORM_AUDIO_OUTPUT_HDMI;
-        }
-        /* USB-C is a sink swap, not a codec Playback Path change, so it has to be
-           read off the default sink — the rk817 path still says speaker/headset. */
-        if (strstr(sink, JW_MLP1_PACTL_USB_SINK)) {
-            return JW_PLATFORM_AUDIO_OUTPUT_USB;
-        }
-    }
-
-    if (path == 3 || path == 4) {
-        return JW_PLATFORM_AUDIO_OUTPUT_HEADSET;
-    }
-    return JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
 }
 
 static int jw__mlp1_apply_stored_audio_volume(jw_platform_audio_output output) {
@@ -3116,55 +2418,9 @@ static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
     }
 
     int rc = -1;
-#ifdef JW_OS_XYLEM
     /* Mux on HP for both, the speaker switch picks; no Playback Path numid,
        no DAC floor, no other sink to point PulseAudio at. */
     rc = jw_mlp1_xylem_route_audio(output);
-#else
-    switch (output) {
-        case JW_PLATFORM_AUDIO_OUTPUT_SPEAKER:
-        case JW_PLATFORM_AUDIO_OUTPUT_HEADSET: {
-            /* The in-codec Playback Path is the actual speaker/headphone switch,
-               and both are the same PulseAudio sink, so it must run on its own —
-               NOT chained behind the sink-default change, which fails whenever
-               pulse named the sink something other than the descriptive udev
-               name (then '&&' would skip the path write and nothing switches). */
-            rc = jw__exec_shell(output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-                                    ? JW_MLP1_PLAYBACK_PATH_HP
-                                    : JW_MLP1_PLAYBACK_PATH_SPK);
-            /* Best effort: point pulse back at the analog (rk817) sink in case we
-               were on HDMI. Resolve the live sink name rather than hardcoding. */
-            char sink[256];
-            if (jw__mlp1_default_audio_sink(sink, sizeof(sink))) {
-                char cmd[320];
-                snprintf(cmd, sizeof(cmd),
-                         "pactl set-default-sink %s 2>/dev/null", sink);
-                (void)jw__exec_shell(cmd);
-            }
-            (void)jw__exec_shell(JW_MLP1_ENSURE_DAC_FLOOR);
-            break;
-        }
-        case JW_PLATFORM_AUDIO_OUTPUT_HDMI:
-            rc = jw__exec_shell(JW_MLP1_PACTL_SET_DEFAULT_HDMI);
-            break;
-        case JW_PLATFORM_AUDIO_OUTPUT_USB:
-            /* Mute the analog stage so a speaker that is still on the rk817 path
-               doesn't keep playing alongside the headset, then take the sink and
-               drag any live streams across (same move HDMI makes). */
-            (void)jw__exec_shell(JW_MLP1_PLAYBACK_PATH_OFF);
-            rc = jw__exec_shell(
-                JW_MLP1_PACTL_SET_DEFAULT_USB "; "
-                "pactl list short sink-inputs | while read id _rest; do "
-                "pactl move-sink-input \"$id\" " JW_MLP1_PACTL_USB_SINK
-                " 2>/dev/null; done");
-            break;
-        case JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH:
-            rc = jw__exec_shell(JW_MLP1_PLAYBACK_PATH_BT);
-            break;
-        default:
-            break;
-    }
-#endif
 
     if (rc != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
@@ -3311,52 +2567,35 @@ static jw_platform_audio_output jw__mlp1_desired_audio_output(bool allow_hdmi) {
 
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason) {
     (void)ctx;
-#ifdef JW_OS_XYLEM
     /* No speaker gate, playback-node watch, HDMI sink or DAC floor. */
     s_mlp1_volume_cache = -1;
     jw_mlp1_xylem_audio_reconcile(reason);
-    return;
-#endif
-    const char *why = (reason && reason[0]) ? reason : "unknown";
-    /* Switch events can be lost across a suspend; take the kernel's word. Arm
-       the playback-node watch again too, and settle the gate from scratch. */
-    jw__mlp1_jack_resync();
-    jw__mlp1_pcm_watch_arm();
-    jw__mlp1_speaker_gate_sync(true);
-    jw_platform_audio_output target = jw__mlp1_desired_audio_output(true);
-    jw_platform_audio_output current = jw__mlp1_get_audio_output();
-
-    if (target == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
-        jw__mlp1_hdmi_audio_on();
-    }
-
-    jw_platform_result res;
-    jw_platform_result_set(&res, JW_PLATFORM_RESULT_OK, "");
-    if (current != target) {
-        if (jw__mlp1_set_audio_output(target, &res) != 0) {
-            jw_log_warn("audio: reconcile %s -> %s failed: %s",
-                        why, jw_platform_audio_output_label(target),
-                        res.message[0] ? res.message : "route failed");
-            return;
-        }
-    } else {
-        (void)jw__mlp1_apply_stored_audio_volume(target);
-        if (target == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER ||
-            target == JW_PLATFORM_AUDIO_OUTPUT_HEADSET ||
-            target == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
-            (void)jw__exec_shell(JW_MLP1_ENSURE_DAC_FLOOR);
-        }
-    }
-
-    jw_log_info("audio: reconcile %s -> %s",
-                why, jw_platform_audio_output_label(target));
 }
 
-/* rk817 playback substream state: 1 = a stream is being opened, set up or
-   running (OPEN, SETUP, PREPARED, RUNNING), 0 = closed, -1 = anything else
-   (XRUN, DRAINING, PAUSED, SUSPENDED) or unreadable. OPEN counts because the
-   inotify IN_OPEN that triggers a sync arrives while the stream is in it, ~5 ms
-   before SETUP. */
+/* Set by the SLEEP action when it suspended a playing sink; the sink is
+   resumed by jw__mlp1_wake_audio once the daemon has put the CPU, GPU and
+   DMC back on their wake profile. Resuming it inside the action ran the
+   refill of a 2 s buffer at 408 MHz CPU / 324 MHz DMC (~375 ms of one
+   realtime thread, past PulseAudio's old 200 ms RLIMIT_RTTIME). */
+static bool s_mlp1_sink_resume_pending = false;
+
+static void jw__mlp1_wake_audio(jw_platform_context *ctx) {
+    (void)ctx;
+    /* No spk_ctl gate to raise and no playback node to watch. */
+    if (s_mlp1_sink_resume_pending) {
+        s_mlp1_sink_resume_pending = false;
+        (void)jw__exec_shell(JW_MLP1_PA_RESUME_SINK);
+    }
+}
+
+static int jw__mlp1_speaker_gate_for_playback(void) {
+    int jack = jw__mlp1_jack_input_state();
+    if (jack < 0) {
+        jack = jw__mlp1_headphone_jack_present() ? 1 : 0;
+    }
+    return jack > 0 ? 0 : 1;
+}
+
 static int jw__mlp1_rk817_playback_state(void) {
     int fd = open(JW_MLP1_RK817_PCM_STATUS, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
@@ -3381,55 +2620,6 @@ static int jw__mlp1_rk817_playback_state(void) {
     return -1;
 }
 
-/* Gate value for an active rk817 stream: off with wired headphones in. */
-static int jw__mlp1_speaker_gate_for_playback(void) {
-    int jack = jw__mlp1_jack_input_state();
-    if (jack < 0) {
-        jack = jw__mlp1_headphone_jack_present() ? 1 : 0;
-    }
-    return jack > 0 ? 0 : 1;
-}
-
-/* Own the external speaker amp gate. The rk817 feeds its DAC to the speaker amp
-   and the headphone jack at once (Playback Path is a register-level no-op), so
-   spk_ctl is both "speaker on" during playback and the only way to mute the
-   speaker for wired headphones.
-
-   Raise it (jack empty) as soon as a stream opens: OPEN and SETUP come ~150 ms
-   before the first samples reach the DAC, so the amp is on and settled before
-   the sound starts. Waiting for RUNNING clipped the start of every sound after
-   an idle gap (PulseAudio's suspend-on-idle closes the device after 1 s) and
-   switched the amp on under a live DAC. Drop it for headphones, and once the
-   device is closed, when DAPM has already powered the output stage down and
-   the drop cannot pop. XRUN, DRAINING and PAUSED leave the gate alone so a
-   hiccup never toggles the amp. HDMI, USB-C and Bluetooth never open this
-   substream, so they need no case of their own.
-
-   The sync runs when something happens: an open or close of the playback
-   node (inotify), a jack edge, a wake. Any player counts, PulseAudio or
-   straight ALSA, launched by jawakad or not, and an idle launcher costs
-   nothing. It replaced a platform.d shell loop that forked grep/sleep five
-   times a second, about 10 points of one core at idle. */
-static long long s_mlp1_gate_polled_ms = -1;
-static int s_mlp1_pcm_watch_fd = -1;
-static int s_mlp1_pcm_watch_wd = -1;
-
-/* (Re-)arm the watch. Adding it again for the same inode keeps the same watch;
-   a node recreated by a driver rebind gets a new one. */
-static void jw__mlp1_pcm_watch_arm(void) {
-    if (s_mlp1_pcm_watch_fd < 0) {
-        s_mlp1_pcm_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-        if (s_mlp1_pcm_watch_fd < 0) {
-            return;
-        }
-    }
-    s_mlp1_pcm_watch_wd = inotify_add_watch(s_mlp1_pcm_watch_fd,
-                                            JW_MLP1_RK817_PCM_DEV,
-                                            IN_OPEN | IN_CLOSE);
-}
-
-/* True when the playback node was opened or closed since the last call, or
-   its watch went away (then it is re-armed on the fallback poll). */
 static bool jw__mlp1_pcm_watch_drain(void) {
     if (s_mlp1_pcm_watch_fd < 0) {
         return false;
@@ -3451,6 +2641,39 @@ static bool jw__mlp1_pcm_watch_drain(void) {
         }
     }
     return any;
+}
+
+static void jw__mlp1_pcm_watch_arm(void) {
+    if (s_mlp1_pcm_watch_fd < 0) {
+        s_mlp1_pcm_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (s_mlp1_pcm_watch_fd < 0) {
+            return;
+        }
+    }
+    s_mlp1_pcm_watch_wd = inotify_add_watch(s_mlp1_pcm_watch_fd,
+                                            JW_MLP1_RK817_PCM_DEV,
+                                            IN_OPEN | IN_CLOSE);
+}
+
+static void jw__mlp1_usb_audio_drop(void) {
+    if (s_mlp1_usb_audio_module < 0) {
+        return;
+    }
+    char sink[256];
+    if (jw__mlp1_default_audio_sink(sink, sizeof(sink))) {
+        char cmd[768];
+        snprintf(cmd, sizeof(cmd),
+                 "pactl set-default-sink %s 2>/dev/null; "
+                 "pactl list short sink-inputs | while read id _rest; do "
+                 "pactl move-sink-input \"$id\" %s 2>/dev/null; done",
+                 sink, sink);
+        (void)jw__exec_shell(cmd);
+    }
+    char cmd[64];
+    snprintf(cmd, sizeof(cmd), "pactl unload-module %d 2>/dev/null",
+             s_mlp1_usb_audio_module);
+    (void)jw__exec_shell(cmd);
+    s_mlp1_usb_audio_module = -1;
 }
 
 static void jw__mlp1_speaker_gate_sync(bool force) {
@@ -3487,35 +2710,20 @@ static void jw__mlp1_speaker_gate_sync(bool force) {
     warned = false;
 }
 
-/* Set by the SLEEP action when it suspended a playing sink; the sink is
-   resumed by jw__mlp1_wake_audio once the daemon has put the CPU, GPU and
-   DMC back on their wake profile. Resuming it inside the action ran the
-   refill of a 2 s buffer at 408 MHz CPU / 324 MHz DMC (~375 ms of one
-   realtime thread, past PulseAudio's old 200 ms RLIMIT_RTTIME). */
-static bool s_mlp1_sink_resume_pending = false;
-
-static void jw__mlp1_wake_audio(jw_platform_context *ctx) {
-    (void)ctx;
-#ifdef JW_OS_XYLEM
-    /* No spk_ctl gate to raise and no playback node to watch. */
-    if (s_mlp1_sink_resume_pending) {
-        s_mlp1_sink_resume_pending = false;
-        (void)jw__exec_shell(JW_MLP1_PA_RESUME_SINK);
-    }
-    return;
-#endif
-    /* Before the sink reopens the device, so its IN_OPEN cannot be missed. */
-    jw__mlp1_pcm_watch_arm();
-    if (!s_mlp1_sink_resume_pending) {
+static void jw__mlp1_analog_sink_reset(void) {
+    char sink[256];
+    if (!jw__mlp1_default_audio_sink(sink, sizeof(sink))) {
         return;
     }
-    s_mlp1_sink_resume_pending = false;
-    /* Raise the gate before the stream comes back rather than leaving it to
-       the audio tick, which only runs after the service rescan and the audio
-       reconcile: ~0.8 s of a game playing into a muted speaker. The DAC is
-       still idle here, so the amp comes up silent. */
-    (void)jw__write_int_file(JW_MLP1_SPK_CTL, jw__mlp1_speaker_gate_for_playback());
-    (void)jw__exec_shell(JW_MLP1_PA_RESUME_SINK);
+    char cmd[640];
+    /* The gap matters. Resuming immediately after the suspend — or straight off
+       the back of the USB sink's unload — reopens into the same wedged state;
+       pulse needs a beat to finish tearing the old device down first. */
+    snprintf(cmd, sizeof(cmd),
+             "pactl suspend-sink %s 1 2>/dev/null; sleep 1; "
+             "pactl suspend-sink %s 0 2>/dev/null",
+             sink, sink);
+    (void)jw__exec_shell(cmd);
 }
 
 static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx) {
@@ -3527,18 +2735,14 @@ static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx) {
     /* Reap the test-clip player if it finished on its own (keeps it from
        lingering as a zombie and keeps the play/stop state accurate). */
     (void)jw__mlp1_test_sound_active();
-#ifdef JW_OS_XYLEM
     events |= jw_mlp1_xylem_audio_retry();
-#endif
 
-#ifdef JW_OS_XYLEM
     /* The jack and Bluetooth edges: no speaker gate or USB-C audio yet. */
     events |= jw_mlp1_xylem_audio_tick();
     if (events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED) {
         s_mlp1_volume_cache = -1;
     }
     return events;
-#endif
     jw__mlp1_speaker_gate_sync(false);
 
     /* ── Headphone-jack edge (cheap kernel switch, checked every loop). ──
@@ -3691,7 +2895,6 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (!out) {
         return;
     }
-#ifdef JW_OS_XYLEM
     /* Supplies by type (rk817-battery, rk817-charger). The refresh rate the
        OS started Weston at, where it offers a choice. No ADB, boot splash,
        colour-temperature or HDMI state: all unknown. */
@@ -3712,35 +2915,6 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
             out->bluetooth_connected = bt_connected ? 1 : 0;
         }
     }
-    return;
-#endif
-
-    int battery = jw__read_int_file("/sys/class/power_supply/battery/capacity");
-    if (battery >= 0 && battery <= 100) {
-        out->battery_percent = battery;
-    }
-
-    int charger = jw__read_int_file("/sys/class/power_supply/ac/online");
-    if (charger != 1) {
-        charger = jw__read_int_file("/sys/class/power_supply/usb/online");
-    }
-    if (charger >= 0) {
-        out->charging = (charger == 1) ? 1 : 0;
-    }
-
-    out->brightness_percent = jw__mlp1_get_brightness_percent();
-    out->volume_percent = jw__mlp1_get_volume_percent();
-    jw__mlp1_get_wifi_status(out);
-
-    if (jw__mlp1_adb_supported()) {
-        out->adb_enabled = jw__mlp1_adb_is_pinned() ? 1 : 0;
-        out->adb_intent_enabled = jw__mlp1_adb_intent_enabled(ctx) ? 1 : 0;
-    }
-    out->boot_splash_enabled = jw__mlp1_boot_splash_enabled(ctx) ? 1 : 0;
-    out->refresh_rate_hz = jw__mlp1_get_refresh_hz();
-    out->color_temp_kelvin = jw__mlp1_get_color_temp();
-    out->hdmi_connected = jw__mlp1_hdmi_connected() ? 1 : 0;
-    out->hdmi_output_mode = s_mlp1_hdmi_mode;
 }
 
 static void jw__mlp1_get_audio_status(jw_platform_context *ctx, jw_platform_status *out) {
@@ -3761,7 +2935,6 @@ static void jw__mlp1_get_audio_status(jw_platform_context *ctx, jw_platform_stat
 
 static void jw__mlp1_frontend_ready(jw_platform_context *ctx, const char *role,
                                     jw_platform_result *out) {
-#ifdef JW_OS_XYLEM
     /* No loong_transition boot screen to dismiss, and no libloong_sdk. The
        OS is told instead, the first time the launcher is up. */
     if (strcmp(role, "launcher") == 0) {
@@ -3771,39 +2944,6 @@ static void jw__mlp1_frontend_ready(jw_platform_context *ctx, const char *role,
         ctx->home_ready_sent = true;
     }
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "frontend ready noted");
-    return;
-#endif
-    if (strcmp(role, "launcher") != 0) {
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "frontend ready noted");
-        return;
-    }
-
-    if (ctx->home_ready_sent) {
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "home ready already sent");
-        return;
-    }
-
-    if (jw__env_truthy("UMRK_LEAF_MODE")) {
-        (void)jw__exec_shell("killall loong_transition >/dev/null 2>&1 || true");
-        jw_log_info("loong: dismissed Leaf boot transition");
-        ctx->home_ready_sent = true;
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
-                               "leaf boot transition dismissed");
-        return;
-    }
-
-    jw__loong_load();
-    if (!s_event_opend) {
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_UNAVAILABLE,
-                               "loong SDK EventOpend unavailable");
-        return;
-    }
-
-    int rc = s_event_opend("HOME");
-    jw_log_info("loong: EventOpend(\"HOME\") -> %d (dismissing boot transition)", rc);
-    (void)jw__exec_shell("killall loong_transition >/dev/null 2>&1 || true");
-    ctx->home_ready_sent = true;
-    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "home ready sent");
 }
 
 /* The test-clip player, tracked so it can be stopped (and reaped). -1 = idle. */
@@ -3853,11 +2993,7 @@ static void jw__mlp1_play_test_sound(jw_platform_result *out) {
         return;
     }
 
-#ifdef JW_OS_XYLEM
     bool bt = false;   /* a headset is a PulseAudio sink there */
-#else
-    bool bt = (jw__mlp1_get_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
-#endif
     pid_t pid = fork();
     if (pid < 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "test sound spawn failed");
@@ -3883,47 +3019,6 @@ static void jw__mlp1_play_test_sound(jw_platform_result *out) {
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "playing test sound");
 }
 
-/* True when the PulseAudio sink is actively playing (a game/music stream is
-   pulling it). Used to decide whether to quiesce/restore audio around suspend:
-   if nothing is playing, PA has already powered the codec down, and forcing the
-   sink back open on resume would power an idle output stage back up — which
-   hisses — for no benefit (there is nothing to recover). */
-static bool jw__mlp1_pa_sink_running(void) {
-    FILE *fp = popen("pactl list short sinks 2>/dev/null", "r");
-    if (!fp) {
-        return false;
-    }
-    char line[256];
-    bool running = false;
-    while (fgets(line, sizeof(line), fp)) {
-        if (strstr(line, "RUNNING")) {
-            running = true;
-            break;
-        }
-    }
-    pclose(fp);
-    return running;
-}
-
-/* Read one rk817 codec register over i2c (bus 0, addr 0x20). Returns the byte
-   value (0-255) or -1 on failure. Used to snapshot the headphone-amp registers
-   before the pre-suspend power-down so they can be restored exactly on resume. */
-static int jw__mlp1_read_codec_reg(int reg) {
-    char cmd[80];
-    snprintf(cmd, sizeof(cmd), "i2cget -f -y 0 0x20 0x%02x 2>/dev/null", reg & 0xff);
-    FILE *fp = popen(cmd, "r");
-    if (!fp) {
-        return -1;
-    }
-    char buf[32];
-    int val = -1;
-    if (fgets(buf, sizeof(buf), fp)) {
-        val = (int)strtol(buf, NULL, 0);
-    }
-    pclose(fp);
-    return (val >= 0 && val <= 0xff) ? val : -1;
-}
-
 /* True once jw__mlp1_sleep_audio has quiesced audio for the coming SLEEP. */
 static bool s_mlp1_sleep_audio_done = false;
 
@@ -3932,7 +3027,6 @@ static bool s_mlp1_sleep_audio_done = false;
    PulseAudio's realtime thread (measured), past the old 200 ms limit. */
 static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
     (void)ctx;
-#ifdef JW_OS_XYLEM
     /* Any sink with its device open, idle too: whether PulseAudio closes an
        idle device on its own depends on the image's module-suspend-on-idle,
        and nothing else here would close it before `mem`. */
@@ -3943,25 +3037,14 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
     }
     s_mlp1_sink_resume_pending = open_sink;
     s_mlp1_sleep_audio_done = true;
-    return;
-#endif
-    bool playing = jw__mlp1_pa_sink_running();
-    if (playing) {
-        (void)jw__exec_shell(JW_MLP1_PA_SUSPEND_SINK);
-        usleep(200000);
-    }
-    s_mlp1_sink_resume_pending = playing;
-    s_mlp1_sleep_audio_done = true;
 }
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
-#ifdef JW_OS_XYLEM
     if (jw_mlp1_xylem_action_unsupported(action)) {
         jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
     }
-#endif
     if (action == JW_PLATFORM_ACTION_PLAY_TEST_SOUND) {
         jw__mlp1_play_test_sound(out);
         return;
@@ -3989,7 +3072,6 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
 
     if (action == JW_PLATFORM_ACTION_SLEEP) {
         jw_log_info("platform: sleep -> real suspend-to-RAM");
-#ifdef JW_OS_XYLEM
         /* Sink suspended (normally done already, before the sleep profile),
            backlight blanked, `mem`, backlight and brightness back; the sink
            resumes in jw__mlp1_wake_audio. None of stock's noexec remount
@@ -3998,157 +3080,19 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
             jw__mlp1_sleep_audio(ctx);
         }
         s_mlp1_sleep_audio_done = false;
-        {
-            jw_mlp1_platform_data *xylem_data =
-                ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
-            int xylem_rc = jw_mlp1_xylem_suspend(xylem_data ? xylem_data->last_applied_raw : -1);
-            jw_platform_result_set(out,
-                                   xylem_rc == 0 ? JW_PLATFORM_RESULT_OK : JW_PLATFORM_RESULT_FAILED,
-                                   xylem_rc == 0 ? "suspended" : "sleep failed");
-            return;
-        }
-#endif
-        /* Real deep suspend via `echo mem`. (The earlier loong PowerApi::powerStandby()
-           path only blanked the screen — the system never actually suspended.) The
-           input proxy holds the power key exclusively, so loong_power can't see the
-           wake press and re-suspend us (the two-press-wake gotcha); the PMIC wake
-           source (rk805-pwrkey) resumes the kernel on a single press. The write
-           blocks here until we resume. */
-        /* Two independent audio problems across suspend:
-
-           1. Audio return. A raw `echo mem` leaves an open PulseAudio sink / ALSA
-              device stale, so a live game/music stream comes back silent until it
-              is relaunched. When a stream is playing, suspend the sink first to
-              close the device cleanly, and un-suspend on resume to continue it.
-
-           2. Headphone hiss. The rk817 headphone amp has no external gate (the
-              speaker's spk_ctl is dropped below, so speaker sleeps are already
-              silent), so it stays biased through `echo mem` and hisses once the
-              I2S clocks stop — whether or not anything was playing, and suspending
-              the sink does NOT fix it (verified: it re-hisses through a real
-              suspend). The Playback Path control is a register-level no-op. What
-              works is powering the analog HP stage down over i2c (AHP_CFG0 + its
-              charge pump) before suspend and restoring it on resume. This touches
-              ONLY the HP amp, never the shared DAC, so the speaker is
-              unaffected. Done unconditionally — it is cheap and DAC-safe
-              — so a jack change during sleep can never leave a biased amp hissing.
-              Snapshot the two registers first so the restore matches the live
-              state (idle vs active playback). */
-        /* Normally done already, before the sleep profile. */
-        if (!s_mlp1_sleep_audio_done) {
-            jw__mlp1_sleep_audio(ctx);
-        }
-        s_mlp1_sleep_audio_done = false;
-        int hp_r3d = jw__mlp1_read_codec_reg(0x3d);
-        int hp_r3f = jw__mlp1_read_codec_reg(0x3f);
-        (void)jw__exec_shell(JW_MLP1_HP_POWERDOWN);
-        /* Speaker amp off for the sleep. The sink is suspended or already idle,
-           so nothing is driving it. A stream that was playing gets the gate
-           back just before its sink resumes, below. */
-        (void)jw__write_int_file(JW_MLP1_SPK_CTL, 0);
-        int sfd = open("/sys/power/state", O_WRONLY | O_CLOEXEC);
-        int rc = -1;
-        if (sfd >= 0) {
-            rc = (write(sfd, "mem\n", 4) == 4) ? 0 : -1;   /* blocks until resume */
-            close(sfd);
-        }
-        /* Firmware may restore either card with noexec after resume. This is
-           observable when the marked launcher card moved to /media/sdcard1:
-           the already-running daemon survives, but every service restart and
-           control helper then fails with EACCES. Repair both dynamic roles
-           before returning to the daemon loop, where suspend-sensitive
-           services are eligible to start again. */
-        jw_mlp1_platform_data *resume_data = NULL;
-        if (rc == 0) {
-            resume_data =
-                ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
-            if (resume_data) {
-                /* Arm before the immediate attempt so a transient failure still
-                   gets the firmware-settle pass. Its deadline starts after all
-                   synchronous resume work below has finished. */
-                resume_data->resume_mount_repair_pending = true;
-            }
-            /* Leave any detached SD cwd immediately. The firmware's late
-               post-resume mount worker can recreate the card more than once,
-               so merely chdir'ing to the first visible instance is not enough. */
-            if (chdir("/") != 0) {
-                jw_log_warn("platform: resume could not leave stale SD cwd: %s",
-                            strerror(errno));
-                rc = -1;
-            }
-            bool active_needed_repair = false;
-            int active_rc = -1;
-            int secondary_rc = -1;
-            /* Repair once before services resume, then return immediately. The
-               firmware's later mount pass is checked from the platform tick so
-               a lit screen is never paired with a fixed multi-second input stall. */
-            if (jw__mlp1_mount_has_option(ctx->sdcard_root, "noexec")) {
-                active_needed_repair = true;
-            }
-            active_rc = jw__mlp1_remount_exec(ctx->sdcard_root);
-            secondary_rc = jw__mlp1_block_present(ctx)
-                               ? jw__mlp1_mount_secondary_if_needed(ctx)
-                               : 0;
-            if (active_rc != 0 || secondary_rc != 0) {
-                jw_log_warn("platform: resume SD exec repair failed "
-                            "active=%s active_rc=%d secondary_rc=%d",
-                            ctx->sdcard_root, active_rc, secondary_rc);
-                rc = -1;
-            } else {
-                const char *launcher = getenv("UMRK_LAUNCHER_PATH");
-                if (!launcher || !launcher[0]) {
-                    launcher = strcmp(ctx->sdcard_root, "/media/sdcard1") == 0
-                                   ? "/media/sdcard1/.system/leaf/platforms/mlp1/launcher"
-                                   : "/mnt/sdcard/.system/leaf/platforms/mlp1/launcher";
-                }
-                /* The firmware may unmount and recreate the active mount while
-                   suspended. A cwd held on the detached old mount then makes
-                   every later shell child fail getcwd even though the path is
-                   visible again. Re-enter the live launcher directory before
-                   audio restoration or any service is restarted. */
-                if (chdir(launcher) != 0) {
-                    jw_log_warn("platform: resume could not refresh launcher "
-                                "cwd %s: %s", launcher, strerror(errno));
-                    rc = -1;
-                } else {
-                    jw_log_info("platform: resume SD mounts settled and "
-                                "launcher cwd refreshed active=%s repaired=%d",
-                                ctx->sdcard_root,
-                                active_needed_repair ? 1 : 0);
-                }
-            }
-        }
-        /* Resumed: restore the two HP-amp registers (charge pump then output
-           stage), falling back to the codec's power-up defaults if a snapshot read
-           failed. Re-assert the DAC floor (PulseAudio can drift it low). A
-           sink suspended above is resumed later, by jw__mlp1_wake_audio. */
-        char hp_restore[160];
-        snprintf(hp_restore, sizeof(hp_restore),
-                 "i2cset -f -y 0 0x20 0x3f 0x%02x >/dev/null 2>&1; "
-                 "i2cset -f -y 0 0x20 0x3d 0x%02x >/dev/null 2>&1",
-                 hp_r3f >= 0 ? hp_r3f : 0x11, hp_r3d >= 0 ? hp_r3d : 0x80);
-        (void)jw__exec_shell(hp_restore);
-        (void)jw__exec_shell(JW_MLP1_ENSURE_DAC_FLOOR);
-        /* A sink suspended by jw__mlp1_sleep_audio comes back in
-           jw__mlp1_wake_audio, after the daemon has restored its wake
-           performance profile. */
-        if (resume_data) {
-            resume_data->resume_mount_repair_at_ms = jw__monotonic_ms() + 2500;
-        }
+        jw_mlp1_platform_data *xylem_data =
+            ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
+        int xylem_rc = jw_mlp1_xylem_suspend(xylem_data ? xylem_data->last_applied_raw : -1);
         jw_platform_result_set(out,
-                               rc == 0 ? JW_PLATFORM_RESULT_OK : JW_PLATFORM_RESULT_FAILED,
-                               rc == 0 ? "suspended" : "sleep failed");
+                               xylem_rc == 0 ? JW_PLATFORM_RESULT_OK : JW_PLATFORM_RESULT_FAILED,
+                               xylem_rc == 0 ? "suspended" : "sleep failed");
         return;
     }
 
     if (action == JW_PLATFORM_ACTION_SCREEN_OFF ||
         action == JW_PLATFORM_ACTION_SCREEN_ON) {
         int blank = (action == JW_PLATFORM_ACTION_SCREEN_OFF) ? 4 : 0;
-#ifdef JW_OS_XYLEM
         if (jw_mlp1_xylem_blank(blank != 0) != 0) {
-#else
-        if (jw__write_int_file(JW_MLP1_BACKLIGHT_BL_POWER, blank) != 0) {
-#endif
             jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
                                    "backlight blank write failed");
             return;
@@ -4183,7 +3127,6 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
-#ifdef JW_OS_XYLEM
     /* The radios are switched on a thread; OK means started. */
     if (action == JW_PLATFORM_ACTION_WIFI_ON || action == JW_PLATFORM_ACTION_WIFI_OFF) {
         bool on = (action == JW_PLATFORM_ACTION_WIFI_ON);
@@ -4196,7 +3139,6 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                on ? "wifi enabled" : "wifi disabled");
         return;
     }
-#endif
     if (action == JW_PLATFORM_ACTION_BLUETOOTH_ON ||
         action == JW_PLATFORM_ACTION_BLUETOOTH_OFF) {
         bool on = (action == JW_PLATFORM_ACTION_BLUETOOTH_ON);
@@ -4235,7 +3177,6 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         return;
     }
 
-#ifdef JW_OS_XYLEM
     if (action == JW_PLATFORM_ACTION_SET_SCREENS) {
         if (!ctx || !ctx->capabilities.two_screens) {
             jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
@@ -4257,10 +3198,8 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                           : JW_UI("switching to one screen"));
         return;
     }
-#endif
 
     if (action == JW_PLATFORM_ACTION_SET_REFRESH_RATE) {
-#ifdef JW_OS_XYLEM
         /* Only a rate the OS offers: it knows the panel's modes, and the
            kernel takes any mode it is given. */
         if (!jw_xylem_display_offered()) {
@@ -4278,22 +3217,6 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         snprintf(msg, sizeof(msg), "switching to %d Hz", value);
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
         return;
-#else
-        /* Clamp to the panel's verified range; <=60 removes the override. */
-        int hz = value;
-        if (hz < 60) hz = 60;
-        if (hz > 120) hz = 120;
-        if (jw__mlp1_set_refresh_rate(hz) != 0) {
-            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
-                                   "refresh rate change failed");
-            return;
-        }
-        jw_log_info("display: refresh rate -> %d Hz", hz);
-        char msg[32];
-        snprintf(msg, sizeof(msg), "switching to %d Hz", hz);
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
-        return;
-#endif
     }
 
     if (action == JW_PLATFORM_ACTION_SET_COLOR_TEMP) {
@@ -4384,9 +3307,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
                                "backlight brightness write failed");
         return;
     }
-#ifdef JW_OS_XYLEM
     jw_mlp1_xylem_second_panel_level(raw);
-#endif
     {
         jw_mlp1_platform_data *data =
             ctx ? (jw_mlp1_platform_data *)ctx->backend_data : NULL;
@@ -4403,13 +3324,7 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
 /* Is a charger attached? Either rail counts -- the device reports AC and USB
    separately and a plain USB-C charger only lights the second. */
 static int jw__mlp1_charger_online(void) {
-#ifdef JW_OS_XYLEM
     return jw_mlp1_xylem_charger_online();
-#endif
-    int ac = jw__read_int_file("/sys/class/power_supply/ac/online");
-    int usb = jw__read_int_file("/sys/class/power_supply/usb/online");
-    if (ac < 0 && usb < 0) return -1;
-    return ((ac > 0) || (usb > 0)) ? 1 : 0;
 }
 
 /* Re-assert the right brightness after stock has had its say. Deliberately runs
@@ -4419,29 +3334,10 @@ static int jw__mlp1_charger_online(void) {
    correct it. Costs a brief flash to full brightness; the alternative is a
    flicker loop between two daemons. */
 static void jw__mlp1_apply_charge_brightness(jw_mlp1_platform_data *data, int online) {
-#ifdef JW_OS_XYLEM
     /* No loong_power on xylem, so no raw-70 floor to satisfy; the backlight
        stays where the user put it. (Init also keeps the charger poll off.) */
     (void)data;
     (void)online;
-    return;
-#endif
-    if (!data || data->last_applied_raw <= 0) {
-        return;
-    }
-    int want = data->last_applied_raw;
-    if (online > 0 && want < JW_MLP1_BACKLIGHT_CHARGE_MIN_RAW) {
-        want = JW_MLP1_BACKLIGHT_CHARGE_MIN_RAW;
-    }
-    int now_raw = jw__read_int_file(JW_MLP1_BACKLIGHT_ACTUAL);
-    if (now_raw == want) {
-        return;
-    }
-    if (jw__write_int_file(JW_MLP1_BACKLIGHT_BRIGHTNESS, want) == 0) {
-        jw_log_info("backlight: charger %s, raw %d -> %d (user %d)",
-                    online > 0 ? "attached" : "removed", now_raw, want,
-                    data->last_applied_raw);
-    }
 }
 
 static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
@@ -4481,19 +3377,13 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
                 break;
             }
             buf[n] = '\0';
-#ifdef JW_OS_XYLEM
             /* Any block device on the second slot's controller, whatever the
                kernel numbered it. */
             if (strstr(buf, jw_xylem_board_current()->secondary_mmc) &&
                 strstr(buf, "mmcblk")) {
-#else
-            if (strstr(buf, "mmcblk1") || strstr(buf, "mmcblk3")) {
-#endif
-#ifdef JW_OS_XYLEM
                 if (strncmp(buf, "remove@", 7) == 0) {
                     data->secondary_removed = true;
                 }
-#endif
                 data->pending_storage_event = true;
                 data->debounce_until_ms = jw__monotonic_ms() + JW_MLP1_STORAGE_DEBOUNCE_MS;
             }
@@ -4529,12 +3419,10 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
     if (data->pending_storage_event &&
         jw__monotonic_ms() >= data->debounce_until_ms) {
         data->pending_storage_event = false;
-#ifdef JW_OS_XYLEM
         if (data->secondary_removed) {
             data->secondary_removed = false;
             jw__mlp1_drop_removed_secondary(ctx);
         }
-#endif
         if (present) {
             if (jw__mlp1_mount_secondary_if_needed(ctx) == 0) {
                 jw_log_info("storage hotplug: secondary SD mounted/remounted");
@@ -4570,7 +3458,6 @@ static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
     if (data && data->uevent_fd >= 0 && count < max) {
         fds[count++] = data->uevent_fd;
     }
-#ifdef JW_OS_XYLEM
     /* The uevent socket, the jack and PulseAudio's sinks: no BlueALSA monitor,
        no playback-node watch. */
     {
@@ -4584,7 +3471,6 @@ static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
         }
         return count;
     }
-#endif
     int jack = jw__mlp1_jack_fd();
     if (jack >= 0 && count < max) {
         fds[count++] = jack;
@@ -4638,15 +3524,10 @@ static void jw__mlp1_get_storage_status(jw_platform_context *ctx,
         snprintf(out->label, sizeof(out->label), "%s", JW_MLP1_LAUNCHER_LABEL);
         snprintf(out->mount_path, sizeof(out->mount_path), "%s",
                  ctx && ctx->sdcard_root[0] ? ctx->sdcard_root : "/mnt/sdcard");
-#ifdef JW_OS_XYLEM
         /* xylem: the launcher root may be a directory on the root
            filesystem, not a mount point of its own. */
         out->mounted = jw_mlp1_xylem_containing_mount(out->mount_path, out->device_path,
                                                       sizeof(out->device_path));
-#else
-        out->mounted = jw__mlp1_mount_lookup(out->mount_path, out->device_path,
-                                             sizeof(out->device_path));
-#endif
         out->present = out->mounted;
         out->busy = out->mounted;   /* Leaf runs from this card */
         out->can_unmount = false;
@@ -4705,7 +3586,6 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                jw_platform_storage_repair_capability *out) {
     (void)ctx;
     const char *reason = NULL;
-#ifdef JW_OS_XYLEM
     bool exfat = fs_type && strcmp(fs_type, "exfat") == 0;
     if (!fs_type || !fs_type[0]) {
         reason = "not-mounted";
@@ -4722,24 +3602,6 @@ static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
     } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
         reason = "repair-runner-missing";
     }
-#else
-    if (!fs_type || !fs_type[0]) {
-        reason = "not-mounted";
-    } else if (strcmp(fs_type, "vfat") != 0 && strcmp(fs_type, "msdos") != 0) {
-        reason = strcmp(fs_type, "exfat") == 0 ? "exfat-not-validated"
-                                               : "unsupported-filesystem";
-    } else if (!jw_storage_uuid_valid(uuid)) {
-        reason = "unknown-identity";
-    } else if (block_write_protected) {
-        reason = "write-protected";
-    } else if (access(JW_MLP1_FSCK_FAT, X_OK) != 0) {
-        reason = "tool-missing";
-    } else if (!jw_power_request_available()) {
-        reason = "power-handoff-missing";
-    } else if (access(JW_STORAGE_MLP1_REPAIR_TOOL, X_OK) != 0) {
-        reason = "repair-runner-missing";
-    }
-#endif
     out->supported = reason == NULL;
     snprintf(out->unavailable_reason, sizeof(out->unavailable_reason), "%s",
              reason ? reason : "");
@@ -4985,137 +3847,21 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
     if (speed < 0) speed = 0;
     if (speed > JW_LED_SPEED_MAX) speed = JW_LED_SPEED_MAX;
 
-#ifdef JW_OS_XYLEM
     /* No loong_light, its cfg or SIGUSR1: jawakad runs jawaka-ledd for every
        mode, and ledd drives the ring's LED-class devices. */
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
                            "led driven by jawaka-ledd");
-    return;
-#endif
-    FILE *fp = jw__mlp1_ensure_stock_cfg_dir() == 0 ? fopen(JW_MLP1_LED_CFG, "w") : NULL;
-    if (!fp) {
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, "led cfg write failed");
-        return;
-    }
-    (void)fchmod(fileno(fp), 0644);   /* stock's mode, not umask 077's 0600 */
-    /* colors is a JSON STRING holding an array of {a,r,g,b} (loong's schema). */
-    fprintf(fp,
-            "{\"brightness\":\"%d\","
-            "\"colors\":\"[{\\\"a\\\":0,\\\"b\\\":%u,\\\"g\\\":%u,\\\"r\\\":%u}]\","
-            "\"enable\":\"%d\",\"mode\":\"%s\",\"speed\":\"%d\"}",
-            brightness,
-            (unsigned)cfg->b, (unsigned)cfg->g, (unsigned)cfg->r,
-            cfg->enabled ? 1 : 0, jw_led_mode_name(cfg->mode), speed);
-    fclose(fp);
-
-    if (jw__env_truthy("UMRK_LEAF_MODE")) {
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
-                               "led cfg written (leaf driver owns live state)");
-        return;
-    }
-
-    if (jw__mlp1_signal_by_name(JW_MLP1_LED_DAEMON, SIGUSR1) <= 0) {
-        /* cfg is written; daemon will pick it up on its next reload anyway. */
-        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "led cfg written (daemon not signalled)");
-        return;
-    }
-    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "led applied");
 }
 
 /* ── Standalone games and the display ─────────────────────────────────────
-   See game_display.h. Hiding the TV is the DRM sysfs connector force: `off`
-   makes HDMI-A-1 read disconnected with no modes to every client, `detect`
-   hands it back to the hotplug detection. Measured on the vendor 5.10 kernel:
-   a Weston running on DSI-1 is unaffected, and Flycast then stays on the panel.
-   The force outlives jawakad, so a marker in the runtime directory (tmpfs,
-   cleared by a reboot, which also clears the force) records it until the
-   connector is shown again. */
-#define JW_MLP1_HDMI_ENABLED "/sys/class/drm/card0-HDMI-A-1/enabled"
-#define JW_MLP1_HDMI_HIDDEN_MARKER "hdmi-hidden-for-game"
-/* After `detect` the connector reads the EDID again; give it this long to
-   report a cable that is still there. */
-#define JW_MLP1_HDMI_DETECT_WAIT_MS 1500
-
-/* Is HDMI-A-1 the output the CRTC drives right now? */
-static bool jw__mlp1_hdmi_live(void) {
-    FILE *fp = fopen(JW_MLP1_HDMI_ENABLED, "r");
-    if (!fp) {
-        return false;
-    }
-    char s[32] = { 0 };
-    char *got = fgets(s, sizeof(s), fp);
-    fclose(fp);
-    if (!got) {
-        return false;
-    }
-    s[strcspn(s, "\r\n")] = '\0';
-    return strcmp(s, "enabled") == 0;
-}
-
-static int jw__mlp1_hdmi_force(const char *value) {
-    FILE *fp = fopen(JW_MLP1_HDMI_STATUS, "w");
-    if (!fp) {
-        return -1;
-    }
-    int ok = fputs(value, fp) >= 0;
-    return fclose(fp) == 0 && ok ? 0 : -1;
-}
-
-static bool jw__mlp1_hdmi_hidden_marker(const jw_platform_context *ctx, char *buf,
-                                        size_t size) {
-    const char *dir = ctx && ctx->runtime_dir[0] ? ctx->runtime_dir : "/tmp";
-    int n = snprintf(buf, size, "%s/%s", dir, JW_MLP1_HDMI_HIDDEN_MARKER);
-    return n > 0 && (size_t)n < size;
-}
-
-static void jw__mlp1_hdmi_show(const jw_platform_context *ctx) {
-    if (jw__mlp1_hdmi_force("detect") != 0) {
-        jw_log_warn("display: could not show HDMI again: %s", strerror(errno));
-    }
-    char marker[PATH_MAX];
-    if (jw__mlp1_hdmi_hidden_marker(ctx, marker, sizeof(marker))) {
-        unlink(marker);
-    }
-}
+   See game_display.h. */
 
 static void jw__mlp1_game_display_begin(jw_platform_context *ctx,
                                         jw_platform_game_display *gd) {
-#ifdef JW_OS_XYLEM
     /* No HDMI output support yet, so nothing to hide or put back; the game
        keeps whatever display the compositor has. */
     (void)ctx;
     gd->mode = JW_GAME_DISPLAY_PANEL;
-    return;
-#endif
-    bool live = jw__mlp1_hdmi_live();
-    /* A live TV with no applied mode is a state Leaf did not set up (stock
-       mirroring, say): unknown, so the end rebuilds it. */
-    gd->mode = !live ? JW_GAME_DISPLAY_PANEL
-                     : jw__mlp1_hdmi_tv_active() ? s_mlp1_hdmi_mode : -1;
-    snprintf(gd->connector, sizeof(gd->connector), "%s", live ? "HDMI-A-1" : "DSI-1");
-    (void)jw__mlp1_get_display_mode(ctx, &gd->width, &gd->height, &gd->hz);
-
-    if (!jw_game_display_hide_external(jw__mlp1_hdmi_connected(), live)) {
-        return;
-    }
-    /* Marker first, so a daemon that dies between the two still finds it.
-       Without one the TV is left alone: nothing could show it again. */
-    char marker[PATH_MAX];
-    if (!jw__mlp1_hdmi_hidden_marker(ctx, marker, sizeof(marker))) {
-        jw_log_warn("display: runtime path too long; HDMI not hidden for the game");
-        return;
-    }
-    int fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd >= 0) {
-        close(fd);
-    }
-    if (jw__mlp1_hdmi_force("off") != 0) {
-        jw_log_warn("display: could not hide HDMI for the game: %s", strerror(errno));
-        unlink(marker);
-        return;
-    }
-    gd->external_hidden = true;
-    jw_log_info("display: HDMI hidden for the game (HDMI Output does not use it)");
 }
 
 static void jw__mlp1_game_display_end(jw_platform_context *ctx,
@@ -5123,7 +3869,6 @@ static void jw__mlp1_game_display_end(jw_platform_context *ctx,
                                       int hdmi_setting, bool compositor_stopped,
                                       jw_platform_game_display_result *out) {
     out->mode = s_mlp1_hdmi_mode;
-#ifdef JW_OS_XYLEM
     /* Stock restarts its Weston through init.d here; xylem's compositor is
        the session's, so there is nothing for the backend to restart. */
     (void)ctx;
@@ -5131,92 +3876,17 @@ static void jw__mlp1_game_display_end(jw_platform_context *ctx,
     (void)hdmi_setting;
     (void)compositor_stopped;
     out->mode = JW_GAME_DISPLAY_PANEL;
-    return;
-#endif
-    if (!gd->active && !compositor_stopped) {
-        return;
-    }
-    if (gd->external_hidden) {
-        jw__mlp1_hdmi_show(ctx);
-        for (int waited = 0; waited < JW_MLP1_HDMI_DETECT_WAIT_MS &&
-                             !jw__mlp1_hdmi_connected(); waited += 100) {
-            usleep(100 * 1000);
-        }
-        jw_log_info("display: HDMI shown again after the game");
-    }
-
-    bool connected = jw__mlp1_hdmi_connected();
-    out->hdmi_connected = connected ? 1 : 0;
-    int want = jw_game_display_restore_mode(connected, hdmi_setting);
-    int before = gd->active ? gd->mode : s_mlp1_hdmi_mode;
-    int now_w = 0, now_h = 0;
-    if (!compositor_stopped) {
-        (void)jw__mlp1_get_display_mode(ctx, &now_w, &now_h, NULL);
-    }
-    out->mode = before;
-    if (!jw_game_display_needs_restart(compositor_stopped, before, want,
-                                       gd->active ? gd->width : 0,
-                                       gd->active ? gd->height : 0, now_w, now_h)) {
-        return;
-    }
-
-    /* Same commands as the HDMI Output switch, except that putting the panel
-       back keeps its refresh-rate override. "restart" also covers a Weston
-       that is already running, so a game never ends with two of them. */
-    char command[1024];
-    bool use120 = want != JW_GAME_DISPLAY_PANEL &&
-                  jw__mlp1_hdmi_use120(gd->active ? gd->hz : jw__mlp1_get_refresh_hz());
-    if (jw_game_display_weston_command(
-            want, use120,
-            want == JW_GAME_DISPLAY_PANEL ? NULL : JW_MLP1_WESTON_OVERRIDE_INI,
-            "restart", command, sizeof(command)) != 0) {
-        jw_log_warn("display: Weston command too long; display not restored");
-        return;
-    }
-    if (jw_weston_initd_run(command) == -1) {
-        jw_log_warn("display: could not run the Weston restart after the game");
-        return;
-    }
-    static const char *const names[] = { "panel", "TV 4:3", "TV stretch" };
-    jw_log_info("display: Weston back on the %s after the game", names[want]);
-    s_mlp1_hdmi_mode = want;
-    out->compositor_restarted = true;
-    out->mode = want;
-    out->output_changed = before != want;
-    if (!out->output_changed) {
-        return;
-    }
-    /* Audio follows the display, as for the HDMI Output switch. */
-    if (want == JW_GAME_DISPLAY_PANEL) {
-        jw__mlp1_hdmi_audio_off();
-        jw_platform_result ar;
-        jw_platform_result_set(&ar, JW_PLATFORM_RESULT_OK, "");
-        (void)jw__mlp1_set_audio_output(jw__mlp1_desired_audio_output(false), &ar);
-    } else {
-        jw__mlp1_hdmi_audio_on();
-    }
 }
 
 static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
-#ifdef JW_OS_XYLEM
     /* begin never hides HDMI on xylem, so no earlier daemon left it hidden. */
     (void)ctx;
-    return;
-#endif
-    char marker[PATH_MAX];
-    if (!jw__mlp1_hdmi_hidden_marker(ctx, marker, sizeof(marker)) ||
-        access(marker, F_OK) != 0) {
-        return;
-    }
-    jw_log_info("display: showing HDMI again; an earlier game hid it");
-    jw__mlp1_hdmi_show(ctx);
 }
 
 const jw_platform_backend *jw_platform_get_backend(void) {
     static const jw_platform_backend backend = {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
-#ifdef JW_OS_XYLEM
         /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
            image's radio script, the refresh rate on its display script: init
            says. ADB, the boot splash, colour temperature and HDMI output
@@ -5239,26 +3909,6 @@ const jw_platform_backend *jw_platform_get_backend(void) {
             .led = JW_LEAF_LED_RING,
             .performance = true,
         },
-#else
-        .capabilities = {
-            .battery = true,
-            .charging = true,
-            .sleep = true,
-            .poweroff = true,
-            .reboot = true,
-            .brightness = true,
-            .volume = true,
-            .wifi = true,
-            .bluetooth = true,
-            .adb = true,
-            .boot_splash = true,
-            .refresh_rate = true,
-            .color_temperature = true,
-            .hdmi_output = true,
-            .led = true,
-            .performance = true,
-        },
-#endif
         .init = jw__mlp1_init,
         .shutdown = jw__mlp1_shutdown,
         .get_status = jw__mlp1_get_status,

@@ -32,7 +32,8 @@
 #include "internal/platform/input_roster.h"
 #include "internal/platform/ledd_spawn.h"
 #include "internal/platform/paths.h"
-#ifdef JW_OS_XYLEM
+#include "internal/platform/platform_id.h"
+#ifdef JW_LEAF_DEVICE
 #include "cmd/jawakad/second_screen.h"
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/drm_panel.h"
@@ -482,7 +483,7 @@ typedef struct {
     char osd_language[JW_I18N_CODE_MAX];
     char osd_font_path[256];
     char osd_font_bump[16];
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* A board with two panels (second_screen.h): Leaf's window on the second
        one and that panel's backlight, and the touchscreen, watched so that a
        touch counts as someone using the device. */
@@ -557,9 +558,7 @@ typedef struct {
     char retroarch_audio_reinit_reason[64];
     bool pending_app;
     char pending_app_pak_dir[PATH_MAX];
-#ifdef JW_OS_XYLEM
     bool pending_app_settings;
-#endif
     bool daemon_only;
     bool shutdown_requested;
     bool power_transition_requested;
@@ -1466,7 +1465,7 @@ static long jw__rumble_off_duty(void) {
 }
 
 /* Drive the motor: a duty in ns of the period, polarized already. */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* The motor as a force-feedback device, on a board whose kernel has a driver
    for it (xylem_board.h); the PWM channel is that driver's then, and stays
    untouched. Runs as if polarity were normal. */
@@ -1524,7 +1523,7 @@ static bool jw__rumble_sync_init(void) {
    ready once every safety-critical write has succeeded. Never disables or
    unexports as cleanup -- both latch this driver ON. */
 static void jw__rumble_init(void) {
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     const char *motor = jw_xylem_board_current()->rumble_name;
     if (motor) {
         g_rumble_motor_fd = jw_rumble_ff_open(motor);
@@ -2133,13 +2132,9 @@ static void jw__publish_runtime_path_env(const jw_daemon_state *state) {
     jw__setenvf_default("STATES_PATH", "%s/States", state->sdcard_root);
     jw__setenvf_default("CHEATS_PATH", "%s/Cheats", state->sdcard_root);
     if (strcmp(platform, JW_LEAF_DEVICE_ID) == 0) {
-#ifdef JW_OS_XYLEM
         /* xylem: the second slot's card, where Green Genes' image mounts it
            (device_mlp1_xylem.h). */
         jw__setenv_default("UMRK_SECONDARY_SDCARD_PATH", "/roms");
-#else
-        jw__setenv_default("UMRK_SECONDARY_SDCARD_PATH", "/media/sdcard1");
-#endif
     }
     if (!getenv("SDCARD_PATHS")) {
         const char *secondary = getenv("UMRK_SECONDARY_SDCARD_PATH");
@@ -2474,9 +2469,7 @@ static cJSON *jw__platform_capabilities_json(const jw_platform_capabilities *cap
     cJSON_AddBoolToObject(root, "hdmi_output", cap && cap->hdmi_output);
     cJSON_AddBoolToObject(root, "led", cap && cap->led);
     cJSON_AddBoolToObject(root, "performance", cap && cap->performance);
-#ifdef JW_OS_XYLEM
     cJSON_AddBoolToObject(root, "two_screens", cap && cap->two_screens);
-#endif
     cJSON_AddBoolToObject(root, "source-paths-v2",
                           jw_storage_source_paths_v2_valid());
     return root;
@@ -2533,9 +2526,7 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
     jw__json_add_int_or_null(root, "hdmi_connected", status->hdmi_connected);
     jw__json_add_int_or_null(root, "hdmi_output_mode", status->hdmi_output_mode);
-#ifdef JW_OS_XYLEM
     jw__json_add_int_or_null(root, "screens", status->screens);
-#endif
     return root;
 }
 
@@ -3107,13 +3098,11 @@ static void jw__publish_audio_env(jw_daemon_state *state) {
         output = JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
     }
     const char *name = jw_platform_audio_output_name(output);
-#ifdef JW_OS_XYLEM
     /* To a program, BLUETOOTH means stock's BlueALSA. A headset here is
        PulseAudio's default sink, reached the way the speaker is. */
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         name = jw_platform_audio_output_name(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
     }
-#endif
     const char *device = "default";
     setenv("UMRK_AUDIO_OUTPUT", name, 1);
     setenv("JAWAKA_AUDIO_OUTPUT", name, 1);
@@ -5517,7 +5506,7 @@ static int jw__signal_tracked_game_group(jw_daemon_state *state, int signal) {
 }
 
 static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 static void jw__second_screen_look(jw_daemon_state *state);
 static void jw__second_screen_stop(jw_second_screen *second);
 #endif
@@ -6695,9 +6684,7 @@ static void jw__publish_retroarch_source_dirs(const jw_storage_source *source,
 }
 
 static int jw__resolve_app_launch_path(jw_daemon_state *state, const char *pak_dir,
-#ifdef JW_OS_XYLEM
                                        bool settings,
-#endif
                                        char *pak_abs, size_t pak_abs_size,
                                        char *launch_abs, size_t launch_abs_size,
                                        const char **out_error) {
@@ -6755,7 +6742,6 @@ static int jw__resolve_app_launch_path(jw_daemon_state *state, const char *pak_d
     }
 
     char launch_candidate[PATH_MAX];
-#ifdef JW_OS_XYLEM
     if (settings) {
         if (!jw__resolve_app_settings(resolved_pak, launch_candidate)) {
             jw_log_warn("invalid or missing app settings entry in %s", resolved_pak);
@@ -6763,7 +6749,6 @@ static int jw__resolve_app_launch_path(jw_daemon_state *state, const char *pak_d
             return -1;
         }
     } else
-#endif
     if (snprintf(launch_candidate, sizeof(launch_candidate), "%s/launch.sh", resolved_pak) >= (int)sizeof(launch_candidate)) {
         if (out_error) *out_error = JW_UI("app launch path too long");
         return -1;
@@ -8212,9 +8197,7 @@ static int jw__request_switch_game(jw_daemon_state *state, const char *system,
 }
 
 static int jw__request_launch_app(jw_daemon_state *state, const char *pak_dir,
-#ifdef JW_OS_XYLEM
                                   bool settings,
-#endif
                                   const char **out_error) {
     if (jw_delete_job_busy(state->delete_job)) {
         if (out_error) *out_error = JW_UI("ROM deletion in progress");
@@ -8233,18 +8216,14 @@ static int jw__request_launch_app(jw_daemon_state *state, const char *pak_dir,
     char pak_abs[PATH_MAX];
     char launch_abs[PATH_MAX];
     if (jw__resolve_app_launch_path(state, pak_dir,
-#ifdef JW_OS_XYLEM
                                     settings,
-#endif
                                     pak_abs, sizeof(pak_abs),
                                     launch_abs, sizeof(launch_abs), out_error) != 0) {
         return -1;
     }
 
     snprintf(state->pending_app_pak_dir, sizeof(state->pending_app_pak_dir), "%s", pak_dir);
-#ifdef JW_OS_XYLEM
     state->pending_app_settings = settings;
-#endif
     state->pending_app = true;
 
     if (state->child_pid <= 0) {
@@ -8631,7 +8610,7 @@ static void jw__osd_refresh_appearance(jw_daemon_state *state, const char *why) 
     }
     jw_log_info("osd: appearance changed (%s); restarting jawaka-osd pid=%d",
                 why ? why : "refresh", (int)state->osd_pid);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* The second screen's program opens its font once too. Ended here, it is
        started again from the loop and given the launcher's scene again. */
     jw__second_screen_stop(&state->second_screen);
@@ -8704,7 +8683,7 @@ static void jw__osd_settings_not_saved(jw_daemon_state *state) {
     }
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* xylem: a notice on the OSD that dismisses itself: the battery is low, or a
    Wi-Fi switch failed. Best-effort, like the one above. */
 static void jw__osd_notice(jw_daemon_state *state, const char *stage, int value) {
@@ -8765,7 +8744,7 @@ static int jw__set_brightness(jw_daemon_state *state, int percent,
 
     int resolved = out->has_value ? out->value : clamped;
     state->cached_brightness_percent = jw_platform_clamp_brightness_percent(resolved);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* The launcher's second screen shows the brightness beside the volume. */
     if (state->second_screen.two) {
         jw__notify_launcher_levels(state);
@@ -9038,13 +9017,9 @@ static int jw__spawn_ledd(jw_daemon_state *state, const char *effect,
 }
 
 static const char *jw__leaf_ledd_effect_name(const jw_led_config *led) {
-#ifdef JW_OS_XYLEM
     /* No loong_light on xylem to run the stock modes: the helper runs every
        mode, Leaf mode or not. */
     if (!led) return NULL;
-#else
-    if (!led || !jw__env_is_truthy("UMRK_LEAF_MODE")) return NULL;
-#endif
     if (!led->enabled) return "off";
 
     switch (led->mode) {
@@ -9059,9 +9034,7 @@ static const char *jw__leaf_ledd_effect_name(const jw_led_config *led) {
 /* Start the effect engine when the config needs it: every mode in Leaf mode,
    only the custom effects otherwise. */
 static void jw__spawn_ledd_for(jw_daemon_state *state, const jw_led_config *led) {
-#ifdef JW_OS_XYLEM
     if (!state->platform.capabilities.led) return;   /* no ring, no helper */
-#endif
     const char *effect = jw__leaf_ledd_effect_name(led);
     if (!effect && led->enabled && jw_led_mode_is_effect(led->mode)) {
         effect = jw_led_mode_name(led->mode);
@@ -9558,7 +9531,7 @@ static bool jw__screenshots_dir(const char *sdcard_root, char *out, size_t out_s
    malloc'd buffer (caller frees) and sets ow + oh, or NULL on failure. */
 static uint8_t *jw__kmsgrab_rgb(int *ow, int *oh) {
     int crtc = 85;   /* the usual MLP1 CRTC; rediscovered below if it differs */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
     int panel = jw_xylem_panel_crtc();
     if (panel > 0) crtc = panel;
@@ -10322,7 +10295,7 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
                                                   &state->focus_cfg);
     }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* A launcher is told at its start whether there is a second screen to
        describe (second_screen.h): it starts again whenever that changes. */
     if (kind == JW_CHILD_LAUNCHER) {
@@ -10338,7 +10311,7 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
 
     if (pid == 0) {
         jw_appearance_apply_env(&appearance);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         if (kind == JW_CHILD_LAUNCHER && state->second_screen.two)
             setenv("JAWAKA_SECOND_SCREEN", "1", 1);
         else
@@ -10499,7 +10472,6 @@ static void jw__heal_stdio_before_game(void) {
     }
 }
 
-#ifdef JW_OS_XYLEM
 /* Whether an app asks for the board's own input devices ("raw_input": true
    in its pak.json), as a stick calibration tool must. Read before fork; a
    missing or unreadable manifest is an ordinary app. */
@@ -10521,7 +10493,6 @@ static bool jw__pak_wants_raw_input(const char *pak_abs) {
     cJSON_Delete(root);
     return raw;
 }
-#endif
 
 static int jw__spawn_app(jw_daemon_state *state) {
     if (!state || !state->pending_app) {
@@ -10533,9 +10504,7 @@ static int jw__spawn_app(jw_daemon_state *state) {
     char pak_abs[PATH_MAX];
     char launch_abs[PATH_MAX];
     if (jw__resolve_app_launch_path(state, state->pending_app_pak_dir,
-#ifdef JW_OS_XYLEM
                                     state->pending_app_settings,
-#endif
                                     pak_abs, sizeof(pak_abs),
                                     launch_abs, sizeof(launch_abs),
                                     &error_message) != 0) {
@@ -10564,7 +10533,6 @@ static int jw__spawn_app(jw_daemon_state *state) {
        position, so a Nintendo layout's A and B come out swapped. An app that
        must read the board's pad itself ("raw_input": true) gets stock's
        direct input instead. Stock keeps direct input for every plain app. */
-#ifdef JW_OS_XYLEM
     bool app_gets_leaf_pad = false;
     if (!app_is_retroarch && !app_is_pico8) {
         app_gets_leaf_pad = !jw__pak_wants_raw_input(pak_abs);
@@ -10577,11 +10545,6 @@ static int jw__spawn_app(jw_daemon_state *state) {
     (app_is_pico8 ? JW_PICO8_CORE : app_is_retroarch ? "retroarch-menu" : "app")
 #define JW__APP_ROSTER_WHO \
     (app_is_pico8 ? "PICO-8" : app_is_retroarch ? "RetroArch" : "Plain")
-#else
-#define JW__APP_ROSTER (app_is_retroarch || app_is_pico8)
-#define JW__APP_ROSTER_TAG (app_is_pico8 ? JW_PICO8_CORE : "retroarch-menu")
-#define JW__APP_ROSTER_WHO (app_is_pico8 ? "PICO-8" : "RetroArch")
-#endif
 
     jw_input_roster roster;
     char sdl_devices[JW_INPUT_ISOLATION_SDL_MAX];
@@ -11992,7 +11955,7 @@ static void jw__autosleep_sync_platform(jw_daemon_state *state) {
     state->autosleep_platform_synced_s = 0;
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 #include "internal/platform/device_mlp1_xylem.h"
 
 static bool jw__xylem_wake_pending(void *userdata, uint64_t since_ms) {
@@ -12059,7 +12022,7 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw_input_proxy_release_buttons(&state->input_proxy);
     jw_input_proxy_set_swallow(&state->input_proxy, true);
     jw_platform_result result;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     bool ledd_paused = false;
     if (state->ledd_pid > 0 && kill(state->ledd_pid, SIGSTOP) == 0) {
         int st = 0;
@@ -12076,7 +12039,7 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw_mlp1_xylem_set_wake_pending_cb(jw__xylem_wake_pending, state);
 #endif
     jw__platform_sleep_with_performance(state, &result);   /* blocks until resume */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     jw_mlp1_xylem_set_wake_pending_cb(NULL, NULL);
     bool low_battery_wake = result.code == JW_PLATFORM_RESULT_OK &&
                             jw_mlp1_xylem_take_low_battery_wake();
@@ -12191,7 +12154,7 @@ static void jw__deep_suspend(jw_daemon_state *state) {
 #endif
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* The lid (xylem_lid_watch.h). Closing it is a tap of the power key: sleep,
    or only the screen off while something holds sleep back or the unit is on
    a charger. Opening it is someone using the device, which lights a screen
@@ -13915,28 +13878,6 @@ static void jw__tick_retroarch_warning(jw_daemon_state *state) {
    forward by the frontend-ready handler (fallback deadline covers a launcher
    that never reports ready). Tiny maintenance still runs inline; the library
    scan is handed to a worker so the daemon IPC loop stays responsive. */
-/* Restore the user's Bluetooth on/off choice at boot. The preference is kept in
-   Leaf's own settings DB, not the stock BLUETOOTH_PARAM flag — stock re-enables
-   BT and rewrites that flag on boot, so it can't hold a "keep it off". Absent key
-   (user never toggled) → leave the boot default alone. */
-#ifndef JW_OS_XYLEM
-static void jw__apply_persisted_bluetooth(jw_daemon_state *state) {
-    char value[32];
-    if (!state || !state->db_path[0] ||
-        jw_db_get_setting(state->db_path, "platform.bluetooth_enabled",
-                          value, sizeof(value)) != 0 ||
-        !value[0]) {
-        return;
-    }
-    bool on = (strcmp(value, "0") != 0);
-    if (jw_bt_set_radio(on) == 0) {
-        jw_log_info("applied persisted bluetooth enabled=%d", on ? 1 : 0);
-    } else {
-        jw_log_warn("persisted bluetooth apply failed (enabled=%d)", on ? 1 : 0);
-    }
-}
-#endif
-
 static void jw__tick_startup_maintenance(jw_daemon_state *state) {
     if (!state || !state->startup_maintenance_pending) {
         return;
@@ -13951,20 +13892,8 @@ static void jw__tick_startup_maintenance(jw_daemon_state *state) {
     }
 
     if (state->startup_maintenance_phase == 0) {
-#ifdef JW_OS_XYLEM
         /* The OS brings the radios up as the user left them, Bluetooth too. */
         jw_wifi_startup();
-#else
-        long long wifi_start_ms = jw__monotonic_ms();
-        int restored = jw_wifi_restore();
-        int hardened = jw_wifi_harden();
-        jw_log_info("wifi startup maintenance restore=%d harden=%d total_ms=%lld",
-                    restored, hardened, jw__monotonic_ms() - wifi_start_ms);
-        /* Restore the user's Bluetooth on/off preference (see above): stock boot
-           leaves the radio powered regardless, so without this a device the user
-           turned BT off on comes back up with it on. */
-        jw__apply_persisted_bluetooth(state);
-#endif
         /* 5-Game Mode keeps Wi-Fi off. The wifi-disabled marker survives a
            reboot, but jw_wifi_restore() above may have re-enabled the radio, so
            force it back off when booting into focus mode. */
@@ -14756,11 +14685,7 @@ static void jw__tick_storage_health(jw_daemon_state *state) {
                 !result.acknowledged && health->access == JW_STORAGE_ACCESS_READ_WRITE &&
                 health->repair == JW_STORAGE_REPAIR_NONE &&
                 (strcmp(result.outcome, "repaired") == 0 || strcmp(result.outcome, "clean") == 0) &&
-#ifdef JW_OS_XYLEM
                 jw_storage_repair_left_card_usable(result.mount_state)) {
-#else
-                strcmp(result.mount_state, "read-write") == 0) {
-#endif
                 if (jw__start_scan_job(state, "after SD card check") < 0) {
                     jw_log_warn("storage: post-check library rescan could not start");
                 }
@@ -14947,7 +14872,7 @@ static int jw__handle_storage_repair_request(jw_daemon_state *state, jw_ipc_clie
 #endif
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* "Connect to a computer" (xylem): the OS's one-shot mark, then a restart
    through the power handoff, as a storage repair request does. The next boot
    shares the cards with a computer over the cable instead of starting Leaf;
@@ -15762,7 +15687,7 @@ static int jw__handle_service_ctl(jw_daemon_state *state,
     return jw__reply_ctl1_json(client, request->id, reply);
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* ── The second screen (second_screen.h) ──────────────────────────────────── */
 
 /* What is in front, as the second screen sees it. A Nintendo DS game in a
@@ -16347,7 +16272,7 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_ok(client, "refresh-osd-appearance", NULL);
     }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* xylem: a notice a client asks the OSD for. Only the launcher's: its
        Wi-Fi switch runs in the background and can fail after its page has
        gone, and it has no OSD of its own. */
@@ -16553,7 +16478,7 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return rc;
     }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     if (strcmp(type->valuestring, "usb-storage") == 0) {
         int rc = jw__handle_usb_storage(state, client);
         cJSON_Delete(root);
@@ -16788,7 +16713,6 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
     if (strcmp(type->valuestring, "launch-app") == 0) {
         cJSON *pak_dir = cJSON_GetObjectItemCaseSensitive(root, "pak_dir");
         const char *error_message = NULL;
-#ifdef JW_OS_XYLEM
         const cJSON *entry = cJSON_GetObjectItemCaseSensitive(root, "entry");
         bool settings = false;
         if (entry) {
@@ -16803,12 +16727,9 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
                 return jw__reply_error(client, "launch-app failed");
             }
         }
-#endif
         if (!cJSON_IsString(pak_dir) || !pak_dir->valuestring ||
             jw__request_launch_app(state, pak_dir->valuestring,
-#ifdef JW_OS_XYLEM
                                     settings,
-#endif
                                     &error_message) != 0) {
             cJSON_Delete(root);
             return jw__reply_error(client, error_message ? error_message : "launch-app failed");
@@ -16898,12 +16819,12 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_update_status(state, client);
     }
 
-#ifdef JW_OS_XYLEM
-    /* Beta 1 on xylem has no in-app updates: a newer Leaf is a zip copied to
-       the LEAF drive, which the OS installs at boot. Nothing in the UI asks
-       for one; anything else that does is refused before a check, a
+#ifdef JW_LEAF_DEVICE
+    /* Leaf on xylem has no in-app updates yet: a newer Leaf is a zip copied
+       to the LEAF drive, which the OS installs at boot. Nothing in the UI
+       asks for one; anything else that does is refused before a check, a
        download or jawaka-update-runner, whose install hands over to stock's
-       loong_upgrade. */
+       loong_upgrade. Host builds keep the updater for development. */
     if (strncmp(type->valuestring, "update-", 7) == 0) {
         jw_log_warn("update: %s refused: no in-app updates on xylem", type->valuestring);
         cJSON_Delete(root);
@@ -17092,11 +17013,9 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         jw_platform_frontend_ready(&state->platform, role->valuestring, &result);
         jw_log_info("frontend-ready role=%s code=%s",
                     role->valuestring, jw_platform_result_code_name(result.code));
-#ifdef JW_OS_XYLEM
         if (strcmp(role->valuestring, "launcher") == 0 && !state->led_configured) {
             jw__apply_persisted_led(state);
         }
-#endif
         if (state->startup_maintenance_pending) {
             long long accel = jw__monotonic_ms() + JW_STARTUP_MAINT_GRACE_MS;
             if (accel < state->startup_maintenance_next_ms) {
@@ -18470,7 +18389,7 @@ static bool jw__loop_busy(const jw_daemon_state *state) {
     if (state->power_held) return true;
     /* OSD start-up: readiness is also noticed per pass. */
     if (state->osd_pid > 0 && !state->osd_ready) return true;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* The second screen's program the same way, and while it is ending. */
     if (state->second_screen.pid > 0 &&
         (!state->second_screen.ready || state->second_screen.stopping)) return true;
@@ -18510,7 +18429,7 @@ static int jw__loop_timeout_ms(jw_daemon_state *state) {
             due = at;
         }
     }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     at = jw__second_screen_deadline_ms(state);
     if (at >= 0 && at < due) {
         due = at;
@@ -18538,7 +18457,7 @@ static void jw__drain_sigchld(jw_daemon_state *state) {
 
 static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     /* Listen socket, connections, then the wake-only fds below. */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* And the touchscreen and the second screen's readiness. */
     enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 2 + 1 };
 #else
@@ -18595,7 +18514,7 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     if (!state->osd_ready && state->osd_ready_fd >= 0) {
         wake_fds[wake_count++] = state->osd_ready_fd;
     }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     wake_count += jw__second_screen_poll_fds(state, wake_fds + wake_count, 2);
     if (jw_xylem_lid_watch_fd(&state->lid_watch) >= 0) {
         wake_fds[wake_count++] = jw_xylem_lid_watch_fd(&state->lid_watch);
@@ -19262,7 +19181,7 @@ static void jw__cleanup(jw_daemon_state *state) {
         waitpid(state->osd_pid, NULL, 0);
         state->osd_pid = -1;
     }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     jw__second_screen_shutdown(state);
 #endif
 
@@ -19390,10 +19309,10 @@ static void jw__read_boot_id(char *out, size_t out_size) {
     fclose(fp);
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 #include "internal/platform/power_supply_sysfs.h"
 
-/* ── Low battery (OS=xylem) ──────────────────────────────────────────────────
+/* ── Low battery ──────────────────────────────────────────────────
    On stock, loong_power watches the gauge, and its low-battery power-off
    reaches jawakad through the handoff shim as a poweroff request with
    reason=low-battery. xylem has no loong_power, so jawakad watches the gauge
@@ -19630,7 +19549,7 @@ int main(int argc, char *argv[]) {
     state.child_group_kill_logged_ms = 0;
     state.menu_pid = -1;
     state.osd_pid = -1;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* Nothing of the second screen is open until jw__second_screen_init. */
     state.second_screen.pid = -1;
     state.second_screen.ready_fd = -1;
@@ -19753,7 +19672,7 @@ int main(int argc, char *argv[]) {
         return 2;
     }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* xylem: the recovery root on the data partition (health.h) is Leaf's to
        make. The fallback log goes under it, and so does the OS's repair
        runner's state. */
@@ -19829,9 +19748,6 @@ int main(int argc, char *argv[]) {
     jw__apply_persisted_brightness(&state);
     jw__apply_persisted_volume(&state);
     (void)jw__apply_color_temp(&state, false);
-#ifndef JW_OS_XYLEM
-    jw__apply_persisted_led(&state);
-#endif
     /* xylem: the ring is dark until the launcher is up, then shows the saved
        lighting (the frontend-ready handler), so a lit ring means ready. */
 
@@ -20030,7 +19946,7 @@ int main(int argc, char *argv[]) {
     }
 
     jw__spawn_osd(&state);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     jw__second_screen_init(&state);
 #endif
 
@@ -20146,7 +20062,7 @@ int main(int argc, char *argv[]) {
         jw__tick_rumble_reclaim(&state);
         jw__tick_suspend_inhibitors(&state);
         jw__tick_auto_sleep(&state);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         jw__tick_lid(&state);
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
         jw__tick_wifi_result(&state);

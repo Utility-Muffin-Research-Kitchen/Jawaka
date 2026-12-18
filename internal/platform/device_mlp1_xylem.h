@@ -1,12 +1,12 @@
-/* The Leaf device backend's xylem side (OS=xylem, -DJW_OS_XYLEM).
+/* The Leaf device backend's xylem side.
  *
  * xylem is a mainline-kernel Buildroot distro. None of stock LoongOS's vendor
  * services exist there: no loong_power, loong_light or loong_transition, no
  * libloong_sdk or /oem/loong/loong.db, no "Loong Gamepad" module, no
  * /sys/kernel/powerCtrl/spk_ctl and none of the rk817 vendor codec numids.
  * device_mlp1.c keeps what is the same board on both kernels (backlight,
- * performance, the PMIC hold time, storage) and calls in here, under
- * JW_OS_XYLEM, for the parts the vendor services did on stock. What differs
+ * performance, the PMIC hold time, storage) and calls in here for the parts
+ * the vendor services did on stock. What differs
  * from board to board is in xylem_board.h.
  *
  * What mainline offers instead, as measured on the Green Genes images:
@@ -18,7 +18,7 @@
  *   - deep suspend with wake by the power key, which leaves the panel lit
  *     unless the backlight is blanked first.
  *
- * Only built for OS=xylem. */
+ * Only built for a board. */
 #ifndef JW_PLATFORM_DEVICE_MLP1_XYLEM_H
 #define JW_PLATFORM_DEVICE_MLP1_XYLEM_H
 
