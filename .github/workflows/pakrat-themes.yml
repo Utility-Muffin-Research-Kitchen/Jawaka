@@ -7,7 +7,7 @@ name: Pak Rat themes
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

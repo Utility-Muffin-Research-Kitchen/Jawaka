@@ -22,7 +22,7 @@ name: RetroArch frontend (LEAF-RA-1)
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

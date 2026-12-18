@@ -3,7 +3,7 @@ name: Stock volume levels
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

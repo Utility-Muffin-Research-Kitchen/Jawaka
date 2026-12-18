@@ -20,7 +20,7 @@ name: Flycast RetroAchievements route
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

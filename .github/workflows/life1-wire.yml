@@ -3,7 +3,7 @@ name: LIFE-1 wire compatibility
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read
