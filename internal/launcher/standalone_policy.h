@@ -8,17 +8,12 @@
 typedef enum {
     JW_STANDALONE_RELEASE_NONE = 0,
     JW_STANDALONE_RELEASE_PPSSPP,
-    /* DraStic is one of the supported roster standalones: it runs under the
-       full calibrated proxy (paired wireless controllers plan) even though its
-       bundled SDL backend reads a raw event path instead of standard joystick
-       enums. */
-    JW_STANDALONE_RELEASE_DRASTIC,
+    /* DSperate ships as a built-in release standalone on Leaf 1.0 (both mlp1
+       and rgdsplus): it needs Menu forwarded to its native menu and the
+       calibrated virtual pad / rumble path. */
+    JW_STANDALONE_RELEASE_DSPERATE,
     /* Fun DraStic is a second Nintendo DS standalone: tenlevels' frontend over
-       the same closed-source drastic64 binary the DraStic package ships. It is
-       its own identity rather than a wider DraStic match, the way YabaSanshiro
-       is: the ids collide on substring, every session would otherwise log the
-       wrong emulator's name, and the two packages must be able to diverge on
-       policy. */
+       drastic64. It stays its own identity so its policy can diverge. */
     JW_STANDALONE_RELEASE_FUN_DRASTIC,
     JW_STANDALONE_RELEASE_MUPEN64PLUS,
     JW_STANDALONE_RELEASE_FLYCAST,

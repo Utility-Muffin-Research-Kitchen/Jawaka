@@ -33,9 +33,9 @@ typedef struct {
     char *core_root_rel;
     char *provider;
     char *source_id;
-    /* LEAF-RA-1 frontend: a pak-supplied RetroArch launched in place of
-       Leaf's own for this core. Pak-relative like file_name; NULL for every
-       release core and for pak cores that run in Leaf's RetroArch. */
+    /* LEAF-RA-1 frontend: a RetroArch launched in place of Leaf's own for this
+       core. Pak-relative when provider is set, or platform-dir-relative on a
+       release row; NULL for cores that run in Leaf's RetroArch. */
     char *frontend_path;
     bool supports_menu;
     bool supports_savestate;
@@ -167,8 +167,10 @@ bool jw_ra_catalog_core_available(const jw_ra_catalog *catalog,
    platform_dir for type:path); content cores use APPS_PATH/provider and keep
    only pak-relative paths in catalog data. require_executable applies to
    standalone path cores. */
-/* The absolute path of a pak core's LEAF-RA-1 frontend, checked to be an
-   executable regular file. -1 when the core has none or it is missing. */
+/* The absolute path of a core's LEAF-RA-1 frontend, resolved under its pak
+   root (for a provider-bound core) or the platform directory (for a release
+   core), contained within that root and checked to be an executable regular
+   file. -1 when the core has none or it is missing or escapes its root. */
 int jw_ra_catalog_resolve_frontend_path(const jw_ra_catalog *catalog,
                                         const jw_ra_core *core,
                                         char *out,

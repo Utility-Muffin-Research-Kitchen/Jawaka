@@ -25,15 +25,22 @@ static inline int jw_platform_target_matches(const char *target,
             strcmp(target + len, JW_XYLEM_PLATFORM_SUFFIX) == 0);
 }
 
-/* Apps made for LoongOS only: Video From Hell needs the vendor MPP stack, and
-   the stock PortMaster manager needs stock's runtime. Pak Rat neither lists
-   nor installs them on xylem, and the library does not show a copy already on
-   the card; the files themselves are left alone. */
+/* Packages left out on xylem: LoongOS-only apps (Video From Hell needs the
+   vendor MPP stack and stock PortMaster needs stock's runtime) plus emulators
+   that Leaf 1.0 ships built in (Flycastrophe, DSperate, Yabadabadoo). Pak Rat
+   neither lists nor installs them on xylem, and discovery skips copies already
+   on the card; the files themselves are left alone. */
 static inline int jw_xylem_leaves_out(const char *store_id) {
     static const char *const left_out[] = {
         "org.umrk.videofromhell",
         "org.umrk.portmaster",
+        "org.helaas.flycastrophe",
+        "org.umrk.dsperate",
+        "org.umrk.yabadabadoo",
     };
+    if (!store_id) {
+        return 0;
+    }
     for (size_t i = 0; i < sizeof(left_out) / sizeof(left_out[0]); i++) {
         if (strcmp(store_id, left_out[i]) == 0) {
             return 1;

@@ -6,10 +6,10 @@ name: RetroAchievements account handoff
 #   1. ra-account-test: the checked DB save/clear/revision operations and the
 #      launch resolve that never hands out CONFIGURED without a revision.
 #   2. ra-account-launch-test: which resolved targets may receive the
-#      snapshot (bundled Flycast; DSperate by provider, core, launcher,
-#      id, pak_version >= 2.1.1, or >= 3.0.5 for dsperate_tate, and its
-#      shipped ra-account-v1 record) and the child environment built from a
-#      stored account.
+#      snapshot (bundled Flycast; release DSperate across mlp1 and rgdsplus;
+#      legacy DSperate pak by provider, core, launcher, id, pak_version >= 2.1.1,
+#      or >= 3.0.5 for dsperate_tate, and its shipped ra-account-v1 record) and
+#      the child environment built from a stored account.
 #   3. ra-account-retroarch-test: stored rows -> JAWAKA_CHEEVOS_* ->
 #      cheevos_username/password in the generated RetroArch config.
 #   4. ra-account-contract-test: every fixture of the pinned leaf-contracts
