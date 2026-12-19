@@ -2,7 +2,7 @@ name: Native PICO-8 launch policy
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read

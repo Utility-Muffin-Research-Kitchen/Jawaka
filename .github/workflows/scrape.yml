@@ -3,7 +3,7 @@ name: Artwork scraping
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
 
 permissions:
   contents: read
@@ -19,6 +19,8 @@ jobs:
         with:
           repository: Utility-Muffin-Research-Kitchen/Leaf
           # scrape-art-test scans against the MLP1 release catalog defaults.
+          # Leaf's main is the xylem line; 0.14.x reads its own branch.
+          ref: release/0.14
           path: Leaf
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libcurl4-openssl-dev
