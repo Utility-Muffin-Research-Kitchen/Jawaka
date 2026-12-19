@@ -7,16 +7,16 @@ BUILD ?= build
 CFLAGS_PLATFORM ?=
 LDFLAGS_PLATFORM ?=
 PLATFORM ?= mac
-MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local
+MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local
 MLP1_BUILD_PROFILE ?= release
 WORKSPACE_ROOT ?= $(abspath ..)
 
 # The boards Leaf runs on. The RG DS Plus is xylem's only and has the same
-# Cortex-A55 cores, so it builds with the MLP1's toolchain and flags.
+# Cortex-A55 cores, so it builds with the same toolchain and flags.
 LEAF_DEVICE := $(filter mlp1 rgdsplus,$(PLATFORM))
 
 ifneq ($(LEAF_DEVICE),)
-MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/mlp1-toolchain/umrk/mlp1-build-flags.mk $(WORKSPACE_ROOT)/mlp1-toolchain/flags/mlp1-build-flags.mk ../mlp1-toolchain/flags/mlp1-build-flags.mk))
+MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/xylem-toolchain/umrk/umrk-build-flags.mk $(WORKSPACE_ROOT)/xylem-toolchain/flags/umrk-build-flags.mk ../xylem-toolchain/flags/umrk-build-flags.mk))
 ifneq ($(MLP1_FLAGS_MK),)
 include $(MLP1_FLAGS_MK)
 else
@@ -134,7 +134,7 @@ LDLIBS_UI += -lobjc
 endif
 ifneq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
-$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild mlp1-toolchain)
+$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild xylem-toolchain)
 endif
 CFLAGS_DAEMON += -DJW_UPDATE_USE_LIBCURL=1 $(CURL_CFLAGS)
 LDLIBS_DAEMON += $(CURL_LDFLAGS)

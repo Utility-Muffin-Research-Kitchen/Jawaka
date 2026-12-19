@@ -1,6 +1,6 @@
 # ports/rgdsplus/Makefile
-# Cross-compile dispatcher for the Anbernic RG DS Plus on xylem, in the MLP1's
-# toolchain container (the same Cortex-A55 cores).
+# Cross-compile dispatcher for the Anbernic RG DS Plus on xylem, in the same
+# xylem-toolchain container as the MLP1 (the same Cortex-A55 cores).
 
 SHELL := /bin/bash
 
