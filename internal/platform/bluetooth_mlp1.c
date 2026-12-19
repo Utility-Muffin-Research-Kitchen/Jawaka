@@ -21,33 +21,23 @@
 #include <sys/wait.h>
 #include <spawn.h>
 #include <unistd.h>
-#ifdef JW_OS_XYLEM
-/* OS=xylem: the OS owns the radio (xylem_radio.h) and there is no loong.db or
-   libloong_sdk. Each seam below is marked JW_OS_XYLEM; pairing, connecting and
-   the lists are bluetoothctl on both. */
+/* The OS owns the radio (xylem_radio.h); pairing, connecting and the lists
+   are bluetoothctl. */
 #include "internal/platform/xylem_radio.h"
-#endif
 
 extern char **environ;
 
 #define JW_BT_CMD_TIMEOUT_MS       4000
 #define JW_BT_SCAN_TIMEOUT_MS     12000
 #define JW_BT_CONNECT_TIMEOUT_MS  45000
-#define JW_LOONG_DB_PATH "/oem/loong/loong.db"
 #ifndef JW_BT_SYSFS_DIR
 #define JW_BT_SYSFS_DIR "/sys/class/bluetooth"
 #endif
 
 bool jw_bt_available(void) {
-#ifdef JW_OS_XYLEM
     return jw_xylem_radio_available(JW_XYLEM_RADIO_BLUETOOTH);
-#endif
-    return true;
 }
 
-#ifndef JW_OS_XYLEM
-typedef int (*jw_writeconfig_fn)(const char *, const char *, const char *, int);
-#endif
 
 typedef struct {
     pid_t pid;
@@ -401,67 +391,6 @@ const char *jw_bt_device_kind_stock_name(jw_bt_device_kind kind) {
     }
 }
 
-#ifndef JW_OS_XYLEM
-static int jw__bt_sql_value(const char *param, char *out, size_t out_len) {
-    if (!param || !out || out_len == 0) {
-        return -1;
-    }
-    char query[192];
-    snprintf(query, sizeof(query),
-             "select value from system_config where param='%s';", param);
-    const char *argv[] = {
-        "sqlite3", "-cmd", ".timeout 1000", JW_LOONG_DB_PATH, query, NULL
-    };
-    char buf[2048];
-    if (jw__bt_run_argv(argv, buf, sizeof(buf), 2000) < 0) {
-        return -1;
-    }
-    char *line = strtok(buf, "\r\n");
-    if (!line) {
-        return -1;
-    }
-    jw__bt_copy(out, out_len, line);
-    return 0;
-}
-
-static int jw__bt_read_enable_flag(void) {
-    char json[128];
-    if (jw__bt_sql_value("BLUETOOTH_PARAM", json, sizeof(json)) != 0) {
-        return -1;
-    }
-    const char *p = strstr(json, "enable");
-    if (!p) {
-        return -1;
-    }
-    while (*p && *p != '0' && *p != '1') {
-        p++;
-    }
-    if (*p == '0') return 0;
-    if (*p == '1') return 1;
-    return -1;
-}
-
-static jw_writeconfig_fn jw__bt_writeconfig(void) {
-    static jw_writeconfig_fn fn = NULL;
-    static int tried = 0;
-    if (!tried) {
-        tried = 1;
-        void *h = dlopen("/usr/lib/libloong_sdk.so", RTLD_NOW | RTLD_GLOBAL);
-        if (h) {
-            *(void **)(&fn) = dlsym(h, "WriteConfig");
-        }
-    }
-    return fn;
-}
-
-static int jw__bt_write_stock(const char *param, const char *value) {
-    jw_writeconfig_fn WriteConfig = jw__bt_writeconfig();
-    if (!WriteConfig) {
-        return -1;
-    }
-    return WriteConfig(param, value, "", 1) < 0 ? -1 : 0;
-}
-#else
 
 /* The adapter is up, or the kernel won't say: bluetoothd is there to answer
    bluetoothctl, which otherwise waits for it until the timeout. */
@@ -470,7 +399,6 @@ static bool jw__bt_up(void) {
     (void)jw_bt_kernel_state(&powered, NULL);
     return powered;
 }
-#endif
 
 static void jw__bt_parse_show(char *dump, jw_bt_status_t *out) {
     char *save = NULL;
@@ -502,12 +430,10 @@ int jw_bt_status(jw_bt_status_t *out) {
     }
     memset(out, 0, sizeof(*out));
 
-#ifdef JW_OS_XYLEM
     if (!jw__bt_up()) {
         out->available = true;
         return 0;
     }
-#endif
     char dump[4096];
     if (jw__btctl(dump, sizeof(dump), JW_BT_CMD_TIMEOUT_MS, "show", NULL, NULL) < 0) {
         return -1;
@@ -515,12 +441,6 @@ int jw_bt_status(jw_bt_status_t *out) {
     out->available = true;
     jw__bt_parse_show(dump, out);
 
-#ifndef JW_OS_XYLEM
-    char name[JW_BT_NAME_LEN];
-    if (jw__bt_sql_value("DEVICE_NAME", name, sizeof(name)) == 0 && name[0]) {
-        jw__bt_copy(out->local_name, sizeof(out->local_name), name);
-    }
-#endif
 
     out->any_connected = jw_bt_any_connected() == 1;
     (void)jw_bt_sync_stock_saved_list();
@@ -553,7 +473,6 @@ struct jw_hci_dev_info {
 };
 
 int jw_bt_kernel_state(bool *powered, bool *connected) {
-#ifdef JW_OS_XYLEM
     /* Bluetooth is modules here, and with the radio off they need not be
        loaded: opening the socket would load the core of them. */
     if (access(JW_BT_SYSFS_DIR "/hci0", F_OK) != 0) {
@@ -561,7 +480,6 @@ int jw_bt_kernel_state(bool *powered, bool *connected) {
         if (connected) *connected = false;
         return 0;
     }
-#endif
     int fd = socket(JW_AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, JW_BTPROTO_HCI);
     if (fd < 0) {
         return -1;
@@ -595,7 +513,6 @@ int jw_bt_kernel_state(bool *powered, bool *connected) {
     return 0;
 }
 
-#ifdef JW_OS_XYLEM
 bool jw_bt_radio_is_on(void) {
     bool powered = false;
     return jw_bt_kernel_state(&powered, NULL) == 0
@@ -621,63 +538,6 @@ jw_bt_operation_status jw_bt_radio_poll(bool *on) {
     int result = jw_xylem_radio_take_result(JW_XYLEM_RADIO_BLUETOOTH, on);
     return result > 0 ? JW_BT_OP_OK : result < 0 ? JW_BT_OP_FAILED : JW_BT_OP_IDLE;
 }
-#else
-bool jw_bt_radio_is_on(void) {
-    /* Source of truth is the actual adapter state (BlueZ "Powered"), not the
-       stock BLUETOOTH_PARAM enable flag: in Leaf mode no stock daemon keeps that
-       flag in sync, so it goes stale and the UI can't see the radio turn off.
-       Fall back to the stock flag only if the adapter can't be queried. */
-    jw_bt_status_t status;
-    if (jw_bt_status(&status) == 0) {
-        return status.powered;
-    }
-    return jw__bt_read_enable_flag() > 0;
-}
-
-static void jw__bt_try_start_stack(void) {
-    if (access("/usr/bin/wifibt-init.sh", X_OK) == 0) {
-        pid_t pid = fork();
-        if (pid == 0) {
-            /* Silence the stock script's chatter ("handling start_bt for
-               wifi/bt chip", etc.). When set_radio runs inside the connect
-               worker, the worker's stdout is the pipe the UI reads as the
-               operation message, so unredirected output leaks into the status
-               line. We only want the script's side effect, not its words. */
-            int dn = open("/dev/null", O_WRONLY);
-            if (dn >= 0) {
-                dup2(dn, STDOUT_FILENO);
-                dup2(dn, STDERR_FILENO);
-                if (dn > STDERR_FILENO) {
-                    close(dn);
-                }
-            }
-            execl("/usr/bin/wifibt-init.sh", "wifibt-init.sh", "start_bt", (char *)NULL);
-            _exit(127);
-        } else if (pid > 0) {
-            int status = 0;
-            waitpid(pid, &status, 0);
-        }
-    }
-}
-
-int jw_bt_set_radio(bool on) {
-    if (on) {
-        jw__bt_try_start_stack();
-    }
-    char buf[256];
-    int rc = jw__btctl(buf, sizeof(buf), JW_BT_CMD_TIMEOUT_MS,
-                       "power", on ? "on" : "off", NULL);
-    if (on && rc == 0) {
-        (void)jw__btctl(buf, sizeof(buf), JW_BT_CMD_TIMEOUT_MS,
-                        "pairable", "on", NULL);
-    } else if (!on) {
-        (void)jw__btctl(buf, sizeof(buf), JW_BT_CMD_TIMEOUT_MS,
-                        "scan", "off", NULL);
-    }
-    (void)jw__bt_write_stock("BLUETOOTH_PARAM", on ? "{\"enable\":1}" : "{\"enable\":0}");
-    return rc < 0 ? -1 : 0;
-}
-#endif
 
 static bool jw__bt_parse_device_line(const char *line,
                                      char mac[JW_BT_MAC_LEN],
@@ -920,11 +780,9 @@ int jw_bt_list_summaries(jw_bt_device_t *paired, int paired_max, int *paired_cou
     if (!want_paired && !want_nearby) {
         return 0;
     }
-#ifdef JW_OS_XYLEM
     if (!jw__bt_up()) {
         return -1;
     }
-#endif
 
     char paired_dump[8192];
     char connected_dump[8192];
@@ -1020,12 +878,10 @@ int jw_bt_list_nearby_summary(jw_bt_device_t *out, int max) {
 }
 
 int jw_bt_any_connected(void) {
-#ifdef JW_OS_XYLEM
     bool connected = false;
     if (jw_bt_kernel_state(NULL, &connected) == 0) {
         return connected ? 1 : 0;
     }
-#endif
     char dump[1024];
     if (jw__btctl(dump, sizeof(dump), JW_BT_CMD_TIMEOUT_MS,
                   "devices", "Connected", NULL) < 0) {
@@ -1303,14 +1159,10 @@ static void jw__bt_connect_child(const char *mac, bool pair_if_needed, int out_f
     jw_bt_mac_canonical(mac, canon);
     char buf[4096];
 
-#ifdef JW_OS_XYLEM
     if (!jw__bt_up()) {
         /* A forked child: no thread, no lock. */
         (void)jw_xylem_radio_run(JW_XYLEM_RADIO_BLUETOOTH, true);
     }
-#else
-    (void)jw_bt_set_radio(true);
-#endif
 
     jw_bt_device_t before;
     bool bonded = jw_bt_refresh_device(canon, &before) == 0 && before.bonded;
@@ -1360,12 +1212,10 @@ static void jw__bt_connect_child(const char *mac, bool pair_if_needed, int out_f
             " printf 'trust %s\\n'; sleep 1;"
             " printf 'connect %s\\n'; sleep 4;"
             " printf 'quit\\n' ) | bluetoothctl"
-#ifdef JW_OS_XYLEM
             /* xylem's bluetoothctl (5.79) registers an agent of its own as it
                starts, so the `agent` line above is refused and the pairing asks
                for a passkey (MITM) the device can't give; this names it. */
             " --agent=NoInputNoOutput"
-#endif
             " >/dev/null 2>&1",
             canon, canon);
     }
@@ -1413,60 +1263,10 @@ jw_bt_operation_status jw_bt_connect_poll(char *message, size_t message_len) {
     return jw__bt_worker_poll(JW_BT_OP_CONNECT, message, message_len);
 }
 
-#ifdef JW_OS_XYLEM
 /* BlueZ's own storage is the saved list. */
 int jw_bt_sync_stock_saved_list(void) {
     return 0;
 }
-#else
-int jw_bt_sync_stock_saved_list(void) {
-    jw_bt_device_t devices[JW_BT_MAX_DEVICES];
-    int count = jw_bt_list_paired(devices, JW_BT_MAX_DEVICES);
-    if (count < 0) {
-        return -1;
-    }
-
-    cJSON *root = cJSON_CreateObject();
-    if (!root) {
-        return -1;
-    }
-    for (int i = 0; i < count; i++) {
-        const jw_bt_device_t *d = &devices[i];
-        cJSON *item = cJSON_CreateObject();
-        if (!item) {
-            continue;
-        }
-        cJSON_AddNumberToObject(item, "connected", d->connected ? 1 : 0);
-        cJSON_AddStringToObject(item, "device", jw_bt_device_kind_stock_name(d->kind));
-        cJSON_AddStringToObject(item, "mac", d->mac);
-        cJSON_AddStringToObject(item, "name", d->name[0] ? d->name : d->mac);
-        cJSON_AddBoolToObject(item, "saved", true);
-        cJSON_AddItemToObject(root, d->mac, item);
-    }
-    char *json = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (!json) {
-        return -1;
-    }
-    char *state_dir = jw_state_dir();
-    if (state_dir) {
-        char path[512];
-        int needed = snprintf(path, sizeof(path), "%s/bluetooth.json", state_dir);
-        if (needed > 0 && (size_t)needed < sizeof(path)) {
-            FILE *fp = fopen(path, "wb");
-            if (fp) {
-                fputs(json, fp);
-                fputc('\n', fp);
-                fclose(fp);
-            }
-        }
-        free(state_dir);
-    }
-    int rc = jw__bt_write_stock("BLUETOOTH_SAVED_LIST", json);
-    cJSON_free(json);
-    return rc;
-}
-#endif
 
 int jw_bt_disconnect(const char *mac) {
     if (!jw_bt_mac_valid(mac)) {

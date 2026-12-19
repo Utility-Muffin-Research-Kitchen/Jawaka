@@ -72,10 +72,6 @@ msgstr "%d games voor %s"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr "%d K"
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d Pak Rat-app"
@@ -496,10 +492,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45 sec"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr "Maximaal 5 games — deselecteer er eerst één"
@@ -584,50 +576,6 @@ msgstr "A: Kiezen   B: Terug"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Aan/Uit   X: Verplaatsen"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "ADB uitschakelen geannuleerd"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr "ADB uitschakelen mislukt"
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr "ADB uitgeschakeld"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr "ADB uitgeschakeld, verwijderen van de markering mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr "ADB uitgeschakeld; USB herstarten mislukt"
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "ADB inschakelen geannuleerd"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr "ADB inschakelen mislukt"
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr "ADB ingeschakeld"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr "ADB ingeschakeld, herstelmarkering mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr "ADB ingeschakeld; USB herstarten mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr "ADB mislukt"
@@ -635,18 +583,6 @@ msgstr "ADB mislukt"
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr "ADB mislukt: daemon niet beschikbaar"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr "ADB vastzetten mislukt"
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr "ADB-ondersteuning niet beschikbaar"
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "ADB is niet beschikbaar op dit platform"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1396,14 +1332,6 @@ msgstr "Kleur"
 msgid "Color Scheme"
 msgstr "Kleurenschema"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr "Kleurtemperatuur"
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr "Kleurtemperatuur wijzigen mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr "Kleurtemperatuur mislukt"
@@ -1411,26 +1339,6 @@ msgstr "Kleurtemperatuur mislukt"
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
 msgstr "Kleurtemperatuur mislukt: daemon niet beschikbaar"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr "Kleurtemperatuur neutraal"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr "Kleurtemperatuur neutraal voor het externe scherm"
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr "Kleurtemperatuur van het externe scherm resetten mislukt"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr "Kleurtemperatuur is niet beschikbaar op dit platform"
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
-msgstr "Kleurtemperatuur is niet beschikbaar zolang HDMI actief is"
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature updated"
@@ -1824,14 +1732,6 @@ msgstr "Apparaat niet gevonden\n"
 msgid "Digit"
 msgstr "Cijfer"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "Uitschakelen"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "USB-ADB uitschakelen en de opstartherstelmarkering van Leaf verwijderen?"
-
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
 msgstr "Uitgeschakeld"
@@ -1969,10 +1869,6 @@ msgid "Enable"
 msgstr "Inschakelen"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "USB-ADB inschakelen en bij het opstarten herstellen?"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr "Ingeschakeld"
 
@@ -1999,14 +1895,6 @@ msgstr "Uitgesloten items kunnen niet worden herschikt"
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "5-gamesmodus verlaten?"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "Afsluiten naar standaardsysteem"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr "Afsluiten naar standaardsysteem mislukt"
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2268,14 +2156,6 @@ msgstr "Raster"
 msgid "Grid Size"
 msgstr "Rastergrootte"
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "HDMI-uitvoer"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "HDMI-uitvoer wijzigen mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr "HDMI-uitvoer mislukt"
@@ -2283,14 +2163,6 @@ msgstr "HDMI-uitvoer mislukt"
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr "HDMI-uitvoer mislukt: daemon niet beschikbaar"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr "HDMI-uitvoer niet beschikbaar"
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "HDMI-uitvoer is niet beschikbaar op dit platform"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2367,10 +2239,6 @@ msgstr "Sneltoetsen & trillen"
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -2901,10 +2769,6 @@ msgid "Network: %s"
 msgstr "Netwerk: %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr "Neutraal"
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr "Nooit"
 
@@ -2947,10 +2811,6 @@ msgstr "Geen BIOS-bestand"
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
 msgstr "Geen BIOS-bestand geselecteerd"
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
-msgstr "Geen HDMI-kabel aangesloten"
 
 #: cmd/jawaka-launcher/main.c
 msgid "No Pak Rat app selected"
@@ -3381,10 +3241,6 @@ msgid "Pakistan"
 msgstr "Pakistan"
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr "Alleen scherm"
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr "Wachtwoord voor %s\nStart: Bevestigen\nY: Annuleren"
 
@@ -3720,10 +3576,6 @@ msgstr "Bluetooth opnieuw verbinden"
 msgid "Recording"
 msgstr "Opname"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr "Sneltoets opname"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "Vernieuwen"
@@ -3823,10 +3675,6 @@ msgstr "Bewaarde Pak Rat-gegevens verwijderen"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "Herschikken"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "Repareren"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4871,10 +4719,6 @@ msgstr "Gepauzeerd door opslag, "
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "Sterkte"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "Uitrekken"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -6084,17 +5928,9 @@ msgstr "geblokkeerde gamestart kan niet worden doorgezet"
 msgid "blocked game launch is not retryable"
 msgstr "geblokkeerde gamestart kan niet opnieuw worden geprobeerd"
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr "opstartscherm uitschakelen mislukt"
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
 msgstr "opstartscherm uitgeschakeld"
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
-msgstr "opstartscherm inschakelen mislukt"
 
 #: internal/ipc/ipc_client.c
 msgid "boot splash enabled"

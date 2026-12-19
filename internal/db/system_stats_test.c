@@ -1,4 +1,4 @@
-/* One system's share of the library (jw_db_read_system_stats, OS=xylem): what
+/* One system's share of the library (jw_db_read_system_stats): what
    the second screen says of a system. */
 #include "internal/db/db.h"
 

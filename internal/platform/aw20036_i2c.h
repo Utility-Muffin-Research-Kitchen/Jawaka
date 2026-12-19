@@ -1,5 +1,5 @@
 /* The MLP1's LED ring chip, an Awinic AW20036, driven from userspace over I2C
- * on xylem (OS=xylem, -DJW_OS_XYLEM).
+ * on xylem.
  *
  * xylem binds no kernel driver to it: mainline's leds-aw200xx writes one
  * register per transaction, two per channel plus a work item per LED, which

@@ -21,11 +21,9 @@ const char *jw_osd_game_stage_name(jw_osd_game_stage stage) {
         case JW_OSD_POWER_SAVE_SAVED: return "power-save-saved";
         case JW_OSD_POWER_SAVE_FAILED: return "power-save-failed";
         case JW_OSD_BOOT_RESUME: return "boot-resume";
-#ifdef JW_OS_XYLEM
         case JW_OSD_BATTERY_LOW: return "battery-low";
         case JW_OSD_WIFI_ON_FAILED: return "wifi-on-failed";
         case JW_OSD_WIFI_OFF_FAILED: return "wifi-off-failed";
-#endif
     }
     return "unknown";
 }
@@ -85,14 +83,12 @@ bool jw_osd_game_launch_parse(const cJSON *root,
         *stage = JW_OSD_POWER_SAVE_FAILED;
     } else if (strcmp(stage_item->valuestring, "boot-resume") == 0) {
         *stage = JW_OSD_BOOT_RESUME;
-#ifdef JW_OS_XYLEM
     } else if (strcmp(stage_item->valuestring, "battery-low") == 0) {
         *stage = JW_OSD_BATTERY_LOW;
     } else if (strcmp(stage_item->valuestring, "wifi-on-failed") == 0) {
         *stage = JW_OSD_WIFI_ON_FAILED;
     } else if (strcmp(stage_item->valuestring, "wifi-off-failed") == 0) {
         *stage = JW_OSD_WIFI_OFF_FAILED;
-#endif
     } else {
         return false;
     }
@@ -107,7 +103,6 @@ bool jw_osd_game_launch_parse(const cJSON *root,
         *pending_items = pending->valueint;
         return true;
     }
-#ifdef JW_OS_XYLEM
     /* The charge, in percent. */
     if (*stage == JW_OSD_BATTERY_LOW) {
         if (!cJSON_IsNumber(pending) || pending->valuedouble < 0.0 ||
@@ -119,7 +114,6 @@ bool jw_osd_game_launch_parse(const cJSON *root,
         *pending_items = pending->valueint;
         return true;
     }
-#endif
     if (pending || cJSON_GetArraySize(root) != fields) {
         return false;
     }
@@ -222,7 +216,6 @@ void jw_osd_game_launch_text(jw_osd_game_stage stage, int pending_items,
         case JW_OSD_BOOT_RESUME:
             jw__copy(title, title_size, T("Resuming your game"));
             break;
-#ifdef JW_OS_XYLEM
         case JW_OSD_BATTERY_LOW: {
             if (pending_items < 0) pending_items = 0;
             const char *english = "Battery low: %d%%";
@@ -243,6 +236,5 @@ void jw_osd_game_launch_text(jw_osd_game_stage stage, int pending_items,
             jw__copy(title, title_size, T("Wi-Fi didn't turn off"));
             jw__copy(action, action_size, T("Try again in Settings"));
             break;
-#endif
     }
 }

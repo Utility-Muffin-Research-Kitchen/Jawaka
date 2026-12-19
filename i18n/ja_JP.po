@@ -72,10 +72,6 @@ msgstr "%d %s ゲーム"
 msgid "%d Hz"
 msgstr "%d Hz"
 
-#: internal/settings/settings.c
-msgid "%d K"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr ""
@@ -524,10 +520,6 @@ msgstr "400 MHz"
 msgid "45 sec"
 msgstr "45秒"
 
-#: internal/settings/settings.c
-msgid "4:3"
-msgstr "4:3"
-
 #: cmd/jawaka-launcher/main.c
 msgid "5 games max — deselect one first"
 msgstr ""
@@ -620,50 +612,6 @@ msgstr "A: 選択   B: 戻る"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: オン/オフ   X: つかんで並べ替え"
 
-#: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
-
-#: internal/settings/settings.c
-msgid "ADB disable canceled"
-msgstr "ADB の無効化をキャンセルしました"
-
-#: internal/settings/settings.c
-msgid "ADB disable failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB disabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled, marker removal failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB disabled; USB restart failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB enable canceled"
-msgstr "ADB の有効化をキャンセルしました"
-
-#: internal/settings/settings.c
-msgid "ADB enable failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB enabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled, restore marker failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB enabled; USB restart failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "ADB failed"
 msgstr ""
@@ -671,18 +619,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "ADB failed: daemon unavailable"
 msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB pin failed"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "ADB support unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "ADB unavailable on this platform"
-msgstr "このプラットフォームでは ADB を利用できません"
 
 #: internal/settings/settings.c
 msgid "AM/PM"
@@ -1452,40 +1388,12 @@ msgstr "色"
 msgid "Color Scheme"
 msgstr "配色"
 
-#: internal/settings/settings.c
-msgid "Color Temperature"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Color temperature change failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature neutral for the external display"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "Color temperature reset for the external display failed"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable on this platform"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Color temperature unavailable while HDMI is active"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
@@ -1881,14 +1789,6 @@ msgstr ""
 msgid "Digit"
 msgstr "数字"
 
-#: internal/settings/settings.c
-msgid "Disable"
-msgstr "無効化"
-
-#: internal/settings/settings.c
-msgid "Disable USB ADB and remove Leaf's boot restore marker?"
-msgstr "USB ADB を無効にし、Leaf の起動復元マーカーを削除しますか？"
-
 #: internal/platform/input_shortcuts.c
 msgid "Disabled"
 msgstr "無効"
@@ -2028,10 +1928,6 @@ msgid "Enable"
 msgstr "有効化"
 
 #: internal/settings/settings.c
-msgid "Enable USB ADB and restore it at boot?"
-msgstr "USB ADB を有効にし、起動時に復元しますか？"
-
-#: internal/settings/settings.c
 msgid "Enabled"
 msgstr ""
 
@@ -2058,14 +1954,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Exit 5-Game Mode?"
 msgstr "5 ゲームモードを終了しますか？"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Exit to Stock"
-msgstr "標準システムへ戻る"
-
-#: cmd/jawaka-menu/main.c
-msgid "Exit to stock failed"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Extra Large"
@@ -2327,14 +2215,6 @@ msgstr ""
 msgid "Grid Size"
 msgstr ""
 
-#: internal/settings/settings.c
-msgid "HDMI Output"
-msgstr "HDMI 出力"
-
-#: internal/settings/settings.c
-msgid "HDMI output change failed"
-msgstr "HDMI 出力の変更に失敗しました"
-
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed"
 msgstr ""
@@ -2342,14 +2222,6 @@ msgstr ""
 #: internal/ipc/ipc_client.c
 msgid "HDMI output failed: daemon unavailable"
 msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "HDMI output unavailable on this platform"
-msgstr "このプラットフォームでは HDMI 出力を利用できません"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -2426,10 +2298,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "IP: %s"
 msgstr "IP: %s"
-
-#: internal/settings/settings.c
-msgid "IPv4"
-msgstr "IPv4"
 
 #: internal/settings/settings.c
 msgid "IPv6"
@@ -2974,10 +2842,6 @@ msgid "Network: %s"
 msgstr "ネットワーク: %s"
 
 #: internal/settings/settings.c
-msgid "Neutral"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "Never"
 msgstr ""
 
@@ -3019,10 +2883,6 @@ msgstr ""
 
 #: internal/launcher/bios.c
 msgid "No BIOS file selected"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "No HDMI cable connected"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -3454,10 +3314,6 @@ msgid "Pakistan"
 msgstr ""
 
 #: internal/settings/settings.c
-msgid "Panel only"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "Password for %s\nStart: Confirm\nY: Cancel"
 msgstr ""
 
@@ -3795,10 +3651,6 @@ msgstr "Bluetooth を再接続"
 msgid "Recording"
 msgstr "録画"
 
-#: internal/settings/settings.c
-msgid "Recording Hotkey"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "更新"
@@ -3898,10 +3750,6 @@ msgstr "保持された Pak Rat データを削除中"
 #: cmd/jawaka-launcher/main.c
 msgid "Reorder"
 msgstr "並べ替え"
-
-#: internal/settings/settings.c
-msgid "Repair"
-msgstr "修復"
 
 #: internal/settings/storage_ui.c
 msgid "Repair SD card"
@@ -4954,10 +4802,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Strength"
 msgstr "強度"
-
-#: internal/settings/settings.c
-msgid "Stretch"
-msgstr "引き伸ばし"
 
 #: internal/settings/settings.c
 msgid "Strong"
@@ -6222,16 +6066,8 @@ msgstr ""
 msgid "blocked game launch is not retryable"
 msgstr ""
 
-#: internal/platform/device_mlp1.c
-msgid "boot splash disable failed"
-msgstr ""
-
 #: internal/ipc/ipc_client.c
 msgid "boot splash disabled"
-msgstr ""
-
-#: internal/platform/device_mlp1.c
-msgid "boot splash enable failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

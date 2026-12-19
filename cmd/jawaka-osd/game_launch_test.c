@@ -135,7 +135,6 @@ static void english_wording(void) {
     expect_text(JW_OSD_BOOT_RESUME, 0, "Resuming your game", "");
 }
 
-#ifdef JW_OS_XYLEM
 /* xylem's notices: the battery's charge rides in pending_items, 0 to 100;
    the Wi-Fi ones carry nothing. All dismiss themselves. */
 static void xylem_notices(void) {
@@ -160,7 +159,6 @@ static void xylem_notices(void) {
     expect_text(JW_OSD_WIFI_ON_FAILED, 0, "Wi-Fi didn't turn on", "Try again in Settings");
     expect_text(JW_OSD_WIFI_OFF_FAILED, 0, "Wi-Fi didn't turn off", "Try again in Settings");
 }
-#endif
 
 static void write_table(const char *root, const char *lang, const char *body) {
     char path[512];
@@ -213,9 +211,7 @@ static void translated_wording(const char *root) {
 int main(void) {
     parser();
     english_wording();
-#ifdef JW_OS_XYLEM
     xylem_notices();
-#endif
     char root[] = "/tmp/jw-osd-game-launch-XXXXXX";
     assert(mkdtemp(root));
     setenv("UMRK_INTERNAL_DATA_PATH", root, 1);

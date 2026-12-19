@@ -1,4 +1,4 @@
-/* A touch counts as someone using the device (OS=xylem, -DJW_OS_XYLEM).
+/* A touch counts as someone using the device.
  *
  * jawakad's idle clock runs on the pad's buttons (input_proxy.h). A player who
  * only touches the screen, in a game played with a stylus, is idle to it: the

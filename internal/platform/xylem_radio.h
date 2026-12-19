@@ -1,4 +1,4 @@
-/* Wi-Fi and Bluetooth radios on xylem (OS=xylem, -DJW_OS_XYLEM).
+/* Wi-Fi and Bluetooth radios on xylem.
  *
  * The OS owns the radios. Its one script, /usr/sbin/xylem-radio, finds the
  * chip, loads the modules, runs wpa_supplicant and bluetoothd, and remembers

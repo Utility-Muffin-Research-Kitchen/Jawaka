@@ -1,7 +1,7 @@
 #ifndef JW_DAEMON_SECOND_SCREEN_H
 #define JW_DAEMON_SECOND_SCREEN_H
 
-/* jawakad's side of a second screen (OS=xylem), on a board with two panels
+/* jawakad's side of a second screen, on a board with two panels
    while the display runs on both (the RG DS Plus;
    umrk-workspace/plans/xylem/two-screens/switch.md).
 

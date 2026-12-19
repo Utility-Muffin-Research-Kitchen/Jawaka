@@ -1,4 +1,4 @@
-/* SSH on xylem (OS=xylem, -DJW_OS_XYLEM), as the OS reports it.
+/* SSH on xylem, as the OS reports it.
  *
  * The OS owns Dropbear, off out of the box. Its one script,
  * /usr/sbin/xylem-ssh, turns it on and off (Leaf's ssh-server app, the setup

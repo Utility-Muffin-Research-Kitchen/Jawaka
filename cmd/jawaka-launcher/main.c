@@ -4,11 +4,7 @@
 #include "catastrophe_widgets.h"
 
 #include "cJSON.h"
-#ifdef JW_OS_XYLEM
 #include "internal/core/app_settings.h"
-#include "internal/platform/xylem_touch_watch.h"
-#include "internal/second_screen/publisher.h"
-#endif
 #include "internal/core/scraped_text.h"
 #include "internal/core/autodemo.h"
 #include "internal/core/env.h"
@@ -41,6 +37,10 @@
 #include "internal/platform/paths.h"
 #include "internal/platform/platform_id.h"
 #include "internal/platform/wifi.h"
+#ifdef JW_LEAF_DEVICE
+#include "internal/platform/xylem_touch_watch.h"
+#include "internal/second_screen/publisher.h"
+#endif
 #include "internal/retroarch/catalog.h"
 #include "internal/discovery/art_path.h"
 #include "internal/settings/settings.h"
@@ -1531,7 +1531,7 @@ static void jw__footer_direct(cat_footer_item *items, int count) {
     cat_draw_footer(items, count);
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 static void jw__second_note_footer(const cat_footer_item *items, int count);
 #endif
 
@@ -1544,15 +1544,13 @@ static void jw__draw_footer(const jw_launcher_state *state,
     for (int i = 0; i < count; i++) {
         if (items[i].label) items[i].label = T(items[i].label);
     }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     jw__second_note_footer(items, count);
 #endif
     cat_draw_footer(items, count);
 }
 
-#ifdef JW_OS_XYLEM
 static const char *jw__app_x_hint(const jw_launcher_state *state, int cursor);
-#endif
 
 /* Per-screen footer for the settings UI (shared by the menu's Settings tab). The
    default (settings home + simple pages) is Tab + Select; B at home backs out via
@@ -2163,7 +2161,7 @@ typedef struct {
     atomic_int  bt;           /* 0=off, 1=on, 2=connected */
     atomic_int  battery;      /* 0..100, -1 = unknown */
     atomic_int  charging;     /* 0/1, -1 = unknown */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     atomic_int  second_brightness; /* for the second screen: 0..100, -1 = unknown */
 #endif
     /* Seconds left on an armed HDMI 1080p120 revert, from the same reads:
@@ -2275,7 +2273,7 @@ static void *jw__status_poll_worker(void *arg) {
                     atomic_store(&P->volume, percent > 100 ? 100 : percent);
                 atomic_store(&P->hdmi_revert, revert);
             }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
             /* The second screen shows the brightness as well, and jawakad
                says when that moved too while one is in use. */
             if (jw_second_publisher_active()) {
@@ -2452,7 +2450,7 @@ static int jw__status_poll_mask(const jw_settings_ui *s) {
         mask |= JW_STATUS_POLL_WIFI;
     if (s->show_bluetooth && !jw_settings_ui_wants_bluetooth_poll(s))
         mask |= JW_STATUS_POLL_BT;
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* The second screen's status view shows all three, whatever the status
        bar hides. A page that polls one live still does. */
     if (jw_second_publisher_active()) {
@@ -2541,7 +2539,7 @@ static void jw__status_poller_start(const char *socket_path, jw_settings_ui *set
     atomic_store(&P->bt, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->battery, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->charging, JW_STATUS_SAMPLE_NONE);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     atomic_store(&P->second_brightness, -1);
 #endif
     atomic_store(&P->hdmi_revert, -1);
@@ -3874,8 +3872,8 @@ static int jw__pakrat_detail_content_h(const jw_pakrat_app_state *app,
     }
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
         char gate[256];
-#ifdef JW_OS_XYLEM
-        /* No updater in Settings on xylem: a newer Leaf is a zip. */
+#ifdef JW_LEAF_DEVICE
+        /* No updater in Settings on the device: a newer Leaf is a zip. */
         snprintf(gate, sizeof(gate),
                  T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
                  app->gated_version, app->gated_min_leaf_version);
@@ -3939,7 +3937,7 @@ static void jw__draw_pakrat_detail_content(int x, int y, int w, void *user) {
 
     char line[768];
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         snprintf(line, sizeof(line),
                  T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
                  app->gated_version, app->gated_min_leaf_version);
@@ -4282,9 +4280,7 @@ static void jw__render_tabbed(const jw_launcher_state *state) {
         cat_footer_item footer[] = {
             { CAT_BTN_L1,   "Tab",      false, JW_HINT_DEVICE(";/t", "L1/R1") },
             { CAT_BTN_X,
-#ifdef JW_OS_XYLEM
                             state->current_tab == JW_TAB_APPS ? jw__app_x_hint(state, state->list.cursor) :
-#endif
                             state->current_tab == JW_TAB_GAMES ? "Options" : "Search",
                                             false, JW_HINT("X") },
             { CAT_BTN_A,    "Select",   true,  JW_HINT("A") },
@@ -6398,7 +6394,6 @@ static void jw__render_coverflow(jw_launcher_state *state) {
            Up/Down channel switch. */
         jw_cf_draw_channel_hint();
     }
-#ifdef JW_OS_XYLEM
     if (!state->tools_open && !state->cf.cube.active &&
         !jw_settings_ui_is_open(&state->settings) && state->current_tab == JW_TAB_APPS) {
         cat_footer_item footer[] = {
@@ -6406,7 +6401,6 @@ static void jw__render_coverflow(jw_launcher_state *state) {
         };
         jw__draw_footer(state, footer, 1);
     }
-#endif
     jw__present();
 }
 
@@ -6981,11 +6975,7 @@ static void jw__render_app_browser(const jw_launcher_state *state) {
     }
 
     cat_footer_item footer[] = {
-#ifdef JW_OS_XYLEM
         { CAT_BTN_X,  jw__app_x_hint(state, state->app_list.cursor), false, JW_HINT("X") },
-#else
-        { CAT_BTN_X,  "Search",   false, JW_HINT("X") },
-#endif
         { CAT_BTN_B,  "Back",     true,  JW_HINT("B") },
         { CAT_BTN_A,  "Launch",   true,  JW_HINT("A") },
     };
@@ -8004,14 +7994,12 @@ static void jw__render_switcher(jw_launcher_state *state) {
 static const char *const kSysMenuTabs[] = { "Settings", "Actions", "Info" };
 enum { JW_SMTAB_SETTINGS = 0, JW_SMTAB_ACTIONS, JW_SMTAB_INFO, JW_SMTAB_COUNT };
 
-#ifdef JW_OS_XYLEM
-/* No Exit to Stock: xylem has no stock OS to hand the boot to (the DS Plus
-   and the eMMC-less MLP1s have none, and an eMMC MLP1 gets back to it by
-   having its card pulled). No System Update: beta 1 has no in-app updates;
-   a newer Leaf is a zip copied to the LEAF drive, which the OS installs at
-   boot. xylem adds "Connect to a computer": a restart into the OS's USB
-   storage mode, where the cards are a drive on a computer until a button
-   restarts into Leaf (jw__menu_usb_storage). */
+#ifdef JW_LEAF_DEVICE
+/* No System Update on the device: no in-app updates on xylem yet; a newer
+   Leaf is a zip copied to the LEAF drive, which the OS installs at boot. The
+   device adds "Connect to a computer": a restart into the OS's USB storage
+   mode, where the cards are a drive on a computer until a button restarts
+   into Leaf (jw__menu_usb_storage). */
 static const char *const kSysActions[] = {
     "Search", "Pak Rat", "Rescan Library", "Start 5-Game Mode",
     "Connect to a computer", "Sleep", "Reboot", "Power Off",
@@ -8019,12 +8007,13 @@ static const char *const kSysActions[] = {
 enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_RESCAN, JW_SA_START_5GAME,
        JW_SA_USB_STORAGE, JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
 #else
+/* Host builds keep System Update for development. */
 static const char *const kSysActions[] = {
     "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
-    "Sleep", "Exit to Stock", "Reboot", "Power Off",
+    "Sleep", "Reboot", "Power Off",
 };
 enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
-       JW_SA_SLEEP, JW_SA_EXIT_STOCK, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
+       JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
 #endif
 
 static const char *const kSysInfo[] = { "Device", "Library", "Playtime" };
@@ -8827,9 +8816,7 @@ typedef struct {
     char description[600];
     char author[64];
     int  generation;      /* an update rewrites pak.json in place */
-#ifdef JW_OS_XYLEM
     bool has_settings;
-#endif
 } jw_pak_info;
 
 static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
@@ -8838,9 +8825,7 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     *out = &memo;
     if (idx < 0 || idx >= state->app_count) {
         memo.dir[0] = '\0';
-#ifdef JW_OS_XYLEM
         memo.has_settings = false;
-#endif
         return;
     }
 
@@ -8854,36 +8839,17 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     memo.generation = state->library_generation;
     memo.description[0] = '\0';
     memo.author[0] = '\0';
-#ifdef JW_OS_XYLEM
     memo.has_settings = false;
-#endif
 
     /* pak_dir is stored relative to the card root, the same as a cover path. */
     char dir[PATH_MAX];
     if (jw__resolve_sdcard_path(state, app->pak_dir, dir, sizeof(dir)) != 0) return;
-#ifdef JW_OS_XYLEM
     char resolved_pak[PATH_MAX];
     if (!realpath(dir, resolved_pak)) return;
     cJSON *root = jw__read_app_manifest(resolved_pak);
-#else
-    char path[PATH_MAX];
-    int n = snprintf(path, sizeof(path), "%s/pak.json", dir);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return;
-
-    FILE *f = fopen(path, "rb");
-    if (!f) return;
-    char buf[16384];
-    size_t len = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[len] = '\0';
-
-    cJSON *root = cJSON_ParseWithLength(buf, len);
-#endif
     if (!root) return;
-#ifdef JW_OS_XYLEM
     char resolved_entry[PATH_MAX];
     memo.has_settings = jw__resolve_app_settings_entry(resolved_pak, root, resolved_entry);
-#endif
     cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "description");
     if (cJSON_IsString(v) && v->valuestring)
         snprintf(memo.description, sizeof(memo.description), "%s", v->valuestring);
@@ -8896,7 +8862,6 @@ static void jw__ga_pak_info(const jw_launcher_state *state, int idx,
     jw_clean_scraped_text(memo.author);
 }
 
-#ifdef JW_OS_XYLEM
 static bool jw__app_has_settings(const jw_launcher_state *state, int cursor) {
     const jw_pak_info *info;
     jw__ga_pak_info(state, cursor, &info);
@@ -8906,7 +8871,6 @@ static bool jw__app_has_settings(const jw_launcher_state *state, int cursor) {
 static const char *jw__app_x_hint(const jw_launcher_state *state, int cursor) {
     return jw__app_has_settings(state, cursor) ? "Settings" : "Search";
 }
-#endif
 
 static void jw__render_grid_apps(jw_launcher_state *state) {
     cat_clear_screen();
@@ -8916,9 +8880,7 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
 
     jw_grid_games_style style;
     jw__grid_view_style(state, &style);
-#ifdef JW_OS_XYLEM
     style.bottom_inset = jw__footer_height(state);
-#endif
 
     /* The same rule the games page follows: only facts we actually have, and
        only the ones a glance can use. A pak that declares neither shows no
@@ -8967,14 +8929,12 @@ static void jw__render_grid_apps(jw_launcher_state *state) {
     jw__grid_status(state, status_pct, status_y);
     theme->hint = saved_hint;
 
-#ifdef JW_OS_XYLEM
     cat_footer_item footer[] = {
         { CAT_BTN_X, jw__app_x_hint(state, state->app_list.cursor), false, JW_HINT("X") },
         { CAT_BTN_B, "Back",   true, JW_HINT("B") },
         { CAT_BTN_A, "Launch", true, JW_HINT("A") },
     };
     jw__draw_footer(state, footer, 3);
-#endif
     jw__present();
 }
 
@@ -10503,7 +10463,7 @@ static bool jw__selected_home_system(const jw_launcher_state *state,
     return false;
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* ── The second screen (internal/second_screen/scene.h) ──────────────────────
    On a board with two panels, while the display runs on both, the launcher
    stays on the first and says what the second shows: the highlighted game in
@@ -12352,15 +12312,9 @@ static void jw__bios_localize_launch_status(char *buf, size_t size) {
     }
 }
 
-#ifdef JW_OS_XYLEM
 static int jw__launch_app_entry_request(const char *socket_path, const char *name,
                                         const char *pak_dir, const char *entry,
                                         jw_launcher_state *state, bool *running) {
-#else
-static int jw__launch_app_request(const char *socket_path, const char *name,
-                                  const char *pak_dir, jw_launcher_state *state,
-                                  bool *running) {
-#endif
     if (!pak_dir || !pak_dir[0]) {
         jw__launch_notice(state, "No app selected");
         return -1;
@@ -12378,11 +12332,7 @@ static int jw__launch_app_request(const char *socket_path, const char *name,
     /* The reply goes to the notice, not the passive line: a launch that never
        happened must not leave "Launching..." on the list views. */
     char reply[sizeof(state->status)] = "";
-#ifdef JW_OS_XYLEM
     if (jw_ipc_launch_app_entry(socket_path, pak_dir, entry, reply, sizeof(reply)) != 0) {
-#else
-    if (jw_ipc_launch_app(socket_path, pak_dir, reply, sizeof(reply)) != 0) {
-#endif
         jw__bios_localize_launch_status(reply, sizeof(reply));
         snprintf(state->status, sizeof(state->status), "%s", previous_status);
         jw__launch_notice(state, reply);
@@ -12396,7 +12346,6 @@ static int jw__launch_app_request(const char *socket_path, const char *name,
     return 0;
 }
 
-#ifdef JW_OS_XYLEM
 static int jw__launch_app_request(const char *socket_path, const char *name,
                                   const char *pak_dir, jw_launcher_state *state,
                                   bool *running) {
@@ -12405,10 +12354,6 @@ static int jw__launch_app_request(const char *socket_path, const char *name,
 
 static int jw__launch_app_entry_at(const char *socket_path, jw_launcher_state *state,
                                    int cursor, const char *entry, bool *running) {
-#else
-static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
-                             int cursor, bool *running) {
-#endif
     if (state->app_count <= 0 || cursor < 0 || cursor >= state->app_count) {
         jw__launch_notice(state, "No app selected");
         return -1;
@@ -12422,19 +12367,13 @@ static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
         jw__launch_notice(state, notice);
         return -1;
     }
-#ifdef JW_OS_XYLEM
     return jw__launch_app_entry_request(socket_path, app->name, app->pak_dir, entry, state, running);
-#else
-    return jw__launch_app_request(socket_path, app->name, app->pak_dir, state, running);
-#endif
 }
 
-#ifdef JW_OS_XYLEM
 static int jw__launch_app_at(const char *socket_path, jw_launcher_state *state,
                              int cursor, bool *running) {
     return jw__launch_app_entry_at(socket_path, state, cursor, NULL, running);
 }
-#endif
 
 /* Saves and states for this game land on its own card. If that card cannot
    be written, say so before launching and let the user choose. Advisory: the
@@ -13606,7 +13545,7 @@ static void jw__menu_host_setting(const char *socket_path, const char *db_path,
     cat_request_frame();
 }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
 /* "Connect to a computer": asked first, since Leaf closes for it; then jawakad
    writes the OS's mark and restarts, and the unit comes up as a drive. */
 static void jw__menu_usb_storage(const char *socket_path, jw_launcher_state *state,
@@ -13673,7 +13612,7 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
         case JW_SA_PAKRAT:
             jw__open_pakrat_store(state);
             break;
-#ifndef JW_OS_XYLEM
+#ifndef JW_LEAF_DEVICE
         case JW_SA_UPDATE:
             jw__menu_host_setting(socket_path, db_path, state, JW_SETTINGS_UPDATE);
             break;
@@ -13703,7 +13642,7 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
             jw__haptic(state, buf[0] ? "commit" : "blocked");
             break;
         }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         case JW_SA_USB_STORAGE:
             jw__menu_usb_storage(socket_path, state, running);
             break;
@@ -13712,13 +13651,6 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
             /* Blocks until the system resumes; keep the menu open so we land back. */
             jw_ipc_platform_action(socket_path, "sleep", 0);
             break;
-#ifndef JW_OS_XYLEM
-        case JW_SA_EXIT_STOCK:
-            jw_ipc_exit_stock(socket_path);
-            cat_hide_window();
-            *running = false;
-            break;
-#endif
         case JW_SA_REBOOT:
             jw_ipc_platform_action(socket_path, "reboot", 0);
             cat_hide_window();
@@ -14906,12 +14838,10 @@ static void jw__handle_input_inner(const char *socket_path, const char *db_path,
 
     if (state->apps_open) {
         if (button == CAT_BTN_X) {
-#ifdef JW_OS_XYLEM
             if (jw__app_has_settings(state, state->app_list.cursor)) {
                 jw__launch_app_entry_at(socket_path, state, state->app_list.cursor, "settings", running);
                 return;
             }
-#endif
             jw__open_search(db_path, state);
             return;
         }
@@ -14989,13 +14919,11 @@ static void jw__handle_input_inner(const char *socket_path, const char *db_path,
     }
 
     if (button == CAT_BTN_X) {
-#ifdef JW_OS_XYLEM
         if ((layout == CAT_LAUNCHER_TABBED || layout == CAT_LAUNCHER_COVERFLOW) &&
             state->current_tab == JW_TAB_APPS && jw__app_has_settings(state, state->list.cursor)) {
             jw__launch_app_entry_at(socket_path, state, state->list.cursor, "settings", running);
             return;
         }
-#endif
         /* Cover Flow: X opens the inline search overlay (no per-item Options menu,
            no blocking system keyboard). */
         if (cat_get_stylesheet()->launcher.layout == CAT_LAUNCHER_COVERFLOW) {
@@ -16038,7 +15966,7 @@ int main(void) {
     }
 
     /* Move the status-bar/library polls off the render thread (see jw__status_poller). */
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     /* What the second screen shows, when one is in use. Before the status
        worker, which then samples what that screen's status view needs. */
     jw_second_publisher_start(socket_path);
@@ -16068,7 +15996,7 @@ int main(void) {
             if (!ev.pressed) continue;
             jw__handle_input(socket_path, db_path, &state, ev.button, &running);
         }
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         jw__second_touch_input(socket_path, db_path, &state, &running);
 #endif
         jw__delete_tick(&state, &running);
@@ -16151,12 +16079,10 @@ int main(void) {
             jw_settings_ui_refresh_wifi(&state.settings);
             cat_request_frame_in(2000);
         }
-#ifdef JW_OS_XYLEM
         /* A Wi-Fi switch can end after its page has gone. */
         if (jw_settings_ui_poll_wifi_switch(&state.settings)) {
             cat_request_frame_in(250);
         }
-#endif
 
         if (jw_settings_ui_wants_bluetooth_poll(&state.settings)) {
             jw_settings_ui_refresh_bluetooth(&state.settings);
@@ -16264,19 +16190,19 @@ int main(void) {
             cat_request_frame();   /* resume the normal scene */
         }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         jw__second_screen_update(&state);
         /* A touch wakes this present, and only this one: a prompt's own loop
            would never read the touchscreen and couldn't sleep again. */
         cat_set_idle_wake_fd(jw__second_touch_fd());
 #endif
         jw__render_launcher(&state);
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
         cat_set_idle_wake_fd(-1);
 #endif
     }
 
-#ifdef JW_OS_XYLEM
+#ifdef JW_LEAF_DEVICE
     jw_second_publisher_stop();
 #endif
     jw__status_poller_shutdown();

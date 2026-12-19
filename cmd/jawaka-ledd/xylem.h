@@ -1,4 +1,4 @@
-/* jawaka-ledd's xylem side (OS=xylem, -DJW_OS_XYLEM): the ring as the AW20036
+/* jawaka-ledd's xylem side: the ring as the AW20036
  * itself over I2C, and the battery found by type.
  *
  * Stock writes 8 ARGB words to the vendor driver's mmrgball node and freezes

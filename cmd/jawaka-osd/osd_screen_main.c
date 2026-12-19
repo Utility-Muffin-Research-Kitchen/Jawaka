@@ -1,4 +1,4 @@
-/* `jawaka-osd --screen NAME` on xylem (OS=xylem): see osd_screen.h. */
+/* `jawaka-osd --screen NAME` on xylem: see osd_screen.h. */
 #include "cmd/jawaka-osd/osd_backend.h"
 #include "cmd/jawaka-osd/osd_screen.h"
 

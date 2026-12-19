@@ -304,9 +304,7 @@ void jw_grid_games_draw(const cat_list_state *ls, int count,
     const int top = top_bar > 0 ? top_bar : cat_scale(GG_TOPBAR);
     const int sw  = cat_get_screen_width();
     const int sh  = cat_get_screen_height()
-#ifdef JW_OS_XYLEM
                   - st->bottom_inset
-#endif
                   ;
     const int r   = st->radius;
 

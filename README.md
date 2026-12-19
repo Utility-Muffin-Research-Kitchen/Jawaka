@@ -34,9 +34,9 @@ string, so the untranslated ones are there to find.
   paks.
 - Local box art, system icons, multiple launcher themes, game search, and a
   game switcher (Select on the home screen, Menu + Select in a game by default).
-- MLP1 platform integration for launch lifecycle, brightness, volume, audio
-  output, Wi-Fi, Bluetooth, ADB pin control, boot splash, secondary SD unmount,
-  LEDs, sleep, reboot, power off, and Exit to Stock.
+- Device integration on xylem (the MLP1 and the RG DS Plus) for launch
+  lifecycle, brightness, volume, audio output, Wi-Fi, Bluetooth, secondary SD
+  unmount, LEDs, sleep, reboot, and power off.
 - SVC-1 foreground-service supervision, CTL-1 status/control IPC, declarative
   storage/suspend policy stops, process-group cleanup, and a dynamic Settings
   → Services screen.
@@ -63,10 +63,12 @@ Run this once after clone if system icons are missing:
 ./scripts/fetch-system-icons.sh
 ```
 
-MLP1 build:
+Device builds, for xylem, in the toolchain container. Each goes to
+`build/<board>-xylem`. Stock LoongOS builds stay on the `release/0.14` branch.
 
 ```sh
 make mlp1
+make rgdsplus
 ```
 
 Other device Makefile targets (`tg5040`, `tg5050`, `my355`) are placeholders.
@@ -312,7 +314,9 @@ Services         installed/retained service status, Run/Stop and persistent
 
 System Update and About are not in the Settings tree; they live in the **System**
 menu (the Menu-button popup), which also offers a library rescan and the
-session/power actions (return to launcher, sleep, exit to stock, reboot, power off).
+session/power actions (return to launcher, sleep, reboot, power off). On a
+device, System Update is hidden for now: a newer Leaf is a zip copied to the
+LEAF drive.
 
 Jawaka exports Catastrophe `CAT_*` appearance variables before launching
 `jawaka-launcher`, `jawaka-menu`, and Catastrophe-based `.pak` apps. Apps should
@@ -374,8 +378,9 @@ publication phase.
 ### Xylem app packages in Pak Rat
 
 On xylem, an app's package or `pak.json` may name `<board>-xylem` as its
-platform as well as `<board>`. Such a package is for xylem only: stock builds
-match the board's own id exactly, so they never list, install or show it. It
+platform as well as `<board>`. Such a package is for xylem only: Leaf 0.14 on
+stock LoongOS matches the board's own id exactly, so it never lists, installs
+or shows it. It
 still installs to `Apps/<board>/`, and an `apps[]` package for `<board>-xylem`
 needs the same ungated safe floor as any other. When an app has packages for
 both `<board>` and `<board>-xylem`, xylem takes the `-xylem` one only.

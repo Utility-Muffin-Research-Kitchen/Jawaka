@@ -12,7 +12,6 @@ static int jw__path_is_within(const char *path, const char *root) {
            (path[root_len] == '\0' || path[root_len] == '/');
 }
 
-#ifdef JW_OS_XYLEM
 #include "cJSON.h"
 
 #include <fcntl.h>
@@ -98,6 +97,5 @@ static inline bool jw__resolve_app_settings(const char *resolved_pak,
     cJSON_Delete(root);
     return valid;
 }
-#endif
 
 #endif

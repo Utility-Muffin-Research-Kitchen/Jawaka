@@ -1,7 +1,7 @@
-/* What differs between the boards Leaf runs on under xylem (OS=xylem,
- * -DJW_OS_XYLEM), in one table: the input devices behind the Leaf Gamepad, the
- * panel's backlight, the sound outputs, the second card slot, the rumble
- * motor, the touchscreen and the lid. The code that reads it is shared. Add an entry for a new board; its
+/* What differs between the boards Leaf runs on under xylem, in one table:
+ * the input devices behind the Leaf Gamepad, the panel's backlight, the sound
+ * outputs, the second card slot, the rumble motor, the touchscreen and the
+ * lid. The code that reads it is shared. Add an entry for a new board; its
  * id, name, screen size and whether it has the LED ring are compile-time facts
  * in platform_id.h.
  *
