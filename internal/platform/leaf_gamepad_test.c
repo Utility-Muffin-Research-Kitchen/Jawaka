@@ -126,7 +126,16 @@ int main(void) {
         expect("every board: the Leaf Gamepad is none of its devices",
                !jw_leaf_pad_is_pad(&b->pad, JW_LEAF_PAD_NAME, NULL) &&
                jw_leaf_pad_source_index(&b->pad, JW_LEAF_PAD_NAME) < 0);
+        expect("every board: the rumble motor is none of the pad's devices",
+               !b->rumble_name ||
+               (!jw_leaf_pad_is_pad(&b->pad, b->rumble_name, NULL) &&
+                jw_leaf_pad_source_index(&b->pad, b->rumble_name) < 0));
     }
+    expect("both boards name pwm-vibrator as their rumble motor",
+           jw_xylem_board_by_id("mlp1")->rumble_name != NULL &&
+           strcmp(jw_xylem_board_by_id("mlp1")->rumble_name, "pwm-vibrator") == 0 &&
+           jw_xylem_board_by_id("rgdsplus")->rumble_name != NULL &&
+           strcmp(jw_xylem_board_by_id("rgdsplus")->rumble_name, "pwm-vibrator") == 0);
     /* The MLP1's backlight range follows the tree's brightness table: beta 1's
        (ROCKNIX's, max 140) or stock's (max 255). */
     {
