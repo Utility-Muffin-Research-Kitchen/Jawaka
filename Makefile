@@ -657,7 +657,7 @@ i18n-check:
 
 # Compile every committed translation into the runtime table the device loads
 # ($UMRK_PLATFORM_PATH/i18n/<lang>.jwi) for local builds and inspection.
-# Leaf staging also compiles every i18n/*.po independently; see Leaf/stage/mlp1.mk.
+# Leaf staging also compiles every i18n/*.po independently; see Leaf/xylem/stage-xylem.sh.
 i18n-tables:
 	@mkdir -p $(BUILD)/i18n
 	@for po in $(wildcard i18n/*.po); do \
