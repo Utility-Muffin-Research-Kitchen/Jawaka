@@ -116,23 +116,68 @@ int main(void) {
     expect("Ports no blanket direct DRM",
            direct_drm("ports", "/sd/emulators/ports/launch.sh", false), false);
 
-    expect("DraStic identity",
-           is("drastic", "/sd/emulators/drastic/launch.sh",
-              JW_STANDALONE_RELEASE_DRASTIC),
+    const char *dsperate_mlp1_path =
+        "/sd/.system/leaf/platforms/mlp1/emulators/dsperate/launch.sh";
+    const char *dsperate_rgdsplus_path =
+        "/sd/.system/leaf/platforms/rgdsplus/emulators/dsperate/launch.sh";
+
+    expect("DSperate identity (mlp1)",
+           is("dsperate", dsperate_mlp1_path, JW_STANDALONE_RELEASE_DSPERATE),
            true);
-    expect("DraStic no implicit direct DRM",
-           direct_drm("drastic", "/sd/emulators/drastic/launch.sh", false),
-           false);
-    expect("DraStic calibrated input (paired wireless controllers)",
-           calibrated("drastic", "/sd/emulators/drastic/launch.sh"), true);
-    expect("DraStic calibrated input by path only",
-           calibrated("unrelated_core", "/sd/emulators/DraStic/launch.sh"),
+    expect("DSperate TATE identity (mlp1)",
+           is("dsperate_tate", dsperate_mlp1_path,
+              JW_STANDALONE_RELEASE_DSPERATE),
+           true);
+    expect("DSperate identity (rgdsplus)",
+           is("dsperate", dsperate_rgdsplus_path,
+              JW_STANDALONE_RELEASE_DSPERATE),
+           true);
+    expect("DSperate TATE identity (rgdsplus)",
+           is("dsperate_tate", dsperate_rgdsplus_path,
+              JW_STANDALONE_RELEASE_DSPERATE),
+           true);
+    expect("DSperate path compatibility (mlp1)",
+           is("legacy_path_core", dsperate_mlp1_path,
+              JW_STANDALONE_RELEASE_DSPERATE),
+           true);
+    expect("DSperate path compatibility (rgdsplus)",
+           is("legacy_path_core", dsperate_rgdsplus_path,
+              JW_STANDALONE_RELEASE_DSPERATE),
+           true);
+    expect("DSperate exact identity",
+           is("dsperate_preview", NULL, JW_STANDALONE_RELEASE_NONE), true);
+    expect("DSperate TATE exact identity",
+           is("dsperate-tate", NULL, JW_STANDALONE_RELEASE_NONE), true);
+    expect("DSperate exact package path",
+           is("legacy_path_core",
+              "/sd/.system/leaf/platforms/rgdsplus/emulators/dsperate-preview/launch.sh",
+              JW_STANDALONE_RELEASE_NONE),
+           true);
+    expect("DSperate no implicit direct DRM (mlp1)",
+           direct_drm("dsperate", dsperate_mlp1_path, false), false);
+    expect("DSperate no implicit direct DRM (rgdsplus)",
+           direct_drm("dsperate", dsperate_rgdsplus_path, false), false);
+    expect("DSperate calibrated input (mlp1)",
+           calibrated("dsperate", dsperate_mlp1_path), true);
+    expect("DSperate calibrated input (rgdsplus)",
+           calibrated("dsperate", dsperate_rgdsplus_path), true);
+    expect("DSperate TATE calibrated input (mlp1)",
+           calibrated("dsperate_tate", dsperate_mlp1_path), true);
+    expect("DSperate calibrated input by path only (rgdsplus)",
+           calibrated("unrelated_core", dsperate_rgdsplus_path), true);
+    expect("DSperate ZIP supported",
+           content("dsperate", dsperate_mlp1_path, "/sd/Roms/NDS/Game.zip"),
+           true);
+    expect("DSperate 7z supported",
+           content("dsperate", dsperate_rgdsplus_path, "/sd/Roms/NDS/Game.7z"),
+           true);
+    expect("removed DraStic identity resolves to none",
+           is("drastic", "/sd/emulators/drastic/launch.sh",
+              JW_STANDALONE_RELEASE_NONE),
            true);
 
-    /* Fun DraStic is a second NDS standalone sharing the DraStic binary. The
-       two must not recognize each other: a collision would make every Fun
-       DraStic session log the wrong emulator and would entangle any future
-       policy divergence between the packages. */
+    /* Fun DraStic is a second NDS standalone alongside DSperate. The two must
+       not recognize each other so logging and policy stay separate. */
     expect("Fun DraStic identity",
            is("fun_drastic", "/sd/emulators/fun-drastic/launch.sh",
               JW_STANDALONE_RELEASE_FUN_DRASTIC),
@@ -148,12 +193,12 @@ int main(void) {
            is("legacy_path_core", "/sd/emulators/fun-drastic-preview/launch.sh",
               JW_STANDALONE_RELEASE_NONE),
            true);
-    expect("DraStic does not answer for Fun DraStic",
+    expect("DSperate does not answer for Fun DraStic",
            is("fun_drastic", "/sd/emulators/fun-drastic/launch.sh",
-              JW_STANDALONE_RELEASE_DRASTIC),
+              JW_STANDALONE_RELEASE_DSPERATE),
            false);
-    expect("Fun DraStic does not answer for DraStic",
-           is("drastic", "/sd/emulators/drastic/launch.sh",
+    expect("Fun DraStic does not answer for DSperate",
+           is("dsperate", dsperate_mlp1_path,
               JW_STANDALONE_RELEASE_FUN_DRASTIC),
            false);
     expect("Fun DraStic calibrated input (paired wireless controllers)",
@@ -232,8 +277,8 @@ int main(void) {
     expect("missing identity is not provider bound",
            release(NULL, NULL).provider_bound, false);
     expect("empty provider is release-owned",
-           jw_standalone_policy_resolve("drastic", NULL, "").release ==
-               JW_STANDALONE_RELEASE_DRASTIC,
+           jw_standalone_policy_resolve("dsperate", NULL, "").release ==
+               JW_STANDALONE_RELEASE_DSPERATE,
            true);
     expect("NULL policy is generic",
            jw_standalone_policy_uses_calibrated_virtual_input(NULL) ||
@@ -251,7 +296,8 @@ int main(void) {
     } spoofs[] = {
         { "PPSSPP", "ppsspp", "emulators/ppsspp" },
         { "PPSSPP GLES", "ppsspp_gles", "emulators/PPSSPP" },
-        { "DraStic", "drastic", "emulators/drastic" },
+        { "DSperate", "dsperate", "emulators/dsperate" },
+        { "DSperate TATE", "dsperate_tate", "emulators/dsperate" },
         { "Fun DraStic", "fun_drastic", "emulators/fun-drastic" },
         { "Mupen64Plus", "mupen64plus_standalone", "emulators/mupen64plus" },
         { "Flycast", "flycast_standalone", "emulators/flycast" },

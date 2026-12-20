@@ -33,7 +33,75 @@ static char *read_file(const char *path) {
     return text;
 }
 
-int main(void) {
+static void test_duplicate_default_core(void) {
+    static const char base_json[] =
+        "{"
+        "\"platform\":\"mlp1\","
+        "\"systems\":[{"
+          "\"id\":\"DC\","
+          "\"rom_root\":\"Roms/DC\","
+          "\"image_root\":\"Images/DC\","
+          "\"patterns\":[\"DC\"],"
+          "\"default_core\":\"flycastrophe\","
+          "\"alternate_cores\":[\"flycast_standalone\"]"
+        "}],"
+        "\"cores\":["
+          "{\"id\":\"flycastrophe\",\"config_folder\":\"Flycastrophe\","
+           "\"info_name\":\"flycastrophe_libretro.info\"},"
+          "{\"id\":\"flycast_standalone\",\"config_folder\":\"Flycast\"}"
+        "]"
+        "}";
+    static const char contributors_json[] =
+        "[{"
+          "\"provider\":\"mlp1/LegacyExt.pak\","
+          "\"provides\":{"
+            "\"systems\":[],"
+            "\"cores\":[{\"id\":\"extra_dc\",\"config_folder\":\"ExtraDC\","
+              "\"info_name\":\"extra_dc_libretro.info\"}],"
+            "\"system_extensions\":[{"
+              "\"system_id\":\"DC\","
+              "\"add_alternate_cores\":["
+                "\"flycastrophe\",\"FLYCASTROPHE\","
+                "\"flycast_standalone\",\"extra_dc\""
+              "]"
+            "}]"
+          "}"
+        "}]";
+
+    cJSON *base = cJSON_Parse(base_json);
+    cJSON *contributors = cJSON_Parse(contributors_json);
+    assert(base && contributors);
+
+    cJSON *merged = NULL, *diagnostics = NULL;
+    assert(jw_catalog_merge(base, contributors, &merged, &diagnostics) == 0);
+    assert(cJSON_IsArray(diagnostics) && cJSON_GetArraySize(diagnostics) == 0);
+
+    const cJSON *systems = cJSON_GetObjectItemCaseSensitive(merged, "systems");
+    assert(cJSON_IsArray(systems) && cJSON_GetArraySize(systems) == 1);
+    const cJSON *dc = cJSON_GetArrayItem(systems, 0);
+    const cJSON *def = cJSON_GetObjectItemCaseSensitive(dc, "default_core");
+    assert(cJSON_IsString(def) && strcmp(def->valuestring, "flycastrophe") == 0);
+    const cJSON *alts = cJSON_GetObjectItemCaseSensitive(dc, "alternate_cores");
+    assert(cJSON_IsArray(alts) && cJSON_GetArraySize(alts) == 2);
+    const cJSON *alt0 = cJSON_GetArrayItem(alts, 0);
+    const cJSON *alt1 = cJSON_GetArrayItem(alts, 1);
+    assert(cJSON_IsString(alt0) && strcmp(alt0->valuestring, "flycast_standalone") == 0);
+    assert(cJSON_IsString(alt1) && strcmp(alt1->valuestring, "extra_dc") == 0);
+
+    cJSON_Delete(diagnostics);
+    cJSON_Delete(merged);
+    cJSON_Delete(contributors);
+    cJSON_Delete(base);
+    puts("ok: merge/duplicate-default-core");
+}
+
+int main(int argc, char **argv) {
+    test_duplicate_default_core();
+    if (argc > 1 && strcmp(argv[1], "--unit-only") == 0) {
+        puts("PASS catalog-merge-test (unit-only)");
+        return 0;
+    }
+
     char *fixture_text = read_file(JW_MERGE_FIXTURE);
     if (!fixture_text) {
         fprintf(stderr, "fixture missing: %s\n", JW_MERGE_FIXTURE);

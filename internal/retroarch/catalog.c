@@ -25,6 +25,52 @@ static int jw_ra_platform_uses_dot_system(const char *platform_id) {
             strcmp(platform_id, "my355") == 0);
 }
 
+/* Resolve the platform root directory for release-owned payloads (such as a
+   base-row LEAF-RA-1 frontend). Uses the same precedence as
+   jw_ra_release_defaults_dir(): UMRK_PLATFORM_PATH, SYSTEM_PATH, then the
+   board's directory under sdcard_root. */
+static int jw_ra_release_platform_dir(const char *sdcard_root, char *out,
+                                      size_t out_size) {
+    if (!out || out_size == 0) {
+        return -1;
+    }
+    out[0] = '\0';
+    const char *platform_path = getenv("UMRK_PLATFORM_PATH");
+    const char *system_path = getenv("SYSTEM_PATH");
+    int written;
+    if (platform_path && platform_path[0]) {
+        written = snprintf(out, out_size, "%s", platform_path);
+    } else if (system_path && system_path[0]) {
+        written = snprintf(out, out_size, "%s", system_path);
+    } else {
+        if (!sdcard_root || !sdcard_root[0]) {
+            return -1;
+        }
+        const char *platform_id = jw_ra_platform_id();
+        char leaf_path[PATH_MAX];
+        written = snprintf(leaf_path, sizeof(leaf_path),
+                           "%s/.system/leaf/platforms/%s",
+                           sdcard_root, platform_id);
+        if (written < 0 || (size_t)written >= sizeof(leaf_path)) {
+            return -1;
+        }
+        struct stat st;
+        if (stat(leaf_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            written = snprintf(out, out_size, "%s", leaf_path);
+        } else {
+            const char *prefix =
+                jw_ra_platform_uses_dot_system(platform_id) ? ".system" : "UMRK";
+            written = snprintf(out, out_size, "%s/%s/%s",
+                               sdcard_root, prefix, platform_id);
+        }
+    }
+    if (written < 0 || (size_t)written >= out_size) {
+        out[0] = '\0';
+        return -1;
+    }
+    return 0;
+}
+
 /* The RELEASE-owned defaults directory. Besides cores.json and systems.json
    it also holds arcade_names.txt, retroarch.cfg, retroarch-record.cfg, and
    pulse-default.pa -- none of which a content pak may touch and none of
@@ -355,6 +401,49 @@ void jw_ra_catalog_free(jw_ra_catalog *catalog) {
     free(catalog);
 }
 
+static bool jw_ra_art_relative(const char *path) {
+    if (!path || !path[0] || path[0] == '/' || strlen(path) > 4096 || strchr(path, '\\')) return false;
+    for (const char *p = path; *p; p++) {
+        if ((unsigned char)*p < 32) return false;
+        if ((p == path || p[-1] == '/') && p[0] == '.' && p[1] == '.' &&
+            (p[2] == '/' || p[2] == '\0')) return false;
+    }
+    return true;
+}
+
+/* Accept only the exact leaf-ra-1 frontend shape ({"path", "protocol"} with no
+   extra or duplicate keys and a relative path) so base rows go through the
+   same structural rules package frontends do. */
+static bool jw_ra_frontend_object_valid(const cJSON *frontend, const char **out_path) {
+    if (!cJSON_IsObject(frontend)) {
+        return false;
+    }
+    const cJSON *path = NULL;
+    const cJSON *protocol = NULL;
+    const cJSON *child = NULL;
+    cJSON_ArrayForEach(child, frontend) {
+        if (!child->string) {
+            return false;
+        }
+        if (strcmp(child->string, "path") == 0) {
+            if (path) return false;
+            path = child;
+        } else if (strcmp(child->string, "protocol") == 0) {
+            if (protocol) return false;
+            protocol = child;
+        } else {
+            return false;
+        }
+    }
+    if (!cJSON_IsString(protocol) || !protocol->valuestring ||
+        strcmp(protocol->valuestring, JW_RA_FRONTEND_PROTOCOL) != 0 ||
+        !cJSON_IsString(path) || !jw_ra_art_relative(path->valuestring)) {
+        return false;
+    }
+    *out_path = path->valuestring;
+    return true;
+}
+
 static int jw_ra_load_core(cJSON *row, jw_ra_core *out) {
     memset(out, 0, sizeof(*out));
     out->id = jw_ra_json_string(row, "id");
@@ -372,15 +461,13 @@ static int jw_ra_load_core(cJSON *row, jw_ra_core *out) {
     }
     out->source_id = out->provider ? jw_ra_strdup("primary") : NULL;
     {
-        /* Only a pak row can carry a frontend, and only one the contract
-           validator accepted; a release row with one is ignored. */
+        /* Both pak rows and release RetroArch rows may declare a leaf-ra-1
+           frontend; malformed or wrong-protocol declarations are ignored. */
         cJSON *frontend = cJSON_GetObjectItemCaseSensitive(row, "frontend");
-        cJSON *protocol = cJSON_GetObjectItemCaseSensitive(frontend, "protocol");
-        cJSON *path = cJSON_GetObjectItemCaseSensitive(frontend, "path");
-        if (out->provider && cJSON_IsString(protocol) && cJSON_IsString(path) &&
-            path->valuestring[0] &&
-            strcmp(protocol->valuestring, JW_RA_FRONTEND_PROTOCOL) == 0) {
-            out->frontend_path = jw_ra_strdup(path->valuestring);
+        const char *frontend_path = NULL;
+        if (out->type && strcmp(out->type, "retroarch") == 0 &&
+            jw_ra_frontend_object_valid(frontend, &frontend_path)) {
+            out->frontend_path = jw_ra_strdup(frontend_path);
         }
     }
     out->core_root_rel = jw_ra_dirname_rel(
@@ -398,16 +485,6 @@ static int jw_ra_load_core(cJSON *row, jw_ra_core *out) {
         return -1;
     }
     return 0;
-}
-
-static bool jw_ra_art_relative(const char *path) {
-    if (!path || !path[0] || path[0] == '/' || strlen(path) > 4096 || strchr(path, '\\')) return false;
-    for (const char *p = path; *p; p++) {
-        if ((unsigned char)*p < 32) return false;
-        if ((p == path || p[-1] == '/') && p[0] == '.' && p[1] == '.' &&
-            (p[2] == '/' || p[2] == '\0')) return false;
-    }
-    return true;
 }
 
 static bool jw_ra_art_alnum(char c) {
@@ -1092,30 +1169,56 @@ int jw_ra_catalog_resolve_frontend_path(const jw_ra_catalog *catalog,
         return -1;
     }
     out[0] = '\0';
-    if (!core->provider || !core->provider[0] ||
-        !core->frontend_path || !core->frontend_path[0] ||
+    if (!core->frontend_path || !core->frontend_path[0] ||
         !jw_ra_art_relative(core->frontend_path)) {
         return -1;
     }
-    /* Pak-relative, like an icon: the frontend need not sit beside the core.
-       The content validator already refused absolute and escaping paths. */
-    const char *apps = getenv("APPS_PATH");
-    int written;
-    if (apps && apps[0]) {
-        written = snprintf(out, out_size, "%s/%s/%s", apps, core->provider,
-                           core->frontend_path);
-    } else if (catalog->sdcard_root && catalog->sdcard_root[0]) {
-        written = snprintf(out, out_size, "%s/Apps/%s/%s", catalog->sdcard_root,
-                           core->provider, core->frontend_path);
+    char root[PATH_MAX];
+    if (core->provider && core->provider[0]) {
+        /* Pak-relative, like an icon: the frontend need not sit beside the core. */
+        const char *apps = getenv("APPS_PATH");
+        int root_written;
+        if (apps && apps[0]) {
+            root_written = snprintf(root, sizeof(root), "%s/%s", apps, core->provider);
+        } else if (catalog->sdcard_root && catalog->sdcard_root[0]) {
+            root_written = snprintf(root, sizeof(root), "%s/Apps/%s",
+                                    catalog->sdcard_root, core->provider);
+        } else {
+            return -1;
+        }
+        if (root_written < 0 || (size_t)root_written >= sizeof(root)) {
+            return -1;
+        }
     } else {
-        return -1;
+        /* Release-owned frontend: resolved relative to the platform folder. */
+        if (jw_ra_release_platform_dir(catalog->sdcard_root, root, sizeof(root)) != 0) {
+            return -1;
+        }
     }
+    int written = snprintf(out, out_size, "%s/%s", root, core->frontend_path);
     if (written < 0 || (size_t)written >= out_size) {
         out[0] = '\0';
         return -1;
     }
+    /* Follow symlinks on both root and target so neither a leaf symlink nor an
+       intermediate directory symlink can escape the pak or platform folder. */
+    char real_root[PATH_MAX], real_file[PATH_MAX];
+    if (!realpath(root, real_root) || !realpath(out, real_file)) {
+        out[0] = '\0';
+        return -1;
+    }
+    size_t root_len = strlen(real_root);
+    while (root_len > 1 && real_root[root_len - 1] == '/') {
+        root_len--;
+    }
+    bool contained = (root_len == 1 && real_root[0] == '/')
+                         ? (real_file[0] == '/' && real_file[1] != '\0')
+                         : (strncmp(real_file, real_root, root_len) == 0 &&
+                            real_file[root_len] == '/' &&
+                            real_file[root_len + 1] != '\0');
     struct stat st;
-    if (stat(out, &st) != 0 || !S_ISREG(st.st_mode) || access(out, X_OK) != 0) {
+    if (!contained || stat(real_file, &st) != 0 || !S_ISREG(st.st_mode) ||
+        access(real_file, X_OK) != 0) {
         out[0] = '\0';
         return -1;
     }
@@ -1432,7 +1535,8 @@ int jw_ra_catalog_resolve_core_file_for_choice(const jw_ra_catalog *catalog,
     const jw_ra_core *core = jw_ra_catalog_find_core(catalog, system->default_core);
     bool default_unavailable = true;
     if (jw_ra_core_is_packaged_retroarch(core) &&
-        jw_ra_core_file_exists(catalog, core, core_dir, NULL)) {
+        jw_ra_core_file_exists(catalog, core, core_dir, NULL) &&
+        jw_ra_core_frontend_ready(catalog, core)) {
         char resolved[PATH_MAX];
         const char *value = core->file_name;
         if (core->provider &&
@@ -1459,7 +1563,8 @@ int jw_ra_catalog_resolve_core_file_for_choice(const jw_ra_catalog *catalog,
     for (size_t i = 0; i < system->alternate_cores.count; i++) {
         const jw_ra_core *alternate = jw_ra_catalog_find_core(catalog, system->alternate_cores.items[i]);
         if (!jw_ra_core_is_packaged_retroarch(alternate) ||
-            !jw_ra_core_file_exists(catalog, alternate, core_dir, NULL)) {
+            !jw_ra_core_file_exists(catalog, alternate, core_dir, NULL) ||
+            !jw_ra_core_frontend_ready(catalog, alternate)) {
             continue;
         }
         char resolved[PATH_MAX];

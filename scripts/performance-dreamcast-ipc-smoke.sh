@@ -112,7 +112,30 @@ printf 'rom\n' >"$PRIMARY/Roms/NAOMI/Game.chd"
 printf 'rom\n' >"$PRIMARY/Roms/ATOMISWAVE/Game.chd"
 printf 'rom\n' >"$PRIMARY/Roms/GBA/Game.gba"
 
+# The daemon's fork() fails while $FORK_FAILS exists, for the failed-launch case.
+FORK_FAILS="$TMP_DIR/fork-fails"
+FORK_SHIM="$TMP_DIR/fork-shim.so"
+cat >"$TMP_DIR/fork-shim.c" <<'SHIM'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+pid_t fork(void) {
+    const char *fails = getenv("SMOKE_FORK_FAILS");
+    if (fails && access(fails, F_OK) == 0) {
+        errno = EAGAIN;
+        return -1;
+    }
+    pid_t (*real_fork)(void) = (pid_t (*)(void))dlsym(RTLD_NEXT, "fork");
+    return real_fork();
+}
+SHIM
+"${CC:-cc}" -shared -fPIC -o "$FORK_SHIM" "$TMP_DIR/fork-shim.c" -ldl
+
 smoke_daemon_start "$ROOT_DIR" "$LOG" \
+    LD_PRELOAD="$FORK_SHIM" SMOKE_FORK_FAILS="$FORK_FAILS" \
     PLATFORM=mac SDCARD_PATH="$PRIMARY" APPS_PATH="$PRIMARY/Apps" \
     USERDATA_PATH="$USERDATA" LOGS_PATH="$LOGS" \
     SAVES_PATH="$PRIMARY/Saves" STATES_PATH="$PRIMARY/States" \
@@ -330,17 +353,16 @@ db_exec "INSERT INTO game_settings (game_id, key, value, updated_at) VALUES ($dc
 run_dreamcast_case "DC Flycast with game Battery Saver" \
     DC Roms/DC/Game.chd flycast battery-saver retroarch-launch
 
-# -- A launch that fails after the profile was applied must restore it. The Fast
-#    core's option seed runs after the apply and fails without its release-owned
-#    template --
+# -- A launch that fails after the profile was applied must restore it. Linux
+#    refuses to start the game's process (see the fork shim above) --
 rm -f "$RELEASE"
 MARK="$(wc -l <"$LOG")"
-set_game_core_choice DC flycast_fast_umrk
+: >"$FORK_FAILS"
 reply="$(launch_game DC Roms/DC/Game.chd)"
+rm -f "$FORK_FAILS"
 printf '%s' "$reply" | grep -F '"type":"error"' >/dev/null
-assert_log "performance: applied profile=performance requested=battery-saver reason=retroarch-launch system=DC"
-assert_log "could not install the core option profile for flycast_fast_umrk"
-assert_log "performance: applied profile=frontend requested=frontend reason=launch-failed"
+assert_log "fork failed:"
+assert_log_order "reason=retroarch-launch system=DC" "reason=launch-failed"
 wait_frontend
 echo "case ok: failed launch restored the frontend profile"
 

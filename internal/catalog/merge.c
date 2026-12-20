@@ -622,7 +622,8 @@ int jw_catalog_merge(const cJSON *base, const cJSON *contributors,
                     }
                     continue;
                 }
-                bool exists = false;
+                /* Never re-inject the system's own default_core as an alternate. */
+                bool exists = strcasecmp(text(target, "default_core"), core_id) == 0;
                 const cJSON *existing = NULL;
                 cJSON_ArrayForEach(existing, alternates) {
                     if (cJSON_IsString(existing) && strcasecmp(existing->valuestring, core_id) == 0)

@@ -36,15 +36,22 @@ const char *jw_ra_account_state_name(jw_ra_account_state state);
      its content. A matching core id, filename or substring alone is not
      enough, and a provider-bound core never takes this branch.
 
-   - DSperate: a provider-bound core with provider "mlp1/DSperate.pak", core
-     id "dsperate" or "dsperate_tate", resolved launcher exactly
-     <pak>/scripts/run.sh (both cores share it), an installed <pak>/pak.json
-     with id "org.umrk.dsperate" and pak_version >= 2.1.1 for "dsperate" or
-     >= 3.0.5 for "dsperate_tate" (the first build that ships it), and the
-     capability record the pak ships, <pak>/ra-account-v1, holding exactly
-     the contract id (one trailing newline allowed, the same rule as the
-     Flycast record). The published 2.0.0 build does not consume the
-     contract, so it receives no credentials; a build without the record
+   - Bundled DSperate: a release-owned core (no provider, core id "dsperate"
+     or "dsperate_tate") whose resolved launcher is EXACTLY
+     <platform_dir>/emulators/dsperate/launch.sh (without escaping that
+     directory via symlinks), and whose installed payload carries the
+     capability record <platform_dir>/emulators/dsperate/ra-account-v1 with
+     the contract id as its content. Applies across both mlp1 and rgdsplus.
+
+   - DSperate (legacy store package): a provider-bound core with provider
+     "mlp1/DSperate.pak", core id "dsperate" or "dsperate_tate", resolved
+     launcher exactly <pak>/scripts/run.sh (both cores share it), an installed
+     <pak>/pak.json with id "org.umrk.dsperate" and pak_version >= 2.1.1 for
+     "dsperate" or >= 3.0.5 for "dsperate_tate" (the first build that ships
+     it), and the capability record the pak ships, <pak>/ra-account-v1,
+     holding exactly the contract id (one trailing newline allowed, the same
+     rule as the Flycast record). The published 2.0.0 build does not consume
+     the contract, so it receives no credentials; a build without the record
      receives none either.
 
    Everything else, and every check that cannot be positively established

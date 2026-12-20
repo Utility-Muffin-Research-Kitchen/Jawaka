@@ -46,6 +46,17 @@ static const char *catalog =
       APP("org.umrk.portmaster", "PortMaster", PACKAGE("mlp1", "PortMaster.pak")) ","
       APP("org.umrk.portmaster-xylem", "PortMaster",
           PACKAGE("rgdsplus-xylem", "PortMaster.pak") "," PACKAGE("mlp1-xylem", "PortMaster.pak"))
+    "],"
+    "\"content\":["
+      APP("org.helaas.flycastrophe", "Flycastrophe",
+          GATED_PACKAGE("mlp1", "Flycastrophe.pak")) ","
+      APP("org.umrk.dsperate", "DSperate",
+          GATED_PACKAGE("mlp1", "DSperate.pak")) ","
+      APP("org.umrk.yabadabadoo", "Yabadabadoo",
+          GATED_PACKAGE("mlp1", "Yabadabadoo.pak")) ","
+      APP("org.example.keepcore", "Keep Core",
+          GATED_PACKAGE("mlp1", "KeepCore.pak") ","
+          GATED_PACKAGE("rgdsplus-xylem", "KeepCore.pak"))
     "]"
     "}";
 
@@ -100,6 +111,10 @@ int main(void) {
     const char *portmaster = "org.umrk.portmaster";
     const char *xylem = "org.umrk.portmaster-xylem";
     const char *video = "org.umrk.videofromhell";
+    const char *flycastrophe = "org.helaas.flycastrophe";
+    const char *dsperate = "org.umrk.dsperate";
+    const char *yabadabadoo = "org.umrk.yabadabadoo";
+    const char *keepcore = "org.example.keepcore";
     jw_pakrat_catalog_selection out[8];
     jw_pakrat_catalog_package exact;
     int count = -1;
@@ -107,19 +122,35 @@ int main(void) {
     assert(jw_pakrat_catalog_parse_and_select(catalog, "mlp1", "v0.14.0", 0,
                                               out, 8, &count) == 0);
     assert(find_selected(out, count, "org.umrk.discoboy"));
-    assert(count == 2);
+    assert(find_selected(out, count, keepcore));
+    assert(count == 3);
     assert(!find_selected(out, count, video));
     assert(!find_selected(out, count, portmaster));
+    assert(!find_selected(out, count, flycastrophe));
+    assert(!find_selected(out, count, dsperate));
+    assert(!find_selected(out, count, yabadabadoo));
     check_xylem_package(find_selected(out, count, xylem), "mlp1", "mlp1/PortMaster.pak");
+    check_xylem_package(find_selected(out, count, keepcore), "mlp1", "mlp1/KeepCore.pak");
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", portmaster, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", video, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", flycastrophe, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", dsperate, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", yabadabadoo, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", keepcore, "0.3.3", &exact) == 0);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", xylem, "0.3.3", &exact) == 0);
     check_xylem_package(&exact, "mlp1", "mlp1/PortMaster.pak");
 
     assert(jw_pakrat_catalog_parse_and_select(catalog, "rgdsplus", "v0.14.0", 0,
                                               out, 8, &count) == 0);
-    assert(count == 1);
+    assert(count == 2);
+    assert(!find_selected(out, count, flycastrophe));
+    assert(!find_selected(out, count, dsperate));
+    assert(!find_selected(out, count, yabadabadoo));
     check_xylem_package(find_selected(out, count, xylem), "rgdsplus", "rgdsplus/PortMaster.pak");
+    check_xylem_package(find_selected(out, count, keepcore), "rgdsplus", "rgdsplus/KeepCore.pak");
+    assert(jw_pakrat_catalog_find_exact(catalog, "rgdsplus", flycastrophe, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "rgdsplus", dsperate, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "rgdsplus", yabadabadoo, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "rgdsplus", xylem, "0.3.3", &exact) == 0);
     check_xylem_package(&exact, "rgdsplus", "rgdsplus/PortMaster.pak");
 

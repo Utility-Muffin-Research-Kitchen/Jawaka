@@ -4,10 +4,15 @@
 
 #include "cJSON.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 const char *jw_ra_account_state_name(jw_ra_account_state state) {
     switch (state) {
@@ -61,13 +66,29 @@ static bool jw__ra_capability_matches(const char *content, size_t len,
 /* <dir>/<name> is a regular file holding exactly id. */
 static bool jw__ra_record_matches(const char *dir, const char *name,
                                   const char *id) {
-    char path[1024];
+    char path[PATH_MAX];
     char content[64];
     if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path)) {
         return false;
     }
     long len = jw__ra_read_file(path, content, sizeof(content));
     return len >= 0 && jw__ra_capability_matches(content, (size_t)len, id);
+}
+
+/* Ensure `path` resolves directly to `<real_dir>/<name>` so a symlink cannot
+   redirect authorization to a binary or capability record outside the release
+   emulator directory. */
+static bool jw__ra_real_child_is(const char *real_dir, const char *path,
+                                 const char *name) {
+    char real_path[PATH_MAX];
+    if (!real_dir || !real_dir[0] || !path || !name ||
+        !realpath(path, real_path)) {
+        return false;
+    }
+    size_t dir_len = strlen(real_dir);
+    return strncmp(real_path, real_dir, dir_len) == 0 &&
+           real_path[dir_len] == '/' &&
+           strcmp(real_path + dir_len + 1, name) == 0;
 }
 
 /* <platform_dir>/emulators/flycast/<name> holds exactly id. */
@@ -166,6 +187,41 @@ bool jw_ra_account_target_authorized(const char *launcher_path,
     }
 
     const int *dsperate_min = jw__ra_dsperate_min_version(core_id);
+    if (!policy->provider_bound &&
+        policy->release == JW_STANDALONE_RELEASE_DSPERATE &&
+        (!provider || !provider[0]) && dsperate_min) {
+        char expected_dir[PATH_MAX];
+        char expected_launcher[PATH_MAX];
+        char real_platform[PATH_MAX];
+        char expected_real_dir[PATH_MAX];
+        char real_dir[PATH_MAX];
+        char record_path[PATH_MAX];
+        struct stat st;
+        if (snprintf(expected_dir, sizeof(expected_dir),
+                     "%s/emulators/dsperate", platform_dir) >=
+                (int)sizeof(expected_dir) ||
+            snprintf(expected_launcher, sizeof(expected_launcher),
+                     "%s/emulators/dsperate/launch.sh", platform_dir) >=
+                (int)sizeof(expected_launcher) ||
+            snprintf(record_path, sizeof(record_path),
+                     "%s/emulators/dsperate/ra-account-v1", platform_dir) >=
+                (int)sizeof(record_path) ||
+            strcmp(launcher_path, expected_launcher) != 0 ||
+            !realpath(platform_dir, real_platform) ||
+            snprintf(expected_real_dir, sizeof(expected_real_dir),
+                     "%s/emulators/dsperate", real_platform) >=
+                (int)sizeof(expected_real_dir) ||
+            !realpath(expected_dir, real_dir) ||
+            strcmp(real_dir, expected_real_dir) != 0 ||
+            !jw__ra_real_child_is(real_dir, launcher_path, "launch.sh") ||
+            stat(launcher_path, &st) != 0 || !S_ISREG(st.st_mode) ||
+            !jw__ra_real_child_is(real_dir, record_path, "ra-account-v1")) {
+            return false;
+        }
+        return jw__ra_record_matches(real_dir, "ra-account-v1",
+                                     JW_RA_ACCOUNT_CONTRACT_ID);
+    }
+
     if (policy->provider_bound && provider &&
         strcmp(provider, "mlp1/DSperate.pak") == 0 && dsperate_min) {
         char pak_root[1024];
