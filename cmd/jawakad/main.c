@@ -653,13 +653,7 @@ typedef struct {
     jw_perf_boost perf_boost;     /* the launcher's input boost */
     jw_update_status update_status;
     jw_update_download_job update_download_job;
-    jw_update_install_job update_install_job;
     jw_update_check_job update_check_job;
-    /* Direct/generic update runners replace live package trees. PKG-1 keeps
-       the service barrier held until the runner exits and the replacement
-       manifests have been rescanned. Stock reboot handoffs do not use it. */
-    bool update_package_quiesce_active;
-    bool update_package_quiesce_release_warned;
     /* 5-Game Mode (focus mode): resolved once at boot from the persisted config
        + the SD recovery lock file. Later phases render the focus screen and gate
        the launcher off this. See
@@ -3222,48 +3216,9 @@ static int jw__reply_platform_audio_status(jw_daemon_state *state, jw_ipc_client
     return jw__reply_json(client, root);
 }
 
-static void jw__poll_update_install(jw_daemon_state *state) {
-    if (!state) {
-        return;
-    }
-    jw_update_install_poll(&state->update_status, &state->update_install_job);
-    if (!state->update_package_quiesce_active ||
-        state->update_install_job.active) {
-        return;
-    }
-
-    char reason[JW_SVC_REASON_BUF] = {0};
-    bool ended = state->services &&
-        jw_svc_supervisor_package_end(state->services, "leaf-update",
-                                      reason, sizeof(reason));
-    state->update_package_quiesce_active =
-        state->services &&
-        jw_svc_supervisor_package_active(state->services);
-    if (!ended) {
-        if (!state->update_package_quiesce_release_warned) {
-            jw_log_error("update install: package quiesce release failed (%s)",
-                         reason[0] ? reason : "unknown");
-            state->update_package_quiesce_release_warned = true;
-        }
-        state->update_status.status = JW_UPDATE_STATUS_ERROR;
-        snprintf(state->update_status.message,
-                 sizeof(state->update_status.message),
-                 "Update finished but service restore failed: %s",
-                 reason[0] ? reason : "unknown");
-    } else {
-        state->update_package_quiesce_release_warned = false;
-        jw_log_info("update install: package quiesce released after rescan");
-    }
-}
-
 static int jw__reply_update_status(jw_daemon_state *state, jw_ipc_client *client) {
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
-    jw_update_refresh_installed(&state->update_status, state->state_dir);
-    if (!state->update_install_job.active) {
-        jw_update_refresh_install_result(&state->update_status, state->state_dir,
-                                         state->sdcard_root);
-    }
+    jw_update_check_poll(&state->update_status, &state->update_check_job);
     cJSON *root = jw_update_status_to_json(&state->update_status);
     return jw__reply_json(client, root);
 }
@@ -3624,15 +3579,10 @@ static jw_update_channel jw__update_channel(jw_daemon_state *state) {
 }
 
 static int jw__handle_update_check(jw_daemon_state *state,
-                                   jw_ipc_client *client,
-                                   cJSON *request) {
+                                   jw_ipc_client *client) {
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
     jw__update_check_busy(state);
-    if (state->update_download_job.active) {
-        return jw__reply_update_status(state, client);
-    }
-    if (state->update_install_job.active) {
+    if (state->update_download_job.active || state->update_status.install_armed) {
         return jw__reply_update_status(state, client);
     }
     if (state->update_check_job.active) {
@@ -3640,58 +3590,33 @@ static int jw__handle_update_check(jw_daemon_state *state,
         return jw__reply_update_status_raw(state, client);
     }
 
-    cJSON *manifest_json = cJSON_GetObjectItemCaseSensitive(request, "manifest_path");
-    const char *manifest_path = NULL;
-    if (cJSON_IsString(manifest_json) && manifest_json->valuestring &&
-        manifest_json->valuestring[0]) {
-        manifest_path = manifest_json->valuestring;
-    } else {
-        const char *env = getenv("JAWAKA_UPDATE_MANIFEST");
-        if (env && env[0]) {
-            manifest_path = env;
-        }
-    }
-
-    if (manifest_path && manifest_path[0]) {
-        jw_update_check_local_manifest(&state->update_status,
-                                       state->state_dir,
-                                       state->platform.platform_id,
-                                       manifest_path);
-    } else {
-        /* Run the GitHub release check on a worker thread so the blocking fetch
-           doesn't freeze the launcher; reply immediately with state=checking and
-           let the launcher's status poll pick up the result. */
-        jw_update_check_start(&state->update_status,
-                              &state->update_check_job,
-                              state->state_dir,
-                              jw__update_channel(state),
-                              JW_UPDATE_SCOPE_LATEST);
-    }
+    /* Run the GitHub release check on a worker thread so the blocking fetch
+       doesn't freeze the launcher; reply immediately with state=checking and
+       let the launcher's status poll pick up the result. */
+    jw_update_check_start(&state->update_status,
+                          &state->update_check_job,
+                          jw__update_channel(state),
+                          JW_UPDATE_SCOPE_LATEST);
     cJSON *root = jw_update_status_to_json(&state->update_status);
     return jw__reply_json(client, root);
 }
 
 /* Load every release in the list for the release picker. The routine check only
-   reads the newest one; this fills in the rest without touching the selected
+   reads the newest batch; this fills in the rest without touching the selected
    candidate. "refresh": true reloads a list that is already complete. */
 static int jw__handle_update_releases(jw_daemon_state *state,
                                       jw_ipc_client *client,
                                       cJSON *request) {
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
     jw__update_check_busy(state);
-    if (state->update_download_job.active || state->update_install_job.active) {
+    if (state->update_download_job.active || state->update_status.install_armed) {
         return jw__reply_update_status(state, client);
     }
 
-    const char *manifest_env = getenv("JAWAKA_UPDATE_MANIFEST");
-    bool local_manifest = manifest_env && manifest_env[0];
     bool refresh = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "refresh"));
-    if (!local_manifest &&
-        (refresh || !state->update_status.options_complete)) {
+    if (refresh || !state->update_status.options_complete) {
         jw_update_check_start(&state->update_status,
                               &state->update_check_job,
-                              state->state_dir,
                               jw__update_channel(state),
                               JW_UPDATE_SCOPE_ALL);
     }
@@ -3707,13 +3632,11 @@ static int jw__handle_update_download(jw_daemon_state *state,
         return jw__reply_update_status_raw(state, client);
     }
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
     if (!state->update_download_job.active &&
-        !state->update_install_job.active &&
+        !state->update_status.install_armed &&
         state->update_status.status != JW_UPDATE_STATUS_DOWNLOADED) {
         jw_update_download_start(&state->update_status,
-                                 &state->update_download_job,
-                                 state->state_dir);
+                                 &state->update_download_job);
     }
     return jw__reply_update_status(state, client);
 }
@@ -3725,8 +3648,7 @@ static int jw__handle_update_select(jw_daemon_state *state,
         return jw__reply_update_status_raw(state, client);
     }
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
-    if (state->update_download_job.active || state->update_install_job.active) {
+    if (state->update_download_job.active || state->update_status.install_armed) {
         return jw__reply_update_status(state, client);
     }
 
@@ -3742,7 +3664,6 @@ static int jw__handle_update_cancel(jw_daemon_state *state,
         return jw__reply_update_status_raw(state, client);
     }
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
     jw_update_download_cancel(&state->update_status, &state->update_download_job);
     return jw__reply_update_status(state, client);
 }
@@ -3752,6 +3673,7 @@ static bool jw__update_install_idle(const jw_daemon_state *state) {
         return false;
     }
     if (state->shutdown_requested ||
+        state->power_transition_requested ||
         state->pending_launch ||
         state->pending_app ||
         state->post_launch_resume_pending ||
@@ -3760,7 +3682,6 @@ static bool jw__update_install_idle(const jw_daemon_state *state) {
         state->menu_in_game ||
         state->menu_visible ||
         state->update_download_job.active ||
-        state->update_install_job.active ||
         state->update_check_job.active) {
         return false;
     }
@@ -3770,16 +3691,6 @@ static bool jw__update_install_idle(const jw_daemon_state *state) {
            state->child_kind == JW_CHILD_MENU;
 }
 
-static bool jw__update_handoff_replaces_live_payload(
-    const jw_update_status *status) {
-    if (!status) {
-        return false;
-    }
-    return strcmp(status->handoff_type, "direct_runner") == 0 ||
-           strcmp(status->handoff_type, "generic_runner") == 0 ||
-           strcmp(status->handoff_type, "jawaka_c_runner") == 0;
-}
-
 static int jw__handle_update_install_preflight(jw_daemon_state *state,
                                                jw_ipc_client *client,
                                                cJSON *request) {
@@ -3787,7 +3698,6 @@ static int jw__handle_update_install_preflight(jw_daemon_state *state,
         return jw__reply_update_status_raw(state, client);
     }
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
 
     bool confirm_unknown_battery =
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request,
@@ -3797,8 +3707,6 @@ static int jw__handle_update_install_preflight(jw_daemon_state *state,
     jw__cache_platform_status(state, &platform_status);
 
     jw_update_install_preflight(&state->update_status,
-                                state->state_dir,
-                                state->sdcard_root,
                                 jw__update_install_idle(state),
                                 platform_status.battery_percent,
                                 platform_status.charging,
@@ -3809,14 +3717,13 @@ static int jw__handle_update_install_preflight(jw_daemon_state *state,
 static int jw__handle_update_install(jw_daemon_state *state,
                                      jw_ipc_client *client,
                                      cJSON *request) {
+    if (state->power_transition_requested) {
+        return jw__reply_error(client, JW_UI("A restart or power off is already in progress"));
+    }
     if (jw__update_check_busy(state)) {
         return jw__reply_update_status_raw(state, client);
     }
     jw_update_download_poll(&state->update_status, &state->update_download_job);
-    jw__poll_update_install(state);
-    if (state->update_install_job.active) {
-        return jw__reply_update_status(state, client);
-    }
 
     bool confirm_unknown_battery =
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request,
@@ -3826,70 +3733,20 @@ static int jw__handle_update_install(jw_daemon_state *state,
     jw__cache_platform_status(state, &platform_status);
 
     jw_update_install_preflight(&state->update_status,
-                                state->state_dir,
-                                state->sdcard_root,
                                 jw__update_install_idle(state),
                                 platform_status.battery_percent,
                                 platform_status.charging,
                                 confirm_unknown_battery);
 
-    if (state->update_status.install_ready) {
-        char runner_path[PATH_MAX];
-        if (snprintf(runner_path, sizeof(runner_path),
-                     "%s/jawaka-update-runner", state->bin_dir) <
-            (int)sizeof(runner_path)) {
-            bool needs_quiesce =
-                jw__update_handoff_replaces_live_payload(
-                    &state->update_status);
-            bool quiesced = false;
-            if (needs_quiesce) {
-                char stuck[JW_SVC_SUPERVISOR_ID_BUF] = {0};
-                char reason[JW_SVC_REASON_BUF] = {0};
-                quiesced = state->services &&
-                    jw_svc_supervisor_package_begin(
-                        state->services, "leaf-update", stuck, sizeof(stuck),
-                        reason, sizeof(reason));
-                state->update_package_quiesce_release_warned = false;
-                state->update_package_quiesce_active =
-                    state->services &&
-                    jw_svc_supervisor_package_active(state->services);
-                if (!quiesced) {
-                    state->update_status.status = JW_UPDATE_STATUS_ERROR;
-                    if (!state->services) {
-                        snprintf(state->update_status.message,
-                                 sizeof(state->update_status.message), "%s",
-                                 JW_UI("Service supervisor unavailable; update not started"));
-                    } else if (stuck[0]) {
-                        snprintf(state->update_status.message,
-                                 sizeof(state->update_status.message),
-                                 "Service quiesce failed: %s (%s)",
-                                 stuck, reason[0] ? reason : "unknown");
-                    } else {
-                        snprintf(state->update_status.message,
-                                 sizeof(state->update_status.message),
-                                 "Service quiesce failed: %s",
-                                 reason[0] ? reason : "unknown");
-                    }
-                }
-            }
-            if (!needs_quiesce || quiesced) {
-                int start_rc = jw_update_install_start(
-                    &state->update_status, &state->update_install_job,
-                    state->state_dir, state->sdcard_root, runner_path);
-                if (start_rc != 0 && quiesced) {
-                    char release_reason[JW_SVC_REASON_BUF] = {0};
-                    (void)jw_svc_supervisor_package_end(
-                        state->services, "leaf-update", release_reason,
-                        sizeof(release_reason));
-                    state->update_package_quiesce_active =
-                        jw_svc_supervisor_package_active(state->services);
-                }
-            }
-        } else {
-            state->update_status.status = JW_UPDATE_STATUS_ERROR;
-            snprintf(state->update_status.message,
-                     sizeof(state->update_status.message),
-                     "%s", JW_UI("Update runner path is too long"));
+    if (state->update_status.install_ready &&
+        jw_update_install(&state->update_status) == 0) {
+        jw_log_info("update: armed; restarting to finish installing");
+        if (!jw__request_power_transition(state, JW_PLATFORM_ACTION_REBOOT, "menu")) {
+            jw_log_warn("update: restart refused; disarming staged update");
+            jw_update_install_undo(&state->update_status);
+            return jw__reply_error(
+                client,
+                JW_UI("Leaf couldn't restart the device, so nothing was installed"));
         }
     }
 
@@ -3912,8 +3769,7 @@ static int jw__handle_package_quiesce_begin(jw_daemon_state *state,
         return jw__reply_error(client, "service supervisor unavailable");
     }
     if (state->shutdown_requested || state->pending_app ||
-        jw__child_kind_is_app(state->child_kind) ||
-        state->update_install_job.active) {
+        jw__child_kind_is_app(state->child_kind)) {
         return jw__reply_error(client,
                                "foreground or update operation in progress");
     }
@@ -4009,8 +3865,7 @@ static int jw__handle_package_mutation_begin(jw_daemon_state *state,
         return jw__reply_error(client, "service supervisor unavailable");
     }
     if (state->shutdown_requested || state->pending_app ||
-        jw__child_kind_is_app(state->child_kind) ||
-        state->update_install_job.active) {
+        jw__child_kind_is_app(state->child_kind)) {
         return jw__reply_error(client,
                                "foreground or update operation in progress");
     }
@@ -16630,23 +16485,9 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_update_status(state, client);
     }
 
-#ifdef JW_LEAF_DEVICE
-    /* Leaf on xylem has no in-app updates yet: a newer Leaf is a zip copied
-       to the LEAF drive, which the OS installs at boot. Nothing in the UI
-       asks for one; anything else that does is refused before a check, a
-       download or jawaka-update-runner, whose install hands over to stock's
-       loong_upgrade. Host builds keep the updater for development. */
-    if (strncmp(type->valuestring, "update-", 7) == 0) {
-        jw_log_warn("update: %s refused: no in-app updates on xylem", type->valuestring);
-        cJSON_Delete(root);
-        return jw__reply_error(client, "To update Leaf, copy a newer Leaf zip to the LEAF drive");
-    }
-#endif
-
     if (strcmp(type->valuestring, "update-check") == 0) {
-        int rc = jw__handle_update_check(state, client, root);
         cJSON_Delete(root);
-        return rc;
+        return jw__handle_update_check(state, client);
     }
 
     if (strcmp(type->valuestring, "update-releases") == 0) {
@@ -18185,8 +18026,7 @@ static bool jw__loop_busy(const jw_daemon_state *state) {
 #endif
     /* Update progress polling, and the update-check and scan threads, which
        finish by setting a flag nothing wakes the loop for. */
-    if (state->update_download_job.active || state->update_install_job.active ||
-        state->update_check_job.active || state->update_package_quiesce_active) return true;
+    if (state->update_download_job.active || state->update_check_job.active) return true;
     if (state->scan_job.thread_started) return true;
     /* Start-up maintenance runs 500 ms after frontend-ready. */
     if (state->startup_maintenance_pending) return true;
@@ -18985,9 +18825,7 @@ static void jw__cleanup(jw_daemon_state *state) {
         jw_input_namespace_cleanup_dir(state->child_input_ns_dir);
         state->child_input_ns_dir[0] = '\0';
     }
-    if (state->update_download_job.active) {
-        jw_update_download_cancel(&state->update_status, &state->update_download_job);
-    }
+    jw_update_download_job_wait(&state->update_download_job);
     jw_update_check_job_wait(&state->update_check_job);
     jw_scrape_worker_stop();
     jw__scan_job_shutdown(state);
@@ -19390,7 +19228,6 @@ int main(int argc, char *argv[]) {
 #endif
     jw__read_boot_id(state.boot_id, sizeof(state.boot_id));
     jw_update_download_job_init(&state.update_download_job);
-    jw_update_install_job_init(&state.update_install_job);
     jw_update_check_job_init(&state.update_check_job);
     jw__scan_job_init(&state);
 
@@ -19452,8 +19289,16 @@ int main(int argc, char *argv[]) {
         jw__cleanup(&state);
         return 1;
     }
-    jw_update_status_init(&state.update_status, state.platform.platform_id,
-                          state.state_dir);
+    {
+        jw_update_config update_cfg;
+        if (!jw_update_config_init(&update_cfg, state.sdcard_root, state.state_dir,
+                                   state.platform.platform_id,
+                                   getenv("LEAF_XYLEM_INSTALL_REQUEST"),
+                                   state.boot_id)) {
+            jw_log_warn("update: configuration path too long; updater disabled");
+        }
+        jw_update_status_init(&state.update_status, &update_cfg);
+    }
 
     if (!jw__path_exists(state.sdcard_root)) {
         jw_log_error("sdcard root missing: %s (run 'make mockgen')", state.sdcard_root);
@@ -19787,7 +19632,6 @@ int main(int argc, char *argv[]) {
         }
 
         jw_update_download_poll(&state.update_status, &state.update_download_job);
-        jw__poll_update_install(&state);
         jw_update_check_poll(&state.update_status, &state.update_check_job);
         /* Child exits: only after a SIGCHLD, or on every pass while something
            is busy (a writer group can outlive its leader's one SIGCHLD). */

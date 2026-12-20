@@ -290,6 +290,9 @@ DAEMON_SRCS := \
 	internal/store/pakrat_recovery.c \
 	internal/store/pakrat_txn.c \
 	internal/update/update.c \
+	internal/update/update_plan.c \
+	internal/update/update_stage.c \
+	internal/platform/xylem_update.c \
 	internal/update/sha256.c \
 	internal/db/db.c \
 	internal/focus/focus.c \
@@ -327,11 +330,6 @@ RETROARCH_RUNNER_SRCS := \
 	internal/retroarch/catalog.c \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	internal/retroarch/command.c \
-	third_party/cjson/cJSON.c
-
-UPDATE_RUNNER_SRCS := \
-	cmd/jawaka-update-runner/main.c \
-	internal/update/sha256.c \
 	third_party/cjson/cJSON.c
 
 PLATFORM_CTL_SRCS := \
@@ -490,8 +488,12 @@ CORE_OVERRIDE_SMOKE_SRCS := \
 
 UPDATE_SMOKE_SRCS := \
 	cmd/jawaka-update-smoke/main.c \
+	internal/core/log.c \
 	$(LEAF_VERSION_SRC) \
+	internal/platform/xylem_update.c \
 	internal/update/update.c \
+	internal/update/update_plan.c \
+	internal/update/update_stage.c \
 	internal/update/sha256.c \
 	third_party/cjson/cJSON.c
 
@@ -577,7 +579,6 @@ ALL_BINS := \
 	$(BUILD)/bin/jawaka-osd \
 	$(BUILD)/bin/jawaka-retroarchctl \
 	$(BUILD)/bin/jawaka-retroarch-runner \
-	$(BUILD)/bin/jawaka-update-runner \
 	$(BUILD)/bin/jawaka-platformctl \
 	$(BUILD)/bin/jawaka-inhibitctl
 
@@ -596,7 +597,7 @@ else
 ALL_OUTPUTS := $(ALL_BINS)
 endif
 
-.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-update-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test xylem-display-test xylem-info-test xylem-power-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test catalog-merge-unit-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-local-manifest-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
+.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test xylem-display-test xylem-info-test xylem-power-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test catalog-merge-unit-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
 
 all: $(ALL_OUTPUTS)
 
@@ -606,7 +607,6 @@ jawaka-menu: $(BUILD)/bin/jawaka-menu
 jawaka-osd: $(BUILD)/bin/jawaka-osd
 jawaka-retroarchctl: $(BUILD)/bin/jawaka-retroarchctl
 jawaka-retroarch-runner: $(BUILD)/bin/jawaka-retroarch-runner
-jawaka-update-runner: $(BUILD)/bin/jawaka-update-runner
 jawaka-platformctl: $(BUILD)/bin/jawaka-platformctl
 ifeq ($(PLATFORM),mlp1)
 jawaka-ledd: $(BUILD)/bin/jawaka-ledd
@@ -1587,6 +1587,27 @@ xylem-info-test: | $(BUILD)/bin
 		internal/platform/platform_id_xylem_test.c internal/platform/platform_id_mlp1.c
 	$(BUILD)/bin/platform-id-xylem-test
 
+# The in-app updater's parts that need no network: which Leaf and xylem go
+# together (update_plan.c), what the OS's updater says of itself
+# (xylem_update.c, against a fake script), and handing the files over on a
+# scratch card (update_stage.c). Any host.
+.PHONY: update-plan-test update-stage-test
+update-plan-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/update-plan-test \
+		internal/update/update_plan_test.c internal/update/update_plan.c \
+		third_party/cjson/cJSON.c
+	$(BUILD)/bin/update-plan-test
+
+update-stage-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-update-test \
+		internal/platform/xylem_update_test.c internal/platform/xylem_update.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-update-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/update-stage-test \
+		internal/update/update_stage_test.c internal/update/update_stage.c \
+		internal/core/log.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/update-stage-test
+
 # Card identity and health as xylem builds them: no udev, so volume UUIDs come
 # from boot sectors, and the recovery state lives on the data partition. The
 # fixtures are sectors made by xylem's own tools, with the UUIDs udev's blkid
@@ -1935,9 +1956,6 @@ playtime-test: | $(BUILD)/bin
 suspend-inhibit-ipc-smoke:
 	scripts/suspend-inhibit-ipc-smoke.sh
 
-update-local-manifest-smoke:
-	@scripts/update-local-manifest-smoke.sh
-
 update-github-check-smoke:
 	@scripts/update-github-check-smoke.sh
 
@@ -2006,9 +2024,6 @@ $(BUILD)/bin/jawaka-retroarchctl: $(sort $(RETROARCH_CTL_SRCS)) | $(BUILD)/bin
 
 $(BUILD)/bin/jawaka-retroarch-runner: $(sort $(RETROARCH_RUNNER_SRCS)) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(sort $(RETROARCH_RUNNER_SRCS))
-
-$(BUILD)/bin/jawaka-update-runner: $(sort $(UPDATE_RUNNER_SRCS)) | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $@ $(sort $(UPDATE_RUNNER_SRCS))
 
 $(BUILD)/bin/jawaka-platformctl: $(sort $(PLATFORM_CTL_SRCS)) | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $@ $(sort $(PLATFORM_CTL_SRCS)) $(LDLIBS_COMMON)
@@ -2258,7 +2273,6 @@ help:
 	@echo "  make wifi-ssid-test          Validate wpa_supplicant SSID conversions"
 	@echo "  make wifi-attempt-test       Validate when a Wi-Fi join attempt succeeds or fails"
 	@echo "  make jawaka-retroarch-runner Build RetroArch app/config runner"
-	@echo "  make jawaka-update-runner    Build OTA install handoff runner"
 	@echo "  make jawaka-pakrat-smoke     Build local Pak Rat install/uninstall smoke helper"
 	@echo "  make jawaka-catalog-smoke    Build metadata/core-choice smoke helper"
 	@echo "  make standalone-policy-test  Validate standalone DRM/input classification"
@@ -2273,7 +2287,6 @@ help:
 	@echo "  make art-path-test         Validate box-art lookup order and extension casing"
 	@echo "  make scrape-art-test       Validate missing-art checks against JPEG and fallback art"
 	@echo "  make cover-failure-test    Validate launcher handling of undecodable cover art"
-	@echo "  make update-local-manifest-smoke  Validate developer artifact.url handling"
 	@echo "  make pakrat-state-smoke      Exercise Pak Rat stale + managed-state safeguards"
 	@echo "  make pakrat-txn-test         Exercise service-pak mutation metadata and uninstall"
 	@echo "  make theme-package-test      Check THEME-1 validation against leaf-contracts fixtures"

@@ -81,12 +81,28 @@ int main(int argc, char **argv) {
     /* ── Runtime messages from processes with no table ────────────────── */
     char msg[256];
     const char *release[] = { "v0.13.0" };
+    const char *pair[] = { "1.0.1", "0.3" };
+    const char *nested[] = { "0.3", "1.0.3" };
     jw_i18n_message("Settings", NULL, 0, msg, sizeof(msg));
     expect_str("message whole key", msg, "设置");
     jw_i18n_message("Leaf v0.13.0 is already installed", release, 1, msg, sizeof(msg));
     expect_str("message value swapped", msg, "Leaf v0.13.0 已安装");
     jw_i18n_message("Leaf v9.9.9 is already installed", release, 1, msg, sizeof(msg));
     expect_str("message unknown value kept", msg, "Leaf v9.9.9 is already installed");
+    jw_i18n_message("Leaf 1.0.1 and xylem 0.3 are available", pair, 2, msg, sizeof(msg));
+    expect_str("message two values", msg, "Leaf 1.0.1 和 xylem 0.3 可用");
+    jw_i18n_message("Leaf 1.0.3 and xylem 0.3 are available", nested, 2, msg, sizeof(msg));
+    expect_str("message nested values", msg, "Leaf 1.0.3 和 xylem 0.3 可用");
+    jw_i18n_message("Leaf 1.0.3 is already installed", nested, 1, msg, sizeof(msg));
+    expect_str("message partial version not matched", msg, "Leaf 1.0.3 is already installed");
+    jw_i18n_message("Update to xylem 0.3.", nested, 1, msg, sizeof(msg));
+    expect_str("message version before full stop", msg, "更新到 xylem 0.3。");
+    jw_i18n_message("Update to xylem 0.3.1.", nested, 1, msg, sizeof(msg));
+    expect_str("message dot followed by digit not matched", msg, "Update to xylem 0.3.1.");
+    jw_i18n_message("xylem 0.3 is available. Check again after it for Leaf 1.0.3.",
+                    nested, 2, msg, sizeof(msg));
+    expect_str("message two values ending in full stop", msg,
+               "xylem 0.3 可用。之后请再次检查 Leaf 1.0.3。");
     jw_i18n_message("Daily quota exhausted (20000/20000)", NULL, 0, msg, sizeof(msg));
     expect_str("message two numbers", msg, "每日配额已用尽（20000/20000）");
     jw_i18n_message("Battery must be at least 30% or charging", NULL, 0, msg, sizeof(msg));

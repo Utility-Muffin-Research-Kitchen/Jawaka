@@ -175,28 +175,6 @@ static void jw__menu_wait_for_show(void) {
    top, session in the middle, the destructive power trio anchored at the bottom
    so it can't be fat-fingered. About and System Update are hosted here (they no
    longer live in Settings) via the shared jw_settings_ui render API. */
-#ifdef JW_LEAF_DEVICE
-/* No System Update on the device (see the launcher's System menu): no in-app
-   updates on xylem yet. */
-static const char *kMenuItems[] = {
-    JW_UI("Search"),
-    JW_UI("About"),
-    JW_UI("Rescan Library"),
-    JW_UI("Return to Launcher"),
-    JW_UI("Sleep"),
-    JW_UI("Reboot"),
-    JW_UI("Power Off"),
-};
-#define JW_MENU_COUNT       7
-#define JW_MENU_SEARCH      0
-#define JW_MENU_ABOUT       1
-#define JW_MENU_RESCAN      2
-#define JW_MENU_RETURN      3
-#define JW_MENU_SLEEP       4
-#define JW_MENU_REBOOT      5
-#define JW_MENU_POWEROFF    6
-#else
-/* Host builds keep System Update for development. */
 static const char *kMenuItems[] = {
     JW_UI("Search"),
     JW_UI("System Update"),
@@ -216,7 +194,6 @@ static const char *kMenuItems[] = {
 #define JW_MENU_SLEEP       5
 #define JW_MENU_REBOOT      6
 #define JW_MENU_POWEROFF    7
-#endif
 
 /* Picking Search drops a /tmp marker and returns to the launcher, which opens its
    search overlay on respawn (the launcher exits while this menu is up). */
@@ -489,13 +466,11 @@ static int jw__activate(const char *socket_path, jw_menu_state *state, bool *run
             *running = false;
             return 0;
         }
-#ifndef JW_LEAF_DEVICE
         case JW_MENU_UPDATE:
             /* Hosted in this popup via the shared settings UI; main() picks it up
                after input so the modal sub-loop runs outside the event drain. */
             state->pending_settings = JW_SETTINGS_UPDATE;
             return 0;
-#endif
         case JW_MENU_ABOUT:
             state->pending_settings = JW_SETTINGS_ABOUT;
             return 0;
@@ -577,14 +552,9 @@ static void jw__handle_input(const char *socket_path, jw_menu_state *state,
                launcher uses; the rest report what actually happened, since
                Rescan and Sleep can come back having failed. */
             int cur = state->list.cursor;
-#ifdef JW_LEAF_DEVICE
-            bool opens_surface = (cur == JW_MENU_SEARCH ||
-                                  cur == JW_MENU_ABOUT);
-#else
             bool opens_surface = (cur == JW_MENU_SEARCH ||
                                   cur == JW_MENU_UPDATE ||
                                   cur == JW_MENU_ABOUT);
-#endif
             int rc = jw__activate(socket_path, state, running);
             jw__haptic(socket_path,
                        opens_surface ? "select" : (rc == 0 ? "commit" : "blocked"));

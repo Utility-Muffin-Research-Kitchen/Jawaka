@@ -152,77 +152,72 @@ int jw_ipc_relocation_finish(const char *socket_path, const char *operation_id,
                              jw_ipc_relocation_status *out,
                              char *error, int error_len);
 
+typedef enum {
+    JW_IPC_UPDATE_WHAT_NONE = 0,
+    JW_IPC_UPDATE_WHAT_LEAF,
+    JW_IPC_UPDATE_WHAT_OS,
+    JW_IPC_UPDATE_WHAT_BOTH
+} jw_ipc_update_what;
+
+typedef enum {
+    JW_IPC_UPDATE_RELATION_NEWER = 0,
+    JW_IPC_UPDATE_RELATION_INSTALLED,
+    JW_IPC_UPDATE_RELATION_OLDER
+} jw_ipc_update_relation;
+
 typedef struct {
     int index;
     bool selected;
-    bool installed;
-    char release_id[128];
+    jw_ipc_update_relation relation;
     char version[128];
     char published_at[64];
     char notes_url[512];
-    char artifact_kind[64];
-    char artifact_name[256];
-    long long artifact_size;
-    long long installed_size;
+    long long size;
 } jw_ipc_update_option_info;
 
 typedef struct {
     char state[32];
-    bool compatible;
-    bool has_update;
-    bool current_unknown;
-    int installed_schema;
     char platform_id[32];
-    char current_release_id[128];
-    char current_version[128];
-    char release_id[128];
-    char version[128];
-    char published_at[64];
-    char source_manifest[512];
-    char manifest_url[1024];
-    char notes_url[512];
-    char artifact_kind[64];
-    char artifact_name[256];
-    char artifact_url[1024];
-    char artifact_sha256[65];
-    long long artifact_size;
-    long long installed_size;
-    bool downloaded;
-    bool download_active;
-    long long download_received;
-    long long download_total;
-    int download_percent;
-    char download_path[512];
-    char handoff_type[64];
-    char handoff_completion[64];
-    char handoff_trigger_file[256];
-    char recovery_name[256];
-    char recovery_url[1024];
-    int managed_apps_count;
-    int migrations_count;
-    bool install_ready;
-    bool install_blocked;
-    bool install_needs_confirmation;
-    bool install_active;
-    bool install_armed;
-    bool install_idle;
-    int install_battery_percent;
-    int install_charging;
-    long long install_required_free;
-    long long install_available_free;
-    char install_result_state[64];
-    char install_result_release_id[128];
-    char install_result_message[256];
-    char install_request_path[512];
-    char install_result_path[512];
-    char install_reason[64];
-    char install_message[256];
     char message[256];
+    long long checked_at;
+    bool has_update;
+    char current_leaf_version[128];
+    char current_os_version[128];
+    char current_os_build[64];
+    bool current_os_takes_files;
+    jw_ipc_update_what candidate_what;
+    char leaf_version[128];
+    char os_version[128];
+    char os_name[128];
+    bool leaf_later;
+    jw_ipc_update_relation relation;
+    long long size;
+    char notes_url[512];
+    char published_at[64];
     int selected_option;
     int option_count;
     bool options_complete;   /* every release in the list has been read */
     bool options_loading;    /* a release-list load is running */
     jw_ipc_update_option_info options[JW_IPC_UPDATE_MAX_OPTIONS];
+    bool download_done;
+    bool download_active;
+    long long download_received;
+    long long download_total;
+    int download_percent;
+    bool install_ready;
+    bool install_blocked;
+    bool install_needs_confirmation;
+    bool install_armed;
+    int install_battery_percent;
+    int install_charging;
+    long long install_required_free;
+    long long install_available_free;
+    char install_reason[64];
+    char install_message[256];
+    char last_state[32];
+    char last_leaf_version[128];
+    char last_os_version[128];
+    char last_message[256];
 } jw_ipc_update_status_info;
 
 /* Send a "hello" handshake to jawakad.

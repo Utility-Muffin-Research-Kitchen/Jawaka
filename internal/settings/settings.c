@@ -916,7 +916,7 @@ bool jw_settings_ui_wants_update_poll(const jw_settings_ui *ui) {
         return ui->update.options_loading;
     }
     return ui->screen == JW_SETTINGS_UPDATE &&
-           (ui->update.download_active || ui->update.install_active ||
+           (ui->update.download_active ||
             (ui->update_have_status && strcmp(ui->update.state, "checking") == 0));
 }
 
@@ -2486,9 +2486,15 @@ static void jw__render_list_row_impl(const cat_list_state *list, int x, int y,
             cat_draw_triangle(rx + tri_w + gap + vw + gap, tri_y, tri_w, tri_h,
                               CAT_DIR_RIGHT, value_c);
         } else {
-            int vx = x + w - vw - cat_scale(16);
-            if (vx < x + w / 2) vx = x + w / 2;
-            cat_draw_text(body, value, vx, ty, value_c);
+            /* A long value may use what the label leaves of the row, and is
+               cut there, not at the page's edge. */
+            int right = x + w - cat_scale(16);
+            int label_w = cat_measure_text(body, label);
+            if (label_w > label_max) label_w = label_max;
+            int min_vx = x + cat_scale(12) + label_w + cat_scale(12);
+            int vx = right - vw;
+            if (vx < min_vx) vx = min_vx;
+            cat_draw_text_ellipsized(body, value, vx, ty, value_c, right - vx);
         }
     }
 }
@@ -5849,13 +5855,36 @@ static void jw__format_update_size(long long bytes, char *out, size_t out_size) 
 }
 
 /* Update messages arrive as English sentences composed by jawakad (the JW_UI
-   marks in update.c put them in leaf.pot); one naming the status's release is
-   matched with that release turned back into its %s. */
+   marks in update.c put them in leaf.pot); one naming a known version is
+   matched with those versions turned back into %s. */
 static void jw__update_text(const jw_ipc_update_status_info *u, const char *msg,
                             char *out, size_t out_size) {
-    const char *ids[3] = { u ? u->release_id : NULL, u ? u->current_release_id : NULL,
-                           u ? u->install_result_release_id : NULL };
-    jw_i18n_message(msg, ids, 3, out, out_size);
+    const char *versions[6] = {
+        u ? u->leaf_version : NULL,
+        u ? u->os_version : NULL,
+        u ? u->current_leaf_version : NULL,
+        u ? u->current_os_version : NULL,
+        u ? u->last_leaf_version : NULL,
+        u ? u->last_os_version : NULL,
+    };
+    jw_i18n_message(msg, versions, 6, out, out_size);
+}
+
+/* The page's message line, on as many lines as it needs: cut short, "xylem 0.4
+   didn't start, so the one before it is ba..." loses its point. Chinese,
+   Japanese and Korean have no spaces to break at and stay on one. Returns the
+   height it took. */
+static int jw__draw_update_message(TTF_Font *font, const char *text,
+                                   int x, int y, int w, ap_color color) {
+    int line_h = jw__subheader_line_h(font);
+    int wrapped_h = jw_i18n_language_is_cjk(jw_i18n_language())
+                        ? 0 : cat_measure_wrapped_text_height(font, text, w);
+    if (wrapped_h <= TTF_FontLineSkip(font)) {
+        cat_draw_text_ellipsized(font, text, x, y, color, w);
+        return line_h;
+    }
+    cat_draw_text_wrapped(font, text, x, y, w, color, CAT_ALIGN_LEFT);
+    return wrapped_h + line_h - TTF_FontLineSkip(font);
 }
 
 static const char *jw__update_state_label(const jw_ipc_update_status_info *u) {
@@ -5867,7 +5896,6 @@ static const char *jw__update_state_label(const jw_ipc_update_status_info *u) {
     if (strcmp(u->state, "available") == 0) return T("Available");
     if (strcmp(u->state, "downloading") == 0) return T("Downloading");
     if (strcmp(u->state, "downloaded") == 0) return T("Downloaded");
-    if (strcmp(u->state, "installing") == 0) return T("Installing");
     if (strcmp(u->state, "armed") == 0) return T("Restart needed");
     if (strcmp(u->state, "cancelled") == 0) return T("Cancelled");
     if (strcmp(u->state, "incompatible") == 0) return T("Incompatible");
@@ -5875,11 +5903,90 @@ static const char *jw__update_state_label(const jw_ipc_update_status_info *u) {
     return T("Idle");
 }
 
-/* True when the offered release is the one already installed — so we don't tempt
-   the user into re-downloading/re-installing the version they're on. */
-static bool jw__update_is_current(const jw_ipc_update_status_info *u) {
-    return u && u->release_id[0] && u->current_release_id[0] &&
-           strcmp(u->release_id, u->current_release_id) == 0;
+/* True when the current candidate can be downloaded. A release that is already
+   installed can still be downloaded when the user picked it from the list. */
+static bool jw__update_can_download(const jw_ipc_update_status_info *u) {
+    if (!u || u->candidate_what == JW_IPC_UPDATE_WHAT_NONE) {
+        return false;
+    }
+    if (strcmp(u->state, "incompatible") == 0 ||
+        strcmp(u->state, "checking") == 0 ||
+        strcmp(u->state, "armed") == 0 ||
+        u->install_armed) {
+        return false;
+    }
+    if (u->candidate_what == JW_IPC_UPDATE_WHAT_LEAF &&
+        u->relation == JW_IPC_UPDATE_RELATION_INSTALLED &&
+        u->selected_option < 0) {
+        return false;
+    }
+    return true;
+}
+
+static void jw__format_update_current(const jw_settings_ui *ui,
+                                      char *out, size_t out_size) {
+    if (!out || out_size == 0) {
+        return;
+    }
+    if (!ui || !ui->update_have_status) {
+        snprintf(out, out_size, "%s", "-");
+        return;
+    }
+    const jw_ipc_update_status_info *u = &ui->update;
+    if (u->current_leaf_version[0] && u->current_os_version[0]) {
+        snprintf(out, out_size, "%s, xylem %s",
+                 u->current_leaf_version, u->current_os_version);
+    } else if (u->current_leaf_version[0]) {
+        snprintf(out, out_size, "%s", u->current_leaf_version);
+    } else if (u->current_os_version[0]) {
+        snprintf(out, out_size, "xylem %s", u->current_os_version);
+    } else {
+        snprintf(out, out_size, "%s", T("Unknown"));
+    }
+}
+
+static void jw__format_update_available(const jw_settings_ui *ui,
+                                        char *out, size_t out_size) {
+    if (!out || out_size == 0) {
+        return;
+    }
+    if (!ui || !ui->update_have_status) {
+        snprintf(out, out_size, "%s", "-");
+        return;
+    }
+    const jw_ipc_update_status_info *u = &ui->update;
+    if (u->candidate_what == JW_IPC_UPDATE_WHAT_NONE) {
+        snprintf(out, out_size, "%s",
+                 strcmp(u->state, "up-to-date") == 0 ? T("None") : "-");
+        return;
+    }
+    if (u->candidate_what == JW_IPC_UPDATE_WHAT_LEAF &&
+        u->relation == JW_IPC_UPDATE_RELATION_INSTALLED) {
+        snprintf(out, out_size, T("%s (current)"),
+                 u->leaf_version[0] ? u->leaf_version : "-");
+        return;
+    }
+
+    char name[288];
+    if (u->candidate_what == JW_IPC_UPDATE_WHAT_LEAF) {
+        snprintf(name, sizeof(name), "%s",
+                 u->leaf_version[0] ? u->leaf_version : "-");
+    } else if (u->candidate_what == JW_IPC_UPDATE_WHAT_OS) {
+        snprintf(name, sizeof(name), "xylem %s",
+                 u->os_version[0] ? u->os_version : "-");
+    } else {
+        snprintf(name, sizeof(name), "%s + xylem %s",
+                 u->leaf_version[0] ? u->leaf_version : "-",
+                 u->os_version[0] ? u->os_version : "-");
+    }
+
+    if (u->size > 0) {
+        char size_value[64];
+        jw__format_update_size(u->size, size_value, sizeof(size_value));
+        snprintf(out, out_size, "%s (%s)", name, size_value);
+    } else {
+        snprintf(out, out_size, "%s", name);
+    }
 }
 
 static void jw__update_download_label(const jw_settings_ui *ui,
@@ -5897,12 +6004,12 @@ static void jw__update_download_label(const jw_settings_ui *ui,
         } else {
             snprintf(out, out_size, "%s", T("Cancel"));
         }
-    } else if (u->downloaded) {
+    } else if (u->download_done) {
         snprintf(out, out_size, "%s", T("Verified"));
-    } else if (jw__update_is_current(u)) {
-        snprintf(out, out_size, "%s", T("Up to date"));
-    } else if (u->compatible && u->artifact_name[0]) {
+    } else if (jw__update_can_download(u)) {
         snprintf(out, out_size, "%s", T("Download"));
+    } else if (strcmp(u->state, "up-to-date") == 0) {
+        snprintf(out, out_size, "%s", T("Up to date"));
     } else {
         snprintf(out, out_size, "%s", T("Unavailable"));
     }
@@ -5910,16 +6017,13 @@ static void jw__update_download_label(const jw_settings_ui *ui,
 
 static const char *jw__update_blocked_label(const char *reason) {
     if (!reason || !reason[0]) return T("Blocked");
-    if (strcmp(reason, "install_again") == 0) return T("Install Again");
-    if (strcmp(reason, "primary_slot_needed") == 0) return T("Primary Slot");
+    if (strcmp(reason, "restart_needed") == 0) return T("Restart");
     if (strcmp(reason, "not_idle") == 0) return T("Close Apps");
     if (strcmp(reason, "space_low") == 0) return T("No Space");
     if (strcmp(reason, "battery_low") == 0) return T("Battery Low");
     if (strcmp(reason, "download_active") == 0) return T("Downloading");
     if (strcmp(reason, "not_downloaded") == 0) return T("Download First");
     if (strcmp(reason, "download_missing") == 0) return T("update|Missing");
-    if (strcmp(reason, "unsupported_handoff") == 0) return T("Unsupported");
-    if (strcmp(reason, "unsupported_artifact") == 0) return T("Unsupported");
     return T("Blocked");
 }
 
@@ -5932,9 +6036,7 @@ static void jw__update_install_label(const jw_settings_ui *ui,
     const jw_ipc_update_status_info *u = ui ? &ui->update : NULL;
     if (!ui || !ui->update_have_status) {
         snprintf(out, out_size, "%s", T("Unavailable"));
-    } else if (u->install_active) {
-        snprintf(out, out_size, "%s", T("Installing"));
-    } else if (u->install_armed) {
+    } else if (u->install_armed || strcmp(u->state, "armed") == 0) {
         snprintf(out, out_size, "%s", T("Restart"));
     } else if (u->install_ready) {
         snprintf(out, out_size, "%s", T("Install"));
@@ -5943,17 +6045,19 @@ static void jw__update_install_label(const jw_settings_ui *ui,
     } else if (u->install_blocked) {
         snprintf(out, out_size, "%s",
                  jw__update_blocked_label(u->install_reason));
-    } else if (u->downloaded) {
+    } else if (u->download_done) {
         snprintf(out, out_size, "%s", T("Ready Check"));
-    } else if (u->install_result_state[0]) {
-        if (strcmp(u->install_result_state, "installed") == 0) {
+    } else if (jw__update_can_download(u)) {
+        /* Not how the last update went: that is about another one. */
+        snprintf(out, out_size, "%s", T("Download First"));
+    } else if (u->last_state[0] && strcmp(u->last_state, "none") != 0) {
+        if (strcmp(u->last_state, "installed") == 0) {
             snprintf(out, out_size, "%s", T("Installed"));
-        } else if (strcmp(u->install_result_state, "armed") == 0) {
+        } else if (strcmp(u->last_state, "armed") == 0 ||
+                   strcmp(u->last_state, "os-retrying") == 0) {
             snprintf(out, out_size, "%s", T("Restart Needed"));
-        } else if (strcmp(u->install_result_state, "error") == 0) {
-            snprintf(out, out_size, "%s", T("Failed"));
         } else {
-            snprintf(out, out_size, "%s", u->install_result_state);
+            snprintf(out, out_size, "%s", T("Failed"));
         }
     } else {
         snprintf(out, out_size, "%s", T("Unavailable"));
@@ -5993,9 +6097,7 @@ static void jw__draw_update_progress(const jw_settings_ui *ui,
 
 static void jw__draw_update_activity(const jw_settings_ui *ui,
                                      int x, int y, int w) {
-    /* Indeterminate bar for any in-progress activity (install or release check).
-       The caller decides when to show it; don't re-gate on install_active here
-       or it never draws while checking. */
+    /* Indeterminate bar while checking or loading the release list. */
     if (!ui || w <= 0) {
         return;
     }
@@ -6032,7 +6134,6 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
     jw__draw_header("System Update", x, y, w);
     ap_theme *theme = cat_get_theme();
     TTF_Font *small = cat_get_font(CAT_FONT_SMALL);
-    int line_h = jw__subheader_line_h(small);
     /* Hybrid page: a runtime-variable status block (message + optional progress
        bar) then fixed rows, so it keeps its own dy flow below the content origin
        rather than carving a fixed sub-header strip. */
@@ -6040,23 +6141,24 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
 
     const jw_ipc_update_status_info *u = &ui->update;
     bool checking = ui->update_have_status && strcmp(u->state, "checking") == 0;
+    bool armed = ui->update_have_status &&
+                 (u->install_armed || strcmp(u->state, "armed") == 0);
     char message[320];
-    if (ui->update_have_status && u->install_active && u->install_message[0]) {
-        jw__update_text(u, u->install_message, message, sizeof(message));
-    } else if (ui->update_msg[0]) {
+    if (ui->update_msg[0]) {
         jw__update_text(u, ui->update_msg, message, sizeof(message));
     } else if (ui->update_have_status) {
         if (u->install_message[0] &&
-            (u->install_active || u->install_armed ||
-             u->install_blocked || u->install_needs_confirmation ||
-             u->install_ready)) {
+            (armed || u->install_ready || u->install_needs_confirmation ||
+             (u->install_blocked && u->download_done))) {
             jw__update_text(u, u->install_message, message, sizeof(message));
+        } else if (u->last_message[0] && strcmp(u->last_state, "armed") != 0 &&
+                   strcmp(u->state, "idle") == 0 && !u->download_active &&
+                   !armed) {
+            char result[256];
+            jw__update_text(u, u->last_message, result, sizeof(result));
+            snprintf(message, sizeof(message), T("Last update: %s"), result);
         } else if (u->message[0]) {
             jw__update_text(u, u->message, message, sizeof(message));
-        } else if (u->install_result_message[0]) {
-            char result[256];
-            jw__update_text(u, u->install_result_message, result, sizeof(result));
-            snprintf(message, sizeof(message), T("Last update: %s"), result);
         } else {
             snprintf(message, sizeof(message), "%s", jw__update_state_label(u));
         }
@@ -6064,15 +6166,14 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
         snprintf(message, sizeof(message), "%s", T("Update status unavailable"));
     }
 
-    cat_draw_text_ellipsized(small, message, x + cat_scale(12), dy,
-                             theme->hint, w - cat_scale(24));
-    dy += line_h;
+    dy += jw__draw_update_message(small, message, x + cat_scale(12), dy,
+                                  w - cat_scale(24), theme->hint);
 
     if (ui->update.download_active) {
         jw__draw_update_progress(ui, x + cat_scale(12), dy + cat_scale(2),
                                  w - cat_scale(24));
         dy += cat_scale(12);
-    } else if (ui->update.install_active || checking) {
+    } else if (checking) {
         jw__draw_update_activity(ui, x + cat_scale(12), dy + cat_scale(2),
                                  w - cat_scale(24));
         dy += cat_scale(12);
@@ -6084,43 +6185,22 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
                             JW_UPDATE_ROW_COUNT, item_h);
     char download_value[48];
     char install_value[64];
-    char current_value[128];
-    char candidate_value[224];
+    char current_value[320];
+    char candidate_value[384];
     char check_value[64];
-    char size_value[64];
     jw__update_download_label(ui, download_value, sizeof(download_value));
     jw__update_install_label(ui, install_value, sizeof(install_value));
 
     snprintf(check_value, sizeof(check_value), "%s", jw__update_state_label(u));
-    snprintf(current_value, sizeof(current_value), "%s",
-             (ui->update_have_status && u->current_release_id[0])
-             ? u->current_release_id
-             : (ui->update_have_status && u->current_unknown ? T("Unknown") : "-"));
-    if (ui->update_have_status && u->release_id[0]) {
-        if (jw__update_is_current(u)) {
-            snprintf(candidate_value, sizeof(candidate_value), T("%s (current)"),
-                     u->release_id);
-        } else {
-            jw__format_update_size(u->artifact_size, size_value, sizeof(size_value));
-            snprintf(candidate_value, sizeof(candidate_value), "%s (%s)",
-                     u->release_id, size_value);
-        }
-    } else if (ui->update_have_status && u->install_result_release_id[0]) {
-        snprintf(candidate_value, sizeof(candidate_value), T("Last: %s"),
-                 u->install_result_release_id);
-    } else if (ui->update_have_status && strcmp(u->state, "up-to-date") == 0) {
-        snprintf(candidate_value, sizeof(candidate_value), "%s", T("None"));
-    } else {
-        snprintf(candidate_value, sizeof(candidate_value), "%s", "-");
-    }
+    jw__format_update_current(ui, current_value, sizeof(current_value));
+    jw__format_update_available(ui, candidate_value, sizeof(candidate_value));
 
     /* Until a real release check runs this visit, don't present the daemon's
-       cached result as fresh truth — show "Not checked" and dash the result
+       cached result as fresh truth: show "Not checked" and dash the result
        rows. Skip the suppression when there's in-flight work to show (a download
-       or install in progress / a verified artifact / a pending restart). */
+       in progress, a verified download, or a pending restart). */
     if (!ui->update_checked_this_visit && ui->update_have_status && !checking &&
-        !u->download_active && !u->install_active && !u->install_armed &&
-        !u->downloaded) {
+        !u->download_active && !armed && !u->download_done) {
         snprintf(check_value, sizeof(check_value), "%s", T("Not checked"));
         snprintf(download_value, sizeof(download_value), "%s", "-");
         snprintf(install_value, sizeof(install_value), "%s", "-");
@@ -6149,11 +6229,10 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
     jw__render_list_row(&ui->update_list, x, ly, w, JW_UPDATE_ROW_AVAILABLE,
                         "Available", candidate_value, false);
 
-    /* Keep redrawing every frame while a transfer is active so the install
-       spinner and download bar animate at the render loop's frame rate. Without
-       this the screen only repaints on the 250ms poll-redraw, so the time-based
-       spinner (SDL_GetTicks) and the progress fill visibly stutter at ~4 fps. */
-    if (ui->update.download_active || ui->update.install_active || checking) {
+    /* Keep redrawing every frame while checking or downloading so the activity
+       bar and download progress animate smoothly instead of stepping at the
+       poll interval. */
+    if (ui->update.download_active || checking) {
         cat_request_frame();
     }
 }
@@ -6165,9 +6244,9 @@ typedef struct {
 static void jw__draw_update_option_focus(int x, int y, int w, int h, void *user) {
     (void)user;
     ap_theme *theme = cat_get_theme();
-    int pill_h = h - cat_scale(4);
-    cat_draw_pill(x, y + cat_scale(2), w - cat_scale(4), pill_h,
-                  theme->highlight);
+    /* Two lines high: a whole pill's corners would reach into the text. */
+    cat_draw_rounded_rect(x, y + cat_scale(2), w - cat_scale(4), h - cat_scale(4),
+                          cat_scale(14), theme->highlight);
 }
 
 static const char *jw__update_option_badge(const jw_ipc_update_option_info *option,
@@ -6178,10 +6257,13 @@ static const char *jw__update_option_badge(const jw_ipc_update_option_info *opti
     if (option->selected) {
         return T("Selected");
     }
-    if (option->installed) {
+    if (option->relation == JW_IPC_UPDATE_RELATION_INSTALLED) {
         return T("Installed");
     }
-    return idx == 0 ? T("Latest") : T("Older");
+    if (option->relation == JW_IPC_UPDATE_RELATION_OLDER) {
+        return T("Older");
+    }
+    return idx == 0 ? T("Latest") : "";
 }
 
 static void jw__draw_update_option_item(int idx, int ix, int iy, int iw, int ih,
@@ -6202,22 +6284,33 @@ static void jw__draw_update_option_item(int idx, int ix, int iy, int iw, int ih,
                                                theme->highlighted_text, focus);
     ap_color hint_color = cat_draw_color_lerp(theme->hint,
                                                theme->highlighted_text, focus);
-    const char *label = option->release_id[0] ? option->release_id : T("Leaf update");
-    char detail[320];
+    const char *label = option->version[0] ? option->version : T("Leaf update");
+    char date[16] = "";
+    if (option->published_at[0]) {
+        snprintf(date, sizeof(date), "%.10s", option->published_at);
+    }
     char size[64];
-    jw__format_update_size(option->artifact_size, size, sizeof(size));
-    snprintf(detail, sizeof(detail), "%s%s%s",
-             option->artifact_name[0] ? option->artifact_name : option->artifact_kind,
-             size[0] && strcmp(size, "-") != 0 ? "  " : "",
-             size[0] && strcmp(size, "-") != 0 ? size : "");
+    jw__format_update_size(option->size, size, sizeof(size));
+    bool have_size = size[0] && strcmp(size, "-") != 0;
+    char detail[128];
+    if (date[0] && have_size) {
+        snprintf(detail, sizeof(detail), "%s  %s", date, size);
+    } else if (date[0]) {
+        snprintf(detail, sizeof(detail), "%s", date);
+    } else if (have_size) {
+        snprintf(detail, sizeof(detail), "%s", size);
+    } else {
+        detail[0] = '\0';
+    }
 
-    int badge_w = cat_scale(92);
+    const char *badge = jw__update_option_badge(option, idx);
+    int badge_w = badge[0] ? cat_measure_text(small, badge) + cat_scale(4) : 0;
     cat_draw_text_ellipsized(body, label, ix + pad, iy + cat_scale(5),
                              main_color, iw - pad * 2 - badge_w);
     cat_draw_text_ellipsized(small, detail, ix + pad,
                              iy + cat_scale(5) + TTF_FontHeight(body),
                              hint_color, iw - pad * 2 - badge_w);
-    cat_draw_text_ellipsized(small, jw__update_option_badge(option, idx),
+    cat_draw_text_ellipsized(small, badge,
                              ix + iw - badge_w - pad, iy + cat_scale(8),
                              hint_color, badge_w);
 }
@@ -6234,19 +6327,23 @@ static void jw__render_update_picker(const jw_settings_ui *ui,
     }
 
     bool loading = ui && ui->update.options_loading;
-    const char *message = T("Compatible releases");
+    const char *message = T("Releases");
     if (loading) {
         message = T("Loading releases...");
     } else if (count <= 0) {
         message = T("Check releases first");
+    } else if (ui->update_msg[0]) {
+        static char pick_msg[256];
+        jw__update_text(&ui->update, ui->update_msg, pick_msg, sizeof(pick_msg));
+        message = pick_msg;
     } else if (!ui->update.options_complete && ui->update.message[0]) {
         static char failed[256];   /* the list load failed; say why */
         jw__update_text(&ui->update, ui->update.message, failed, sizeof(failed));
         message = failed;
     }
-    cat_draw_text_ellipsized(small, message, x + cat_scale(12), dy,
-                             theme->hint, w - cat_scale(24));
-    dy += TTF_FontHeight(small) + cat_scale(8);
+    dy += jw__draw_update_message(small, message, x + cat_scale(12), dy,
+                                  w - cat_scale(24), theme->hint) -
+          jw__subheader_line_h(small) + TTF_FontHeight(small) + cat_scale(8);
 
     if (loading) {
         jw__draw_update_activity(ui, x + cat_scale(12), dy,
@@ -6680,14 +6777,32 @@ static bool jw__confirm_adb_on(void) {
 }
 
 
-static bool jw__confirm_update_install(const char *release_id) {
+static bool jw__confirm_update_install(const jw_ipc_update_status_info *u) {
+    if (!u || u->candidate_what == JW_IPC_UPDATE_WHAT_NONE) {
+        return false;
+    }
     cat_footer_item footer[] = {
         { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
         { .button = CAT_BTN_A, .label = "Install", .is_confirm = true },
     };
-    char message[192];
-    snprintf(message, sizeof(message), T("Install Leaf %s?"),
-             release_id && release_id[0] ? release_id : "update");
+    char message[512];
+    if (u->candidate_what == JW_IPC_UPDATE_WHAT_OS) {
+        snprintf(message, sizeof(message),
+                 T("Install xylem %s?\n\n"
+                   "The device restarts to install it. That takes a few minutes. Leave it on."),
+                 u->os_version[0] ? u->os_version : "update");
+    } else if (u->candidate_what == JW_IPC_UPDATE_WHAT_BOTH) {
+        snprintf(message, sizeof(message),
+                 T("Install Leaf %s and xylem %s?\n\n"
+                   "The device restarts to install it. That takes a few minutes. Leave it on."),
+                 u->leaf_version[0] ? u->leaf_version : "update",
+                 u->os_version[0] ? u->os_version : "update");
+    } else {
+        snprintf(message, sizeof(message),
+                 T("Install Leaf %s?\n\n"
+                   "The device restarts to install it. That takes a few minutes. Leave it on."),
+                 u->leaf_version[0] ? u->leaf_version : "update");
+    }
     cat_message_opts opts = {
         .message = message,
         .footer = footer,
@@ -6782,6 +6897,9 @@ static void jw__settings_update_from_ipc(jw_settings_ui *ui,
     }
     if (message && message[0]) {
         jw__update_msg(ui, "%s", message);
+    } else if (!message) {
+        ui->update_msg[0] = '\0';
+        ui->update_msg_ms = 0;
     }
     ui->update_next_poll_ms = SDL_GetTicks() +
         (jw_settings_ui_wants_update_poll(ui) ? 500u : 3000u);
@@ -6805,13 +6923,11 @@ static void jw__update_check_releases(jw_settings_ui *ui,
                                       char *status_buf,
                                       size_t status_size);
 
-static bool jw__confirm_update_picker_choice(const jw_settings_ui *ui,
-                                             const jw_ipc_update_option_info *option,
-                                             int idx) {
+static bool jw__confirm_update_picker_choice(const jw_ipc_update_option_info *option) {
     if (!option) {
         return false;
     }
-    if (!option->installed && idx == 0) {
+    if (option->relation != JW_IPC_UPDATE_RELATION_OLDER) {
         return true;
     }
 
@@ -6819,21 +6935,15 @@ static bool jw__confirm_update_picker_choice(const jw_settings_ui *ui,
         { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
         { .button = CAT_BTN_A, .label = "Pick", .is_confirm = true },
     };
-    char message[192];
-    if (option->installed) {
-        snprintf(message, sizeof(message), T("Pick installed Leaf %s again?"),
-                 option->release_id[0] ? option->release_id : "release");
-    } else {
-        snprintf(message, sizeof(message), T("Pick older Leaf %s?"),
-                 option->release_id[0] ? option->release_id : "release");
-    }
+    char message[256];
+    snprintf(message, sizeof(message), T("Pick older Leaf %s?"),
+             option->version[0] ? option->version : "release");
     cat_message_opts opts = {
         .message = message,
         .footer = footer,
         .footer_count = 2,
     };
     cat_confirm_result result;
-    (void)ui;
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
@@ -6889,6 +6999,8 @@ static void jw__open_update_picker(jw_settings_ui *ui,
             ? ui->update.selected_option
             : 0;
     }
+    ui->update_msg[0] = '\0';
+    ui->update_msg_ms = 0;
     ui->screen = JW_SETTINGS_UPDATE_PICKER;
 }
 
@@ -6915,7 +7027,7 @@ static void jw__select_update_picker_choice(jw_settings_ui *ui,
     }
 
     const jw_ipc_update_option_info *option = &ui->update.options[idx];
-    if (!jw__confirm_update_picker_choice(ui, option, idx)) {
+    if (!jw__confirm_update_picker_choice(option)) {
         jw__copy_status(status_buf, status_size, "Update selection canceled");
         jw__update_msg(ui, "Update selection canceled");
         return;
@@ -6926,14 +7038,13 @@ static void jw__select_update_picker_choice(jw_settings_ui *ui,
     char status[192] = { 0 };
     if (jw_ipc_update_select(ui->socket_path, option->index,
                              &info, status, sizeof(status)) == 0) {
-        jw__settings_update_from_ipc(ui, &info, status);
-        jw__copy_status(status_buf, status_size, status);
+        jw__settings_update_from_ipc(ui, &info, NULL);
+        jw__update_text(&ui->update, status, status_buf, status_size);
         ui->screen = JW_SETTINGS_UPDATE;
     } else {
-        jw__settings_update_from_ipc(ui, &info,
-                                    status[0] ? status : "Update selection failed");
-        jw__copy_status(status_buf, status_size,
-                        status[0] ? status : "Update selection failed");
+        const char *msg = status[0] ? status : JW_UI("Update selection failed");
+        jw__settings_update_from_ipc(ui, info.state[0] ? &info : NULL, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
     }
 }
 
@@ -6952,18 +7063,14 @@ static void jw__update_check_releases(jw_settings_ui *ui,
     char status[192] = { 0 };
     if (jw_ipc_update_check(ui->socket_path, NULL, &info,
                             status, sizeof(status)) == 0) {
-        /* While the check runs, the daemon's own message says so and turns into
-           the result when it lands. A transient copy of "Checking for updates"
-           would outlive a fast check: the page stops redrawing once the result
-           is in, so the message never gets to expire. */
-        bool checking = strcmp(info.state, "checking") == 0;
-        jw__settings_update_from_ipc(ui, &info, checking ? NULL : status);
-        jw__copy_status(status_buf, status_size, status);
+        /* Let the page read the daemon's own message (or the last update line
+           when nothing is going on) instead of pinning a transient copy. */
+        jw__settings_update_from_ipc(ui, &info, NULL);
+        jw__update_text(&ui->update, status, status_buf, status_size);
     } else {
-        jw__settings_update_from_ipc(ui, &info,
-                                    status[0] ? status : "Update check failed");
-        jw__copy_status(status_buf, status_size,
-                        status[0] ? status : "Update check failed");
+        const char *msg = status[0] ? status : JW_UI("Update check failed");
+        jw__settings_update_from_ipc(ui, info.state[0] ? &info : NULL, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
     }
 }
 
@@ -6981,7 +7088,7 @@ static void jw__update_download_or_cancel(jw_settings_ui *ui,
     char status[192] = { 0 };
     int rc = 0;
     if (!ui->update_checked_this_visit && !ui->update.download_active &&
-        !ui->update.downloaded) {
+        !ui->update.download_done) {
         jw__copy_status(status_buf, status_size, "Check for updates first");
         jw__update_msg(ui, "Check for updates first");
         return;
@@ -6989,16 +7096,16 @@ static void jw__update_download_or_cancel(jw_settings_ui *ui,
 
     if (ui->update.download_active) {
         rc = jw_ipc_update_cancel(ui->socket_path, &info, status, sizeof(status));
-    } else if (ui->update.downloaded) {
+    } else if (ui->update.download_done) {
         jw__copy_status(status_buf, status_size, "Update already downloaded");
         jw__update_msg(ui, "Update already downloaded");
         return;
-    } else if (jw__update_is_current(&ui->update)) {
+    } else if (jw__update_can_download(&ui->update)) {
+        rc = jw_ipc_update_download(ui->socket_path, &info, status, sizeof(status));
+    } else if (strcmp(ui->update.state, "up-to-date") == 0) {
         jw__copy_status(status_buf, status_size, "Already on the latest version");
         jw__update_msg(ui, "Already on the latest version");
         return;
-    } else if (ui->update.compatible && ui->update.artifact_name[0]) {
-        rc = jw_ipc_update_download(ui->socket_path, &info, status, sizeof(status));
     } else {
         jw__copy_status(status_buf, status_size, "Check for updates first");
         jw__update_msg(ui, "Check for updates first");
@@ -7006,13 +7113,13 @@ static void jw__update_download_or_cancel(jw_settings_ui *ui,
     }
 
     if (rc == 0) {
-        jw__settings_update_from_ipc(ui, &info, status);
-        jw__copy_status(status_buf, status_size, status);
-    } else {
         jw__settings_update_from_ipc(ui, &info,
-                                    status[0] ? status : "Update download failed");
-        jw__copy_status(status_buf, status_size,
-                        status[0] ? status : "Update download failed");
+                                     info.message[0] ? NULL : status);
+        jw__update_text(&ui->update, status, status_buf, status_size);
+    } else {
+        const char *msg = status[0] ? status : JW_UI("Update download failed");
+        jw__settings_update_from_ipc(ui, info.state[0] ? &info : NULL, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
     }
 }
 
@@ -7025,14 +7132,16 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
         return;
     }
 
-    if (!ui->update_checked_this_visit && !ui->update.install_active &&
-        !ui->update.install_armed && !ui->update.downloaded) {
+    bool armed = ui->update_have_status &&
+                 (ui->update.install_armed ||
+                  strcmp(ui->update.state, "armed") == 0);
+    if (!ui->update_checked_this_visit && !armed && !ui->update.download_done) {
         jw__copy_status(status_buf, status_size, "Check for updates first");
         jw__update_msg(ui, "Check for updates first");
         return;
     }
 
-    if (ui->update.install_armed) {
+    if (armed) {
         if (!jw__confirm_update_reboot()) {
             jw__copy_status(status_buf, status_size, "Restart canceled");
             jw__update_msg(ui, "Restart canceled");
@@ -7048,25 +7157,15 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
         return;
     }
 
-    if (ui->update.install_active) {
-        jw__refresh_update_status(ui, false);
-        jw__copy_status(status_buf, status_size,
-                        ui->update_msg[0] ? ui->update_msg : "Install in progress");
-        return;
-    }
-
-    if (ui->update.install_blocked) {
-        const char *msg = ui->update.install_message[0]
-            ? ui->update.install_message
-            : JW_UI("Update install blocked");
-        jw__copy_status(status_buf, status_size, msg);
-        jw__update_msg(ui, "%s", msg);
-        return;
-    }
-
-    if (!ui->update.downloaded) {
-        jw__copy_status(status_buf, status_size, "Download update first");
-        jw__update_msg(ui, "Download update first");
+    if (!ui->update.download_done) {
+        if (ui->update.install_blocked && ui->update.install_message[0]) {
+            jw__update_text(&ui->update, ui->update.install_message,
+                            status_buf, status_size);
+            jw__update_msg(ui, "%s", ui->update.install_message);
+        } else {
+            jw__copy_status(status_buf, status_size, "Download update first");
+            jw__update_msg(ui, "Download update first");
+        }
         return;
     }
 
@@ -7075,29 +7174,30 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
     char status[192] = { 0 };
     if (jw_ipc_update_install_preflight(ui->socket_path, false, &info,
                                         status, sizeof(status)) != 0) {
-        jw__settings_update_from_ipc(ui, &info,
-                                    status[0] ? status : "Update ready check failed");
-        jw__copy_status(status_buf, status_size,
-                        status[0] ? status : "Update ready check failed");
+        const char *msg = status[0] ? status : JW_UI("Update ready check failed");
+        jw__settings_update_from_ipc(ui, info.state[0] ? &info : NULL, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
         return;
     }
-    jw__settings_update_from_ipc(ui, &info, status);
+    jw__settings_update_from_ipc(ui, &info, NULL);
 
     if (ui->update.install_blocked) {
         const char *msg = ui->update.install_message[0]
             ? ui->update.install_message
             : JW_UI("Update install blocked");
-        jw__copy_status(status_buf, status_size, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
         jw__update_msg(ui, "%s", msg);
         return;
     }
 
     bool confirm_unknown_battery = false;
     if (ui->update.install_needs_confirmation) {
-        const char *msg = ui->update.install_message[0]
+        const char *raw = ui->update.install_message[0]
             ? ui->update.install_message
             : JW_UI("Install update even though checks are incomplete?");
-        if (!jw__confirm_update_unknown_preflight(msg)) {
+        char prompt[320];
+        jw__update_text(&ui->update, raw, prompt, sizeof(prompt));
+        if (!jw__confirm_update_unknown_preflight(prompt)) {
             jw__copy_status(status_buf, status_size, "Update install canceled");
             jw__update_msg(ui, "Update install canceled");
             return;
@@ -7109,7 +7209,7 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
         return;
     }
 
-    if (!jw__confirm_update_install(ui->update.release_id)) {
+    if (!jw__confirm_update_install(&ui->update)) {
         jw__copy_status(status_buf, status_size, "Update install canceled");
         jw__update_msg(ui, "Update install canceled");
         return;
@@ -7119,14 +7219,21 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
     status[0] = '\0';
     if (jw_ipc_update_install(ui->socket_path, confirm_unknown_battery,
                               &info, status, sizeof(status)) == 0) {
-        jw__settings_update_from_ipc(ui, &info, status);
-        jw__copy_status(status_buf, status_size, status);
+        if (info.install_armed || strcmp(info.state, "armed") == 0) {
+            /* The daemon restarts the device by itself once armed. */
+            jw__settings_update_from_ipc(ui, &info, "Restarting");
+            jw__copy_status(status_buf, status_size, "Restarting");
+        } else {
+            jw__settings_update_from_ipc(ui, &info,
+                                         (info.install_message[0] || info.message[0])
+                                         ? NULL : status);
+            jw__update_text(&ui->update, status, status_buf, status_size);
+        }
         cat_request_frame_in(500);
     } else {
-        jw__settings_update_from_ipc(ui, &info,
-                                    status[0] ? status : "Update install failed");
-        jw__copy_status(status_buf, status_size,
-                        status[0] ? status : "Update install failed");
+        const char *msg = status[0] ? status : JW_UI("Update install failed");
+        jw__settings_update_from_ipc(ui, info.state[0] ? &info : NULL, msg);
+        jw__update_text(&ui->update, msg, status_buf, status_size);
     }
 }
 
@@ -7242,12 +7349,15 @@ static void jw__cycle_update_channel(jw_settings_ui *ui, char *status_buf,
        won't restart for the new channel (the daemon no-ops a second check), so
        the old channel's results would populate the UI; and a completed-but-
        uninstalled download would be discarded by the re-check the switch kicks
-       off (jw__clear_candidate clears downloaded/download_path). */
+       off. */
     bool checking = ui->update_have_status &&
                     (strcmp(ui->update.state, "checking") == 0 ||
                      ui->update.options_loading);
-    if (checking || ui->update.download_active || ui->update.install_active ||
-        ui->update.install_armed || ui->update.downloaded) {
+    bool armed = ui->update_have_status &&
+                 (ui->update.install_armed ||
+                  strcmp(ui->update.state, "armed") == 0);
+    if (checking || ui->update.download_active || armed ||
+        ui->update.download_done) {
         jw__copy_status(status_buf, status_size,
                         checking
                         ? "Wait for the release check to finish before switching channels"
@@ -9363,6 +9473,13 @@ bool jw_settings_ui_handle_button(jw_settings_ui *ui, cat_button button,
             status_buf[0] = '\0';
         if (ui->socket_path[0])
             jw_ipc_rumble(ui->socket_path, "select");          /* page enter / back */
+    }
+    /* The update pages show the message at the top: no second copy at the
+       bottom. */
+    if ((ui->screen == JW_SETTINGS_UPDATE ||
+         ui->screen == JW_SETTINGS_UPDATE_PICKER) &&
+        status_buf && status_size > 0) {
+        status_buf[0] = '\0';
     }
     return still_open;
 }

@@ -3872,16 +3872,9 @@ static int jw__pakrat_detail_content_h(const jw_pakrat_app_state *app,
     }
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
         char gate[256];
-#ifdef JW_LEAF_DEVICE
-        /* No updater in Settings on the device: a newer Leaf is a zip. */
         snprintf(gate, sizeof(gate),
-                 T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
+                 T("Version %s needs Leaf v%s. Get it in System Update."),
                  app->gated_version, app->gated_min_leaf_version);
-#else
-        snprintf(gate, sizeof(gate),
-                 T("Version %s requires Leaf v%s — update Leaf in Settings to get it."),
-                 app->gated_version, app->gated_min_leaf_version);
-#endif
         h += cat_measure_wrapped_text_height(body, gate, w) + CAT_S(18);
     }
     if (app->installed_version_missing_from_history &&
@@ -3937,15 +3930,9 @@ static void jw__draw_pakrat_detail_content(int x, int y, int w, void *user) {
 
     char line[768];
     if (app->gated_version[0] && app->gated_min_leaf_version[0]) {
-#ifdef JW_LEAF_DEVICE
         snprintf(line, sizeof(line),
-                 T("Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."),
+                 T("Version %s needs Leaf v%s. Get it in System Update."),
                  app->gated_version, app->gated_min_leaf_version);
-#else
-        snprintf(line, sizeof(line),
-                 "Version %s requires Leaf v%s — update Leaf in Settings to get it.",
-                 app->gated_version, app->gated_min_leaf_version);
-#endif
         cat_draw_text_wrapped(c->body, line, x, cy, w,
                               theme->highlight, CAT_ALIGN_LEFT);
         cy += cat_measure_wrapped_text_height(c->body, line, w) + CAT_S(18);
@@ -7994,27 +7981,36 @@ static void jw__render_switcher(jw_launcher_state *state) {
 static const char *const kSysMenuTabs[] = { "Settings", "Actions", "Info" };
 enum { JW_SMTAB_SETTINGS = 0, JW_SMTAB_ACTIONS, JW_SMTAB_INFO, JW_SMTAB_COUNT };
 
-#ifdef JW_LEAF_DEVICE
-/* No System Update on the device: no in-app updates on xylem yet; a newer
-   Leaf is a zip copied to the LEAF drive, which the OS installs at boot. The
-   device adds "Connect to a computer": a restart into the OS's USB storage
+/* The device adds "Connect to a computer": a restart into the OS's USB storage
    mode, where the cards are a drive on a computer until a button restarts
    into Leaf (jw__menu_usb_storage). */
 static const char *const kSysActions[] = {
-    "Search", "Pak Rat", "Rescan Library", "Start 5-Game Mode",
-    "Connect to a computer", "Sleep", "Reboot", "Power Off",
-};
-enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_RESCAN, JW_SA_START_5GAME,
-       JW_SA_USB_STORAGE, JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
-#else
-/* Host builds keep System Update for development. */
-static const char *const kSysActions[] = {
-    "Search", "Pak Rat", "System Update", "Rescan Library", "Start 5-Game Mode",
-    "Sleep", "Reboot", "Power Off",
-};
-enum { JW_SA_SEARCH = 0, JW_SA_PAKRAT, JW_SA_UPDATE, JW_SA_RESCAN, JW_SA_START_5GAME,
-       JW_SA_SLEEP, JW_SA_REBOOT, JW_SA_POWEROFF, JW_SA_COUNT };
+    "Search",
+    "Pak Rat",
+    "System Update",
+    "Rescan Library",
+    "Start 5-Game Mode",
+#ifdef JW_LEAF_DEVICE
+    "Connect to a computer",
 #endif
+    "Sleep",
+    "Reboot",
+    "Power Off",
+};
+enum {
+    JW_SA_SEARCH = 0,
+    JW_SA_PAKRAT,
+    JW_SA_UPDATE,
+    JW_SA_RESCAN,
+    JW_SA_START_5GAME,
+#ifdef JW_LEAF_DEVICE
+    JW_SA_USB_STORAGE,
+#endif
+    JW_SA_SLEEP,
+    JW_SA_REBOOT,
+    JW_SA_POWEROFF,
+    JW_SA_COUNT,
+};
 
 static const char *const kSysInfo[] = { "Device", "Library", "Playtime" };
 enum { JW_SI_DEVICE = 0, JW_SI_LIBRARY, JW_SI_PLAYTIME, JW_SI_COUNT };
@@ -13612,11 +13608,9 @@ static void jw__menu_activate(const char *socket_path, const char *db_path,
         case JW_SA_PAKRAT:
             jw__open_pakrat_store(state);
             break;
-#ifndef JW_LEAF_DEVICE
         case JW_SA_UPDATE:
             jw__menu_host_setting(socket_path, db_path, state, JW_SETTINGS_UPDATE);
             break;
-#endif
         case JW_SA_RESCAN: {
             /* Show "Scanning…" in the right pane and let the status poller refresh
                counts when the daemon publishes the next library generation. */

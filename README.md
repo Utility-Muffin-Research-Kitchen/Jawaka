@@ -308,9 +308,9 @@ Services         installed/retained service status, Run/Stop and persistent
 
 System Update and About are not in the Settings tree; they live in the **System**
 menu (the Menu-button popup), which also offers a library rescan and the
-session/power actions (return to launcher, sleep, reboot, power off). On a
-device, System Update is hidden for now: a newer Leaf is a zip copied to the
-LEAF drive.
+session/power actions (return to launcher, sleep, reboot, power off). System
+Update checks both Leaf and xylem releases, downloads the files needed for the
+chosen version, and stages them for xylem to install on the next restart.
 
 Jawaka exports Catastrophe `CAT_*` appearance variables before launching
 `jawaka-launcher`, `jawaka-menu`, and Catastrophe-based `.pak` apps. Apps should
@@ -387,7 +387,7 @@ for the stock PortMaster, its name with a plain `<board>` platform.
 ### Package replacement barrier
 
 The daemon advertises `package-quiesce-v1` for PKG-1 callers such as Leaf's
-`make stage-app` and direct update runner. A caller sends
+`make stage-app`. A caller sends
 `package-quiesce-begin` with a bounded `operation_id`; Jawaka snapshots every
 service, blocks new service generations and foreground app launches, and does
 not reply `ok` until every owned process group is verified absent. Stale or
@@ -396,9 +396,7 @@ unverified generations fail closed before the caller may change package bytes.
 After replacement, the caller sends `package-quiesce-end` with the same id.
 Jawaka rescans manifests while the start latch is still held, restores the
 snapshotted persistent enablement, and starts only desired-enabled services.
-Session-only Run state is intentionally not restored. Direct/generic Leaf
-updates use the same barrier internally; the stock MLP1 reboot handoff remains
-reboot-mediated.
+Session-only Run state is intentionally not restored.
 
 Raw diagnostic calls are available through `jawaka-platformctl`:
 

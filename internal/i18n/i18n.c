@@ -737,6 +737,44 @@ static bool jw__i18n_template(const char *msg, const char *const *span,
     return s == spans;
 }
 
+static bool jw__i18n_is_alnum(unsigned char c) {
+    return (c >= '0' && c <= '9') ||
+           (c >= 'A' && c <= 'Z') ||
+           (c >= 'a' && c <= 'z');
+}
+
+/* Whole-word bounds keep a short version like "0.3" from matching inside
+   "1.0.3" or "0.3.1" while still matching before sentence punctuation like
+   "xylem 0.3.". */
+static bool jw__i18n_word_before_ok(const char *msg, const char *pos) {
+    if (pos == msg) return true;
+    unsigned char prev = (unsigned char)pos[-1];
+    return !jw__i18n_is_alnum(prev) && prev != '.' && prev != '-' && prev != '+';
+}
+
+static bool jw__i18n_word_after_ok(const char *end) {
+    unsigned char next = (unsigned char)end[0];
+    if (next == '\0') return true;
+    if (jw__i18n_is_alnum(next) || next == '-' || next == '+') return false;
+    if (next == '.' && jw__i18n_is_alnum((unsigned char)end[1])) return false;
+    return true;
+}
+
+static const char *jw__i18n_find_word_once(const char *msg, const char *value,
+                                           size_t len) {
+    if (!msg || !value || len == 0) return NULL;
+    const char *match = NULL;
+    const char *p = msg;
+    while ((p = strstr(p, value)) != NULL) {
+        if (jw__i18n_word_before_ok(msg, p) && jw__i18n_word_after_ok(p + len)) {
+            if (match) return NULL;
+            match = p;
+        }
+        p++;
+    }
+    return match;
+}
+
 void jw_i18n_message(const char *msg, const char *const *values, size_t value_count,
                      char *out, size_t out_size) {
     if (!out || out_size == 0) return;
@@ -755,14 +793,49 @@ void jw_i18n_message(const char *msg, const char *const *values, size_t value_co
     for (size_t i = 0; values && i < value_count; i++) {
         const char *value = values[i];
         if (!value || !value[0]) continue;
-        const char *found = strstr(msg, value);
-        if (!found || strstr(found + 1, value)) continue;
         size_t len = strlen(value);
+        const char *found = jw__i18n_find_word_once(msg, value, len);
+        if (!found) continue;
         if (jw__i18n_template(msg, &found, &len, 1, "%s", key, sizeof(key))) {
             const char *fmt = jw_i18n(key);
             if (fmt != key) {
                 snprintf(out, out_size, fmt, value);
                 return;
+            }
+        }
+    }
+
+    for (size_t i = 0; values && i < value_count; i++) {
+        const char *vi = values[i];
+        if (!vi || !vi[0]) continue;
+        size_t li = strlen(vi);
+        const char *pi = jw__i18n_find_word_once(msg, vi, li);
+        if (!pi) continue;
+        for (size_t j = i + 1; j < value_count; j++) {
+            const char *vj = values[j];
+            if (!vj || !vj[0] || strcmp(vi, vj) == 0) continue;
+            size_t lj = strlen(vj);
+            const char *pj = jw__i18n_find_word_once(msg, vj, lj);
+            if (!pj) continue;
+
+            const char *spans[2];
+            size_t lens[2];
+            const char *vals[2];
+            if (pi < pj) {
+                spans[0] = pi; lens[0] = li; vals[0] = vi;
+                spans[1] = pj; lens[1] = lj; vals[1] = vj;
+            } else {
+                spans[0] = pj; lens[0] = lj; vals[0] = vj;
+                spans[1] = pi; lens[1] = li; vals[1] = vi;
+            }
+            if (spans[0] + lens[0] > spans[1]) continue;
+
+            if (jw__i18n_template(msg, spans, lens, 2, "%s", key, sizeof(key))) {
+                const char *fmt = jw_i18n(key);
+                if (fmt != key) {
+                    snprintf(out, out_size, fmt, vals[0], vals[1]);
+                    return;
+                }
             }
         }
     }

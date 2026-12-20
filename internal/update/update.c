@@ -1,10 +1,13 @@
 #include "internal/update/update.h"
 #include "internal/update/sha256.h"
+#include "internal/core/log.h"
 #include "internal/platform/leaf_version.h"
+#include "internal/platform/xylem_update.h"
 #include "internal/i18n/i18n.h"   /* JW_UI only: Settings translates these */
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -15,49 +18,95 @@
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef JW_UPDATE_USE_LIBCURL
 #include <curl/curl.h>
 #endif
 
-#define JW_UPDATE_INSTALLED_SCHEMA 1
 #define JW_UPDATE_MANIFEST_MAX_BYTES (1024 * 1024)
-/* Stable and Beta live in separate repos; the channel just selects the source.
-   Beta builds are published as regular (non-prerelease) releases in Leaf-beta,
-   so the prerelease-skipping selection logic below needs no channel awareness. */
-#define JW_UPDATE_RELEASES_URL_STABLE "https://api.github.com/repos/Utility-Muffin-Research-Kitchen/Leaf/releases?per_page=20"
-#define JW_UPDATE_RELEASES_URL_BETA   "https://api.github.com/repos/Utility-Muffin-Research-Kitchen/Leaf-beta/releases?per_page=20"
+#define JW_UPDATE_RELEASES_URL_STABLE \
+    "https://api.github.com/repos/Utility-Muffin-Research-Kitchen/Leaf/releases?per_page=20"
+#define JW_UPDATE_RELEASES_URL_BETA \
+    "https://api.github.com/repos/Utility-Muffin-Research-Kitchen/Leaf-beta/releases?per_page=20"
+#define JW_UPDATE_OS_RELEASES_URL \
+    "https://api.github.com/repos/Utility-Muffin-Research-Kitchen/xylem/releases?per_page=20"
+#define JW_UPDATE_LEAF_MANIFEST_ASSET "leaf-xylem-update.json"
+#define JW_UPDATE_OS_MANIFEST_ASSET   "xylem-update.json"
 #define JW_UPDATE_USER_AGENT "Leaf-Jawaka-Updater/1"
-#define JW_UPDATE_MIN_DOWNLOAD_FREE_BYTES (64LL * 1024LL * 1024LL)
-#define JW_UPDATE_INSTALL_HEADROOM_BYTES (64LL * 1024LL * 1024LL)
 #define JW_UPDATE_MIN_INSTALL_BATTERY_PERCENT 29
-#define JW_UPDATE_MLP1_STOCK_UPDATE_ROOT "/mnt/sdcard"
+#define JW_UPDATE_MANIFEST_BATCH 5
+#define JW_UPDATE_MAX_LEAF_FEEDS 2
+#define JW_UPDATE_MAX_FEEDS (JW_UPDATE_MAX_LEAF_FEEDS + 1)
+#define JW_UPDATE_MAX_FEED_RELEASES JW_UPDATE_MAX_OPTIONS
 
-static void jw__copy_string(char *out, size_t out_size, const char *value) {
+/* A transfer that averages under JW_UPDATE_STALL_BYTES_PER_SEC for the stall
+   window is dead. The connect timeout only covers the handshake, so without this
+   a Wi-Fi drop mid-response blocks the release check (or a download) forever,
+   and the daemon refuses every later check while that job is still "running". */
+#define JW_UPDATE_STALL_BYTES_PER_SEC 1L
+#define JW_UPDATE_STALL_SECONDS 30L
+/* Release metadata is small, so its fetches also get a hard cap: a connection
+   that trickles bytes can't hold the check open either. Artifact downloads have
+   no total cap; they can be cancelled. */
+#define JW_UPDATE_METADATA_TIMEOUT_SECONDS 60L
+#define JW_UPDATE_FETCH_MAX_CONNECTIONS 6L
+
+/* How the download thread ended; jawakad's side turns it into a sentence. */
+enum {
+    JW__DL_OK = 0,
+    JW__DL_CANCELLED,
+    JW__DL_FETCH,
+    JW__DL_SIZE,
+    JW__DL_HASH_IO,
+    JW__DL_HASH_MISMATCH,
+    JW__DL_SYNC,
+    JW__DL_RENAME
+};
+
+static bool jw__copy_checked(char *out, size_t out_size, const char *value) {
     if (!out || out_size == 0) {
-        return;
+        return false;
     }
     if (!value) {
-        value = "";
+        out[0] = '\0';
+        return true;
     }
     size_t n = strlen(value);
     if (n >= out_size) {
-        n = out_size - 1;
+        out[0] = '\0';
+        return false;
     }
-    memcpy(out, value, n);
-    out[n] = '\0';
+    memcpy(out, value, n + 1u);
+    return true;
+}
+
+static bool jw__join_path(char *out, size_t out_size,
+                          const char *dir, const char *name) {
+    if (!out || out_size == 0 || !dir || !dir[0] || !name || !name[0]) {
+        return false;
+    }
+    int needed = snprintf(out, out_size, "%s/%s", dir, name);
+    if (needed < 0 || (size_t)needed >= out_size) {
+        out[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 static void jw__set_message(jw_update_status *status, const char *fmt, ...) {
     if (!status) {
         return;
     }
-
     va_list args;
     va_start(args, fmt);
-    vsnprintf(status->message, sizeof(status->message), fmt ? fmt : "", args);
+    int n = vsnprintf(status->message, sizeof(status->message),
+                      fmt ? fmt : "", args);
     va_end(args);
+    if (n < 0 || (size_t)n >= sizeof(status->message)) {
+        status->message[sizeof(status->message) - 1u] = '\0';
+    }
 }
 
 static void jw__set_install_message(jw_update_status *status,
@@ -67,25 +116,39 @@ static void jw__set_install_message(jw_update_status *status,
     if (!status) {
         return;
     }
-    jw__copy_string(status->install_reason, sizeof(status->install_reason),
-                    reason ? reason : "");
-
+    if (!jw__copy_checked(status->install_reason,
+                          sizeof(status->install_reason),
+                          reason ? reason : "")) {
+        status->install_reason[0] = '\0';
+    }
     va_list args;
     va_start(args, fmt);
-    vsnprintf(status->install_message, sizeof(status->install_message),
-              fmt ? fmt : "", args);
+    int n = vsnprintf(status->install_message, sizeof(status->install_message),
+                      fmt ? fmt : "", args);
     va_end(args);
+    if (n < 0 || (size_t)n >= sizeof(status->install_message)) {
+        status->install_message[sizeof(status->install_message) - 1u] = '\0';
+    }
+}
+
+static jw_update_stage_paths jw__stage_paths(const jw_update_config *cfg) {
+    jw_update_stage_paths paths = {
+        .card = cfg && cfg->card[0] ? cfg->card : NULL,
+        .state_dir = cfg && cfg->state_dir[0] ? cfg->state_dir : NULL,
+        .board = cfg && cfg->board[0] ? cfg->board : NULL,
+        .request = cfg && cfg->request[0] ? cfg->request : NULL,
+        .boot_id = cfg && cfg->boot_id[0] ? cfg->boot_id : NULL
+    };
+    return paths;
 }
 
 static void jw__clear_install_preflight(jw_update_status *status) {
     if (!status) {
         return;
     }
-
     status->install_ready = false;
     status->install_blocked = false;
     status->install_needs_confirmation = false;
-    status->install_idle = false;
     status->install_battery_percent = -1;
     status->install_charging = -1;
     status->install_required_free = 0;
@@ -94,117 +157,27 @@ static void jw__clear_install_preflight(jw_update_status *status) {
     status->install_message[0] = '\0';
 }
 
-static void jw__clear_candidate(jw_update_status *status) {
+static void jw__clear_plan_state(jw_update_status *status) {
     if (!status) {
         return;
     }
-
-    status->compatible = false;
     status->has_update = false;
-    status->release_id[0] = '\0';
-    status->version[0] = '\0';
-    status->published_at[0] = '\0';
-    status->notes_url[0] = '\0';
-    status->source_manifest[0] = '\0';
-    status->manifest_url[0] = '\0';
-    status->artifact_kind[0] = '\0';
-    status->artifact_name[0] = '\0';
-    status->artifact_url[0] = '\0';
-    status->artifact_sha256[0] = '\0';
-    status->artifact_size = 0;
-    status->installed_size = 0;
+    memset(&status->plan, 0, sizeof(status->plan));
+    status->plan.what = JW_UPDATE_NOTHING;
+    status->plan.leaf = -1;
+    status->plan.os = -1;
+    status->selected_option = -1;
     status->downloaded = false;
     status->download_active = false;
     status->download_received = 0;
     status->download_total = 0;
     status->download_percent = -1;
-    status->download_path[0] = '\0';
-    status->recovery_name[0] = '\0';
-    status->recovery_url[0] = '\0';
-    status->handoff_type[0] = '\0';
-    status->handoff_completion[0] = '\0';
-    status->handoff_trigger_file[0] = '\0';
-    status->managed_apps_count = 0;
-    status->migrations_count = 0;
-    status->install_active = false;
     status->install_armed = false;
     jw__clear_install_preflight(status);
 }
 
-static void jw__clear_options(jw_update_status *status) {
-    if (!status) {
-        return;
-    }
-    status->options_complete = false;
-    status->option_count = 0;
-    status->selected_option = -1;
-    memset(status->options, 0, sizeof(status->options));
-}
-
-static void jw__copy_status_to_option(jw_update_status *status,
-                                      jw_update_option *option,
-                                      int index);
-
-static bool jw__join_path(char *out, size_t out_size,
-                          const char *dir, const char *name) {
-    if (!out || out_size == 0 || !dir || !dir[0] || !name || !name[0]) {
-        return false;
-    }
-
-    int needed = snprintf(out, out_size, "%s/%s", dir, name);
-    return needed >= 0 && (size_t)needed < out_size;
-}
-
-static bool jw__file_exists(const char *path) {
-    struct stat st;
-    return path && path[0] && stat(path, &st) == 0;
-}
-
-static int jw__mkdir_if_needed(const char *path, mode_t mode) {
-    if (mkdir(path, mode) == 0 || errno == EEXIST) {
-        return 0;
-    }
-    return -1;
-}
-
-static int jw__mkdir_p(const char *path, mode_t mode) {
-    if (!path || !path[0]) {
-        return -1;
-    }
-
-    char buf[PATH_MAX];
-    if (snprintf(buf, sizeof(buf), "%s", path) >= (int)sizeof(buf)) {
-        return -1;
-    }
-
-    size_t len = strlen(buf);
-    while (len > 1 && buf[len - 1] == '/') {
-        buf[--len] = '\0';
-    }
-
-    for (char *p = buf + 1; *p; p++) {
-        if (*p != '/') {
-            continue;
-        }
-        *p = '\0';
-        if (buf[0] && jw__mkdir_if_needed(buf, mode) != 0) {
-            return -1;
-        }
-        *p = '/';
-    }
-
-    return jw__mkdir_if_needed(buf, mode);
-}
-
-static bool jw__update_dir(char *out, size_t out_size, const char *state_dir) {
-    if (!jw__join_path(out, out_size, state_dir, "update")) {
-        return false;
-    }
-    return jw__mkdir_p(out, 0755) == 0;
-}
-
 static bool jw__filename_safe(const char *name) {
-    if (!name || !name[0] || strlen(name) >= JW_UPDATE_NAME_MAX) {
+    if (!name || !name[0] || strlen(name) >= JW_UPDATE_PLAN_NAME_MAX) {
         return false;
     }
     if (strstr(name, "..")) {
@@ -219,7 +192,8 @@ static bool jw__filename_safe(const char *name) {
 }
 
 static bool jw__https_url_safe(const char *url) {
-    return url && strncmp(url, "https://", 8) == 0 && strlen(url) < JW_UPDATE_URL_MAX;
+    return url && strncmp(url, "https://", 8) == 0 &&
+           strlen(url) < JW_UPDATE_PLAN_URL_MAX;
 }
 
 static bool jw__ascii_equal_ci(const char *a, const char *b) {
@@ -236,17 +210,26 @@ static bool jw__ascii_equal_ci(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
-/* A transfer that averages under JW_UPDATE_STALL_BYTES_PER_SEC for the stall
-   window is dead. The connect timeout only covers the handshake, so without this
-   a Wi-Fi drop mid-response blocks the release check (or a download) forever,
-   and the daemon refuses every later check while that job is still "running". */
-#define JW_UPDATE_STALL_BYTES_PER_SEC 1L
-#define JW_UPDATE_STALL_SECONDS 30L
-/* Release metadata is small, so its fetches also get a hard cap: a connection
-   that trickles bytes can't hold the check open either. Artifact downloads have
-   no total cap; they can be cancelled. */
-#define JW_UPDATE_METADATA_TIMEOUT_SECONDS 60L
-#define JW_UPDATE_FETCH_MAX_CONNECTIONS 6L
+static bool jw__sha256_looks_valid(const char *sha) {
+    if (!sha || strlen(sha) != 64u) {
+        return false;
+    }
+    for (size_t i = 0; i < 64u; i++) {
+        if (!isxdigit((unsigned char)sha[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool jw__env_truthy(const char *name) {
+    const char *value = getenv(name);
+    return value && value[0] &&
+           !jw__ascii_equal_ci(value, "0") &&
+           !jw__ascii_equal_ci(value, "false") &&
+           !jw__ascii_equal_ci(value, "no") &&
+           !jw__ascii_equal_ci(value, "off");
+}
 
 /* JAWAKA_UPDATE_STALL_SECONDS shortens the stall window for tests. */
 static long jw__stall_seconds(void) {
@@ -262,19 +245,18 @@ static long jw__stall_seconds(void) {
 }
 
 #ifdef JW_UPDATE_USE_LIBCURL
-static bool jw__env_truthy(const char *name) {
-    const char *value = getenv(name);
-    return value && value[0] &&
-           !jw__ascii_equal_ci(value, "0") &&
-           !jw__ascii_equal_ci(value, "false") &&
-           !jw__ascii_equal_ci(value, "no") &&
-           !jw__ascii_equal_ci(value, "off");
+static bool jw__file_exists(const char *path) {
+    struct stat st;
+    return path && path[0] && stat(path, &st) == 0;
 }
 
 static struct curl_slist *jw__curl_accept_header(const char *accept) {
     char accept_header[160];
-    snprintf(accept_header, sizeof(accept_header), "Accept: %s",
-             accept && accept[0] ? accept : "application/octet-stream");
+    int n = snprintf(accept_header, sizeof(accept_header), "Accept: %s",
+                     accept && accept[0] ? accept : "application/octet-stream");
+    if (n < 0 || (size_t)n >= sizeof(accept_header)) {
+        return NULL;
+    }
     return curl_slist_append(NULL, accept_header);
 }
 
@@ -313,11 +295,8 @@ static CURLcode jw__curl_apply_options(CURL *easy,
     JW_CURL_TRY(CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
 #endif
 
-    /* Verify TLS against the launcher's bundled Mozilla CA roots when present.
-       Relying on libcurl's compiled-in default is not safe here: some stock
-       LoongOS libcurl builds default to a CA path that does not exist on the
-       device (/run/libreelec/cacert.pem), which fails every HTTPS request. The
-       bundled file makes verification independent of the firmware's CA store. */
+    /* Verify TLS against the launcher's bundled Mozilla CA roots when present
+       so verification does not depend on the host system's CA path. */
     {
         const char *bundle = getenv("UMRK_LAUNCHER_PATH");
         char ca_path[PATH_MAX];
@@ -348,28 +327,28 @@ static void jw__curl_failure(char *error, size_t error_size,
              curl_error && curl_error[0] ? curl_error :
              (msg && msg[0] ? msg : "unknown error"));
 }
-#endif
+
+/* curl asks this about once a second, and more often while data comes in. */
+static int jw__curl_cancelled(void *user, curl_off_t dltotal, curl_off_t dlnow,
+                              curl_off_t ultotal, curl_off_t ulnow) {
+    (void)dltotal;
+    (void)dlnow;
+    (void)ultotal;
+    (void)ulnow;
+    return atomic_load_explicit((atomic_bool *)user, memory_order_relaxed) ? 1 : 0;
+}
 
 static int jw__download_with_libcurl(const char *url,
                                      const char *out_path,
                                      const char *accept,
                                      long total_timeout,
+                                     atomic_bool *cancel,
                                      char *error,
                                      size_t error_size) {
     if (error && error_size > 0) {
         error[0] = '\0';
     }
 
-#ifndef JW_UPDATE_USE_LIBCURL
-    (void)url;
-    (void)out_path;
-    (void)accept;
-    (void)total_timeout;
-    if (error && error_size > 0) {
-        snprintf(error, error_size, "%s", "libcurl support is not built in");
-    }
-    return -2;
-#else
     int result = -1;
     bool global_started = false;
     CURL *easy = NULL;
@@ -417,6 +396,15 @@ static int jw__download_with_libcurl(const char *url,
     if (rc == CURLE_OK) {
         rc = curl_easy_setopt(easy, CURLOPT_WRITEDATA, fp);
     }
+    if (rc == CURLE_OK && cancel) {
+        rc = curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, jw__curl_cancelled);
+        if (rc == CURLE_OK) {
+            rc = curl_easy_setopt(easy, CURLOPT_XFERINFODATA, cancel);
+        }
+        if (rc == CURLE_OK) {
+            rc = curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+        }
+    }
     if (rc != CURLE_OK) {
         if (error && error_size > 0) {
             snprintf(error, error_size, "libcurl option failed: %s",
@@ -456,15 +444,47 @@ cleanup:
         curl_global_cleanup();
     }
     return result;
-#endif
+}
+#else
+static int jw__mkdir_if_needed(const char *path, mode_t mode) {
+    if (mkdir(path, mode) == 0 || errno == EEXIST) {
+        return 0;
+    }
+    return -1;
 }
 
-static pid_t jw__spawn_https_to_file(const char *url,
-                                     const char *out_path,
-                                     const char *accept,
-                                     long total_timeout,
-                                     char *error,
-                                     size_t error_size) {
+static int jw__mkdir_p(const char *path, mode_t mode) {
+    if (!path || !path[0]) {
+        return -1;
+    }
+    char buf[PATH_MAX];
+    if (!jw__copy_checked(buf, sizeof(buf), path)) {
+        return -1;
+    }
+    size_t len = strlen(buf);
+    while (len > 1 && buf[len - 1] == '/') {
+        buf[--len] = '\0';
+    }
+    for (char *p = buf + 1; *p; p++) {
+        if (*p != '/') {
+            continue;
+        }
+        *p = '\0';
+        if (buf[0] && jw__mkdir_if_needed(buf, mode) != 0) {
+            return -1;
+        }
+        *p = '/';
+    }
+    return jw__mkdir_if_needed(buf, mode);
+}
+
+static int jw__download_with_curl_cli(const char *url,
+                                      const char *out_path,
+                                      const char *accept,
+                                      long total_timeout,
+                                      atomic_bool *cancel,
+                                      char *error,
+                                      size_t error_size) {
     if (error && error_size > 0) {
         error[0] = '\0';
     }
@@ -476,19 +496,30 @@ static pid_t jw__spawn_https_to_file(const char *url,
     }
 
     char accept_header[160];
-    snprintf(accept_header, sizeof(accept_header), "Accept: %s",
-             accept && accept[0] ? accept : "application/octet-stream");
     char user_agent_header[160];
-    snprintf(user_agent_header, sizeof(user_agent_header), "User-Agent: %s",
-             JW_UPDATE_USER_AGENT);
     char speed_limit[24];
-    snprintf(speed_limit, sizeof(speed_limit), "%ld", JW_UPDATE_STALL_BYTES_PER_SEC);
     char speed_time[24];
-    snprintf(speed_time, sizeof(speed_time), "%ld", jw__stall_seconds());
     char max_time[24];
-    snprintf(max_time, sizeof(max_time), "%ld", total_timeout);
+    int n1 = snprintf(accept_header, sizeof(accept_header), "Accept: %s",
+                      accept && accept[0] ? accept : "application/octet-stream");
+    int n2 = snprintf(user_agent_header, sizeof(user_agent_header), "User-Agent: %s",
+                      JW_UPDATE_USER_AGENT);
+    int n3 = snprintf(speed_limit, sizeof(speed_limit), "%ld",
+                      JW_UPDATE_STALL_BYTES_PER_SEC);
+    int n4 = snprintf(speed_time, sizeof(speed_time), "%ld", jw__stall_seconds());
+    int n5 = snprintf(max_time, sizeof(max_time), "%ld", total_timeout);
+    if (n1 < 0 || (size_t)n1 >= sizeof(accept_header) ||
+        n2 < 0 || (size_t)n2 >= sizeof(user_agent_header) ||
+        n3 < 0 || (size_t)n3 >= sizeof(speed_limit) ||
+        n4 < 0 || (size_t)n4 >= sizeof(speed_time) ||
+        n5 < 0 || (size_t)n5 >= sizeof(max_time)) {
+        if (error && error_size > 0) {
+            snprintf(error, error_size, "%s", "HTTPS download header is too long");
+        }
+        return -1;
+    }
 
-    const char *argv[32];
+    const char *argv[36];
     int argc = 0;
     argv[argc++] = "curl";
     argv[argc++] = "--fail";
@@ -510,6 +541,9 @@ static pid_t jw__spawn_https_to_file(const char *url,
         argv[argc++] = "--max-time";
         argv[argc++] = max_time;
     }
+    if (jw__env_truthy("JAWAKA_UPDATE_INSECURE_TLS")) {
+        argv[argc++] = "--insecure";
+    }
     argv[argc++] = "-H";
     argv[argc++] = accept_header;
     argv[argc++] = "-H";
@@ -528,91 +562,35 @@ static pid_t jw__spawn_https_to_file(const char *url,
         return -1;
     }
     if (pid == 0) {
-        char child_error[256];
-        int libcurl_rc = jw__download_with_libcurl(url, out_path, accept,
-                                                   total_timeout,
-                                                   child_error,
-                                                   sizeof(child_error));
-        if (libcurl_rc == 0) {
-            _exit(0);
-        }
-        if (libcurl_rc != -2 && child_error[0]) {
-            fprintf(stderr, "jawaka-update: %s\n", child_error);
-        }
         execvp("curl", (char *const *)argv);
-        _exit(libcurl_rc == -2 ? 127 : 126);
-    }
-
-    return pid;
-}
-
-static int jw__fetch_https_to_file(const char *url,
-                                   const char *out_path,
-                                   const char *accept,
-                                   long total_timeout,
-                                   char *error,
-                                   size_t error_size) {
-    if (error && error_size > 0) {
-        error[0] = '\0';
-    }
-    if (!jw__https_url_safe(url) || !out_path || !out_path[0]) {
-        if (error && error_size > 0) {
-            snprintf(error, error_size, "%s", "invalid HTTPS download request");
-        }
-        return -1;
-    }
-
-    char tmp_path[PATH_MAX];
-    if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld",
-                 out_path, (long)getpid()) >= (int)sizeof(tmp_path)) {
-        if (error && error_size > 0) {
-            snprintf(error, error_size, "%s", "download path is too long");
-        }
-        return -1;
-    }
-
-    int direct_rc = jw__download_with_libcurl(url, tmp_path, accept, total_timeout,
-                                              error, error_size);
-    if (direct_rc == 0) {
-        goto move_download;
-    }
-    unlink(tmp_path);
-    if (direct_rc != -2) {
-        return -1;
-    }
-
-    pid_t pid = jw__spawn_https_to_file(url, tmp_path, accept, total_timeout,
-                                        error, error_size);
-    if (pid < 0) {
-        return -1;
+        _exit(127);
     }
 
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-            unlink(tmp_path);
+    for (;;) {
+        bool stop = cancel && atomic_load_explicit(cancel, memory_order_relaxed);
+        if (stop) {
+            (void)kill(pid, SIGKILL);
+        }
+        pid_t waited = waitpid(pid, &status, cancel && !stop ? WNOHANG : 0);
+        if (waited == pid) {
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
             if (error && error_size > 0) {
                 snprintf(error, error_size, "HTTPS downloader wait failed: %s",
                          strerror(errno));
             }
             return -1;
         }
+        if (waited == 0) {
+            struct timespec pause = { 0, 50 * 1000 * 1000 };
+            nanosleep(&pause, NULL);
+        }
     }
-
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        unlink(tmp_path);
         if (error && error_size > 0) {
             snprintf(error, error_size, "HTTPS download failed for %s", url);
-        }
-        return -1;
-    }
-
-move_download:
-    if (rename(tmp_path, out_path) != 0) {
-        unlink(tmp_path);
-        if (error && error_size > 0) {
-            snprintf(error, error_size, "cannot move download into place: %s",
-                     strerror(errno));
         }
         return -1;
     }
@@ -682,6 +660,23 @@ static char *jw__read_text_file(const char *path, char *error, size_t error_size
     buf[len] = '\0';
     return buf;
 }
+#endif
+
+static int jw__download_to_path(const char *url,
+                                const char *out_path,
+                                const char *accept,
+                                long total_timeout,
+                                atomic_bool *cancel,
+                                char *error,
+                                size_t error_size) {
+#ifdef JW_UPDATE_USE_LIBCURL
+    return jw__download_with_libcurl(url, out_path, accept, total_timeout,
+                                     cancel, error, error_size);
+#else
+    return jw__download_with_curl_cli(url, out_path, accept, total_timeout,
+                                      cancel, error, error_size);
+#endif
+}
 
 /* One small HTTPS resource fetched into memory: a release list or a manifest. */
 typedef struct {
@@ -701,8 +696,9 @@ typedef struct {
 #ifdef JW_UPDATE_USE_LIBCURL
     CURLM *multi;
     bool global_started;
-#endif
+#else
     char scratch_path[PATH_MAX];
+#endif
 } jw__fetcher;
 
 static void jw__fetch_item_free(jw__fetch_item *item) {
@@ -732,23 +728,16 @@ static void jw__fetcher_close(jw__fetcher *fetcher) {
 }
 
 static int jw__fetcher_open(jw__fetcher *fetcher,
-                            const char *update_dir,
+                            const char *state_dir,
                             char *error,
                             size_t error_size) {
     if (error && error_size > 0) {
         error[0] = '\0';
     }
     memset(fetcher, 0, sizeof(*fetcher));
-    int needed = snprintf(fetcher->scratch_path, sizeof(fetcher->scratch_path),
-                          "%s/.metadata.%ld", update_dir, (long)getpid());
-    if (needed < 0 || needed >= (int)sizeof(fetcher->scratch_path)) {
-        if (error && error_size > 0) {
-            snprintf(error, error_size, "%s", "Update metadata path is too long");
-        }
-        return -1;
-    }
 
 #ifdef JW_UPDATE_USE_LIBCURL
+    (void)state_dir;
     CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (rc != CURLE_OK) {
         if (error && error_size > 0) {
@@ -769,6 +758,23 @@ static int jw__fetcher_open(jw__fetcher *fetcher,
     }
     curl_multi_setopt(fetcher->multi, CURLMOPT_MAX_TOTAL_CONNECTIONS,
                       JW_UPDATE_FETCH_MAX_CONNECTIONS);
+#else
+    char update_dir[PATH_MAX];
+    if (!jw__join_path(update_dir, sizeof(update_dir), state_dir, "update") ||
+        jw__mkdir_p(update_dir, 0755) != 0) {
+        if (error && error_size > 0) {
+            snprintf(error, error_size, "%s", JW_UI("Cannot prepare update state directory"));
+        }
+        return -1;
+    }
+    int needed = snprintf(fetcher->scratch_path, sizeof(fetcher->scratch_path),
+                          "%s/.metadata.%ld", update_dir, (long)getpid());
+    if (needed < 0 || needed >= (int)sizeof(fetcher->scratch_path)) {
+        if (error && error_size > 0) {
+            snprintf(error, error_size, "%s", "Update metadata path is too long");
+        }
+        return -1;
+    }
 #endif
     return 0;
 }
@@ -928,9 +934,11 @@ done:
         if (items[i].error[0]) {
             continue;
         }
-        if (jw__fetch_https_to_file(items[i].url, fetcher->scratch_path, accept,
-                                    JW_UPDATE_METADATA_TIMEOUT_SECONDS,
-                                    items[i].error, sizeof(items[i].error)) != 0) {
+        unlink(fetcher->scratch_path);
+        if (jw__download_with_curl_cli(items[i].url, fetcher->scratch_path, accept,
+                                       JW_UPDATE_METADATA_TIMEOUT_SECONDS, NULL,
+                                       items[i].error, sizeof(items[i].error)) != 0) {
+            unlink(fetcher->scratch_path);
             continue;
         }
         char *text = jw__read_text_file(fetcher->scratch_path, items[i].error,
@@ -957,26 +965,6 @@ static const char *jw__json_string(const cJSON *obj, const char *name) {
     return cJSON_IsString(item) && item->valuestring ? item->valuestring : NULL;
 }
 
-static long long jw__json_ll(const cJSON *obj, const char *name) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, name);
-    if (!cJSON_IsNumber(item)) {
-        return 0;
-    }
-    return (long long)item->valuedouble;
-}
-
-static bool jw__sha256_looks_valid(const char *sha) {
-    if (!sha || strlen(sha) != 64u) {
-        return false;
-    }
-    for (size_t i = 0; i < 64u; i++) {
-        if (!isxdigit((unsigned char)sha[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static void jw__json_add_string_or_null(cJSON *root,
                                         const char *name,
                                         const char *value) {
@@ -991,10 +979,10 @@ const char *jw_update_status_name(jw_update_status_code status) {
     switch (status) {
     case JW_UPDATE_STATUS_IDLE:
         return "idle";
-    case JW_UPDATE_STATUS_AVAILABLE:
-        return "available";
     case JW_UPDATE_STATUS_CHECKING:
         return "checking";
+    case JW_UPDATE_STATUS_AVAILABLE:
+        return "available";
     case JW_UPDATE_STATUS_UP_TO_DATE:
         return "up-to-date";
     case JW_UPDATE_STATUS_INCOMPATIBLE:
@@ -1003,548 +991,422 @@ const char *jw_update_status_name(jw_update_status_code status) {
         return "downloading";
     case JW_UPDATE_STATUS_DOWNLOADED:
         return "downloaded";
-    case JW_UPDATE_STATUS_CANCELLED:
-        return "cancelled";
-    case JW_UPDATE_STATUS_INSTALLING:
-        return "installing";
     case JW_UPDATE_STATUS_ARMED:
         return "armed";
+    case JW_UPDATE_STATUS_CANCELLED:
+        return "cancelled";
     case JW_UPDATE_STATUS_ERROR:
         return "error";
     }
-    return "unknown";
+    return "error";
 }
 
-void jw_update_refresh_installed(jw_update_status *status,
-                                 const char *state_dir) {
-    if (!status) {
+static const char *jw__what_name(jw_update_what what) {
+    switch (what) {
+    case JW_UPDATE_NOTHING:
+        return "none";
+    case JW_UPDATE_LEAF:
+        return "leaf";
+    case JW_UPDATE_OS:
+        return "os";
+    case JW_UPDATE_BOTH:
+        return "both";
+    }
+    return "none";
+}
+
+static const char *jw__leaf_relation(const jw_update_unit *unit,
+                                     const jw_update_leaf *leaf) {
+    if (!unit || !leaf || !unit->leaf_version[0]) {
+        return "newer";
+    }
+    if (!jw_update_leaf_version_valid(unit->leaf_version) ||
+        !jw_update_leaf_version_valid(leaf->version)) {
+        return strcmp(leaf->version, unit->leaf_version) == 0 ? "installed" : "newer";
+    }
+    int cmp = jw_update_leaf_version_cmp(leaf->version, unit->leaf_version);
+    if (cmp > 0) {
+        return "newer";
+    }
+    if (cmp < 0) {
+        return "older";
+    }
+    if (unit->leaf_build > 0 && leaf->build > 0) {
+        if (leaf->build > unit->leaf_build) {
+            return "newer";
+        }
+        if (leaf->build < unit->leaf_build) {
+            return "older";
+        }
+    }
+    return "installed";
+}
+
+static void jw__format_last_message(const jw_update_receipt *receipt,
+                                    char *out, size_t out_size) {
+    if (!out || out_size == 0) {
+        return;
+    }
+    out[0] = '\0';
+    if (!receipt) {
         return;
     }
 
-    status->current_unknown = true;
-    status->installed_schema = 0;
-    status->current_release_id[0] = '\0';
-    status->current_version[0] = '\0';
-
-    jw_installed_release installed;
-    if (jw_installed_release_read(state_dir, &installed) != 0) {
+    const jw_update_staged *s = &receipt->staged;
+    switch (receipt->state) {
+    case JW_UPDATE_RECEIPT_NONE:
         return;
-    }
-
-    status->installed_schema = installed.schema;
-    const char *release_id = installed.release_id[0]
-                                 ? installed.release_id
-                                 : installed.version;
-    const char *version = installed.version[0]
-                              ? installed.version
-                              : release_id;
-
-    if (release_id && release_id[0]) {
-        jw__copy_string(status->current_release_id,
-                        sizeof(status->current_release_id), release_id);
-        jw__copy_string(status->current_version,
-                        sizeof(status->current_version), version);
-        status->current_unknown = false;
+    case JW_UPDATE_RECEIPT_ARMED:
+        snprintf(out, out_size, "%s", JW_UI("Restart to finish installing"));
+        return;
+    case JW_UPDATE_RECEIPT_INSTALLED:
+        if (s->leaf && s->os) {
+            snprintf(out, out_size, JW_UI("Leaf %s and xylem %s installed"),
+                     s->leaf_version, s->os_version);
+        } else if (s->leaf) {
+            snprintf(out, out_size, JW_UI("Leaf %s installed"), s->leaf_version);
+        } else if (s->os) {
+            snprintf(out, out_size, JW_UI("xylem %s installed"), s->os_version);
+        }
+        return;
+    case JW_UPDATE_RECEIPT_OS_REFUSED:
+        snprintf(out, out_size,
+                 JW_UI("xylem %s was refused. xylem.log on the card says why."),
+                 s->os_version);
+        return;
+    case JW_UPDATE_RECEIPT_OS_ROLLED_BACK:
+        snprintf(out, out_size,
+                 JW_UI("xylem %s didn't start, so the one before it is back"),
+                 s->os_version);
+        return;
+    case JW_UPDATE_RECEIPT_OS_RETRYING:
+        snprintf(out, out_size,
+                 JW_UI("xylem %s isn't installed yet. Restart to try again."),
+                 s->os_version);
+        return;
+    case JW_UPDATE_RECEIPT_OS_FAILED:
+        snprintf(out, out_size, JW_UI("xylem %s wasn't installed"), s->os_version);
+        return;
+    case JW_UPDATE_RECEIPT_LEAF_REFUSED:
+        snprintf(out, out_size,
+                 JW_UI("Leaf %s wasn't installed: its file was damaged"),
+                 s->leaf_version);
+        return;
+    case JW_UPDATE_RECEIPT_LEAF_LEFT:
+        snprintf(out, out_size,
+                 JW_UI("Leaf %s wasn't installed. xylem.log on the card says why."),
+                 s->leaf_version);
+        return;
     }
 }
 
-void jw_update_refresh_install_result(jw_update_status *status,
-                                      const char *state_dir,
-                                      const char *sdcard_root) {
-    if (!status || !state_dir || !state_dir[0]) {
-        return;
+/* What is installed. `ask` asks the OS's script too, for what only a check needs
+   (the slot, the boot chain, a trial); without it no program runs. */
+static void jw__read_unit(const jw_update_config *cfg,
+                          bool ask,
+                          bool beta,
+                          jw_update_unit *unit,
+                          char *chain,
+                          size_t chain_size) {
+    memset(unit, 0, sizeof(*unit));
+    if (chain && chain_size > 0) {
+        chain[0] = '\0';
     }
+    unit->beta = beta;
+    unit->os_guard = cfg && cfg->request[0] != '\0';
 
-    char update_dir[PATH_MAX];
-    char result_path[PATH_MAX];
-    if (!jw__update_dir(update_dir, sizeof(update_dir), state_dir) ||
-        !jw__join_path(result_path, sizeof(result_path),
-                       update_dir, "install-result.json")) {
-        return;
-    }
-
-    char error[128];
-    char *text = jw__read_text_file(result_path, error, sizeof(error));
-    if (!text) {
-        return;
-    }
-
-    cJSON *root = cJSON_Parse(text);
-    free(text);
-    if (!cJSON_IsObject(root)) {
-        if (root) {
-            cJSON_Delete(root);
-        }
-        return;
-    }
-
-    const char *state = jw__json_string(root, "state");
-    const char *message = jw__json_string(root, "message");
-    const char *release_id = jw__json_string(root, "release_id");
-    if (!state || !state[0]) {
-        state = "unknown";
-    }
-    if (!message) {
-        message = "";
-    }
-    if (!release_id) {
-        release_id = "";
-    }
-
-    bool armed_now_installed =
-        strcmp(state, "armed") == 0 &&
-        release_id[0] &&
-        !status->current_unknown &&
-        strcmp(status->current_release_id, release_id) == 0;
-    bool stock_trigger_present = false;
-    bool primary_stock_trigger_present = false;
-    if (strcmp(state, "armed") == 0) {
-        const char *trigger_file = status->handoff_trigger_file[0]
-            ? status->handoff_trigger_file
-            : "loong_upgrade";
-        const char *roots[] = {
-            sdcard_root,
-            JW_UPDATE_MLP1_STOCK_UPDATE_ROOT,
-            "/media/sdcard1",
-        };
-        for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
-            const char *root_path = roots[i];
-            if (!root_path || !root_path[0]) {
-                continue;
-            }
-            bool seen = false;
-            for (size_t j = 0; j < i; j++) {
-                if (roots[j] && strcmp(roots[j], root_path) == 0) {
-                    seen = true;
-                    break;
-                }
-            }
-            if (seen) {
-                continue;
-            }
-            char trigger_path[PATH_MAX];
-            if (jw__join_path(trigger_path, sizeof(trigger_path),
-                              root_path, trigger_file) &&
-                jw__file_exists(trigger_path)) {
-                stock_trigger_present = true;
-                if (strcmp(root_path, JW_UPDATE_MLP1_STOCK_UPDATE_ROOT) == 0) {
-                    primary_stock_trigger_present = true;
-                }
-            }
-        }
-    }
-    if (stock_trigger_present) {
-        armed_now_installed = false;
-    }
-
-    jw__copy_string(status->install_result_state,
-                    sizeof(status->install_result_state),
-                    armed_now_installed ? "installed" : state);
-    jw__copy_string(status->install_result_release_id,
-                    sizeof(status->install_result_release_id),
-                    release_id);
-    jw__copy_string(status->install_result_path,
-                    sizeof(status->install_result_path),
-                    result_path);
-
-    if (armed_now_installed) {
-        snprintf(status->install_result_message,
-                 sizeof(status->install_result_message),
-                 JW_UI("Leaf %s installed"), release_id);
-        status->install_armed = false;
-        status->install_blocked = false;
-    } else if (stock_trigger_present) {
-        status->status = JW_UPDATE_STATUS_ARMED;
-        status->install_armed = primary_stock_trigger_present;
-        status->install_blocked = !primary_stock_trigger_present;
-        status->install_ready = false;
-        status->install_needs_confirmation = false;
-        if (primary_stock_trigger_present) {
-            snprintf(status->install_result_message,
-                     sizeof(status->install_result_message),
-                     "%s", JW_UI("Restart to finish installing"));
-        } else {
-            snprintf(status->install_result_message,
-                     sizeof(status->install_result_message),
-                     "%s", JW_UI("Update was prepared on the other SD slot; install again"));
-        }
-        jw__set_install_message(status,
-                                primary_stock_trigger_present ? "restart_needed" : "install_again",
-                                "%s", status->install_result_message);
-        jw__set_message(status, "%s", status->install_result_message);
+    jw_xylem_update_info os_info;
+    memset(&os_info, 0, sizeof(os_info));
+    if (ask) {
+        jw_xylem_update_read(&os_info);
     } else {
-        jw__copy_string(status->install_result_message,
-                        sizeof(status->install_result_message),
-                        message[0] ? message : state);
+        jw_xylem_update_running(&os_info);
+    }
+    (void)jw__copy_checked(unit->os_version, sizeof(unit->os_version),
+                           os_info.version);
+    (void)jw__copy_checked(unit->os_build, sizeof(unit->os_build),
+                           os_info.build);
+    unit->os_takes_files = os_info.takes_files;
+    unit->os_busy = os_info.known && os_info.state[0] &&
+                    strcmp(os_info.state, "none") != 0;
+    if (chain && chain_size > 0) {
+        (void)jw__copy_checked(chain, chain_size, os_info.chain);
     }
 
-    cJSON_Delete(root);
+    if (!cfg) {
+        return;
+    }
+
+    jw_update_stage_paths paths = jw__stage_paths(cfg);
+    long long build = 0;
+    if (jw_update_installed_leaf(&paths, unit->leaf_version,
+                                 sizeof(unit->leaf_version), &build)) {
+        unit->leaf_build = build;
+        return;
+    }
+
+    unit->leaf_version[0] = '\0';
+    unit->leaf_build = 0;
+    jw_installed_release rel;
+    if (cfg->state_dir[0] &&
+        jw_installed_release_read(cfg->state_dir, &rel) == 0) {
+        const char *ver = rel.version[0] ? rel.version : rel.release_id;
+        if (ver[0]) {
+            (void)jw__copy_checked(unit->leaf_version,
+                                   sizeof(unit->leaf_version), ver);
+        }
+    }
+}
+
+bool jw_update_config_init(jw_update_config *out,
+                           const char *card,
+                           const char *state_dir,
+                           const char *board,
+                           const char *request,
+                           const char *boot_id) {
+    if (!out) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!card || !card[0] || !state_dir || !state_dir[0] || !board || !board[0]) {
+        return false;
+    }
+    if (!jw__copy_checked(out->card, sizeof(out->card), card) ||
+        !jw__copy_checked(out->state_dir, sizeof(out->state_dir), state_dir) ||
+        !jw__copy_checked(out->board, sizeof(out->board), board) ||
+        !jw__copy_checked(out->request, sizeof(out->request), request) ||
+        !jw__copy_checked(out->boot_id, sizeof(out->boot_id), boot_id)) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    return true;
 }
 
 void jw_update_status_init(jw_update_status *status,
-                           const char *platform_id,
-                           const char *state_dir) {
+                           const jw_update_config *config) {
     if (!status) {
         return;
     }
 
     memset(status, 0, sizeof(*status));
+    if (config) {
+        status->config = *config;
+    }
     status->status = JW_UPDATE_STATUS_IDLE;
-    jw__clear_install_preflight(status);
-    jw__clear_options(status);
-    jw__copy_string(status->platform_id, sizeof(status->platform_id), platform_id);
-    jw_update_refresh_installed(status, state_dir);
-    jw_update_refresh_install_result(status, state_dir, NULL);
-    if (status->install_result_message[0]) {
-        jw__set_message(status, "%s", status->install_result_message);
-    } else {
-        jw__set_message(status, "%s", JW_UI("No update check has been run"));
-    }
-}
+    jw__clear_plan_state(status);
+    jw__set_message(status, "%s", JW_UI("No update check has been run"));
 
-static void jw__begin_manifest_check(jw_update_status *status,
-                                     const char *state_dir,
-                                     const char *platform_id) {
-    jw_update_refresh_installed(status, state_dir);
-    jw__clear_candidate(status);
-    jw__copy_string(status->platform_id, sizeof(status->platform_id), platform_id);
-    status->checked_at = time(NULL);
-}
+    /* Every start of Leaf comes through here, so it costs a few small files. */
+    jw__read_unit(&status->config, false, false, &status->unit, NULL, 0);
 
-/* Evaluate one artifact of a parsed manifest into the status candidate. Call
-   jw__begin_manifest_check first. */
-static int jw__update_check_manifest_json(jw_update_status *status,
-                                          const char *platform_id,
-                                          const cJSON *root,
-                                          int artifact_index,
-                                          bool allow_explicit_urls) {
-    if (!status) {
-        return -1;
-    }
-    if (!root) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update manifest is not valid JSON"));
-        return -1;
-    }
-
-    const cJSON *schema = cJSON_GetObjectItemCaseSensitive(root, "schema");
-    const char *product = jw__json_string(root, "product");
-    const char *release_id = jw__json_string(root, "release_id");
-    const char *version = jw__json_string(root, "version");
-    const cJSON *platforms = cJSON_GetObjectItemCaseSensitive(root, "platforms");
-    if (!cJSON_IsNumber(schema) || schema->valueint < 1) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update manifest is missing schema"));
-        return -1;
-    }
-    if (!product || strcmp(product, "leaf") != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update manifest product is not leaf"));
-        return -1;
-    }
-    if (!release_id || !release_id[0]) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update manifest is missing release_id"));
-        return -1;
-    }
-    if (!version || !version[0]) {
-        version = release_id;
-    }
-    if (!cJSON_IsObject(platforms)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update manifest is missing platforms"));
-        return -1;
-    }
-
-    const cJSON *platform = cJSON_GetObjectItemCaseSensitive(platforms, platform_id);
-    if (!cJSON_IsObject(platform)) {
-        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
-        jw__copy_string(status->release_id, sizeof(status->release_id), release_id);
-        jw__copy_string(status->version, sizeof(status->version), version);
-        jw__set_message(status, "Release %s does not support %s",
-                        release_id, platform_id && platform_id[0] ? platform_id : "this platform");
-        return 0;
-    }
-
-    long long min_schema = jw__json_ll(platform, "min_installed_schema");
-    if (min_schema > JW_UPDATE_INSTALLED_SCHEMA) {
-        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
-        jw__copy_string(status->release_id, sizeof(status->release_id), release_id);
-        jw__copy_string(status->version, sizeof(status->version), version);
-        jw__set_message(status, JW_UI("Release %s requires a newer updater"), release_id);
-        return 0;
-    }
-
-    const cJSON *artifacts = cJSON_GetObjectItemCaseSensitive(platform, "artifacts");
-    const cJSON *artifact = NULL;
-    if (cJSON_IsArray(artifacts)) {
-        artifact = cJSON_GetArrayItem(artifacts, artifact_index < 0 ? 0 : artifact_index);
-    } else if (artifact_index <= 0) {
-        artifact = cJSON_GetObjectItemCaseSensitive(platform, "artifact");
-    }
-    const char *artifact_kind = jw__json_string(artifact, "kind");
-    const char *artifact_name = jw__json_string(artifact, "name");
-    const char *artifact_sha256 = jw__json_string(artifact, "sha256");
-    const char *artifact_url = allow_explicit_urls
-        ? jw__json_string(artifact, "url")
-        : NULL;
-    if (!cJSON_IsObject(artifact) ||
-        !artifact_kind || !artifact_kind[0] ||
-        !jw__filename_safe(artifact_name) ||
-        !jw__sha256_looks_valid(artifact_sha256)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Platform artifact metadata is incomplete"));
-        return -1;
-    }
-    if (artifact_url && !jw__https_url_safe(artifact_url)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Local manifest artifact URL must use HTTPS"));
-        return -1;
-    }
-
-    jw__copy_string(status->release_id, sizeof(status->release_id), release_id);
-    jw__copy_string(status->version, sizeof(status->version), version);
-    jw__copy_string(status->published_at, sizeof(status->published_at),
-                    jw__json_string(root, "published_at"));
-    const cJSON *notes = cJSON_GetObjectItemCaseSensitive(root, "notes");
-    jw__copy_string(status->notes_url, sizeof(status->notes_url),
-                    jw__json_string(notes, "url"));
-
-    jw__copy_string(status->artifact_kind, sizeof(status->artifact_kind),
-                    artifact_kind);
-    jw__copy_string(status->artifact_name, sizeof(status->artifact_name),
-                    artifact_name);
-    jw__copy_string(status->artifact_sha256, sizeof(status->artifact_sha256),
-                    artifact_sha256);
-    jw__copy_string(status->artifact_url, sizeof(status->artifact_url),
-                    artifact_url);
-    status->artifact_size = jw__json_ll(artifact, "size");
-    status->installed_size = jw__json_ll(artifact, "installed_size");
-
-    const cJSON *recovery = cJSON_GetObjectItemCaseSensitive(platform, "recovery_zip");
-    if (!cJSON_IsObject(recovery)) {
-        recovery = cJSON_GetObjectItemCaseSensitive(platform, "recovery");
-    }
-    if (cJSON_IsObject(recovery)) {
-        jw__copy_string(status->recovery_name, sizeof(status->recovery_name),
-                        jw__json_string(recovery, "name"));
-    }
-
-    const cJSON *handoff = cJSON_GetObjectItemCaseSensitive(platform, "handoff");
-    if (cJSON_IsObject(handoff)) {
-        jw__copy_string(status->handoff_type, sizeof(status->handoff_type),
-                        jw__json_string(handoff, "type"));
-        jw__copy_string(status->handoff_completion, sizeof(status->handoff_completion),
-                        jw__json_string(handoff, "completion"));
-        jw__copy_string(status->handoff_trigger_file,
-                        sizeof(status->handoff_trigger_file),
-                        jw__json_string(handoff, "trigger_file"));
-    }
-
-    const cJSON *managed_apps = cJSON_GetObjectItemCaseSensitive(platform, "managed_apps");
-    if (cJSON_IsArray(managed_apps)) {
-        status->managed_apps_count = cJSON_GetArraySize(managed_apps);
-    }
-    const cJSON *migrations = cJSON_GetObjectItemCaseSensitive(platform, "migrations");
-    if (cJSON_IsArray(migrations)) {
-        status->migrations_count = cJSON_GetArraySize(migrations);
-    }
-
-    status->compatible = true;
-    if (!status->current_unknown &&
-        strcmp(status->current_release_id, status->release_id) == 0) {
-        status->status = JW_UPDATE_STATUS_UP_TO_DATE;
-        status->has_update = false;
-        jw__set_message(status, JW_UI("Leaf %s is already installed"), status->release_id);
-    } else {
-        status->status = JW_UPDATE_STATUS_AVAILABLE;
-        status->has_update = true;
-        if (status->current_unknown) {
-            jw__set_message(status, JW_UI("Leaf %s is available; installed release is unknown"),
-                            status->release_id);
-        } else {
-            jw__set_message(status, JW_UI("Leaf %s is available"), status->release_id);
-        }
-    }
-
-    return 0;
-}
-
-static int jw__update_check_local_manifest_artifact(jw_update_status *status,
-                                                    const char *state_dir,
-                                                    const char *platform_id,
-                                                    const char *manifest_path) {
-    if (!status) {
-        return -1;
-    }
-
-    jw__begin_manifest_check(status, state_dir, platform_id);
-
-    if (!manifest_path || !manifest_path[0]) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("No update manifest path was provided"));
-        return -1;
-    }
-    jw__copy_string(status->source_manifest, sizeof(status->source_manifest),
-                    manifest_path);
-
-    char error[192];
-    char *text = jw__read_text_file(manifest_path, error, sizeof(error));
-    if (!text) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot read update manifest"));
-        return -1;
-    }
-
-    cJSON *root = cJSON_Parse(text);
-    free(text);
-    int rc = jw__update_check_manifest_json(status, platform_id, root, 0, true);
-    cJSON_Delete(root);
-    return rc;
-}
-
-int jw_update_check_local_manifest(jw_update_status *status,
-                                   const char *state_dir,
-                                   const char *platform_id,
-                                   const char *manifest_path) {
-    if (status) {
-        jw__clear_options(status);
-        /* A local manifest is the whole list; there are no older releases to load. */
-        status->options_complete = true;
-    }
-    int rc = jw__update_check_local_manifest_artifact(status, state_dir, platform_id,
-                                                     manifest_path);
-    if (rc == 0 && status && status->compatible) {
-        jw__copy_status_to_option(status, &status->options[0], 0);
-        status->option_count = 1;
-        status->selected_option = 0;
-    }
-    return rc;
-}
-
-static int jw__manifest_artifact_count(const cJSON *root, const char *platform_id) {
-    if (!cJSON_IsObject(root) || !platform_id || !platform_id[0]) {
-        return 0;
-    }
-
-    int count = 0;
-    const cJSON *platforms = cJSON_GetObjectItemCaseSensitive(root, "platforms");
-    const cJSON *platform = cJSON_GetObjectItemCaseSensitive(platforms, platform_id);
-    if (cJSON_IsObject(platform)) {
-        const cJSON *artifacts = cJSON_GetObjectItemCaseSensitive(platform, "artifacts");
-        if (cJSON_IsArray(artifacts)) {
-            count = cJSON_GetArraySize(artifacts);
-        } else if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(platform, "artifact"))) {
-            count = 1;
-        }
-    }
-    return count;
-}
-
-static void jw__copy_status_to_option(jw_update_status *status,
-                                      jw_update_option *option,
-                                      int index) {
-    if (!status || !option) {
+    jw_update_stage_paths paths = jw__stage_paths(&status->config);
+    jw_update_receipt receipt;
+    memset(&receipt, 0, sizeof(receipt));
+    if (!jw_update_receipt_read(&paths, &receipt)) {
         return;
     }
 
-    memset(option, 0, sizeof(*option));
-    option->index = index;
-    option->installed = !status->current_unknown &&
-                        status->release_id[0] &&
-                        strcmp(status->current_release_id, status->release_id) == 0;
-    jw__copy_string(option->release_id, sizeof(option->release_id),
-                    status->release_id);
-    jw__copy_string(option->version, sizeof(option->version), status->version);
-    jw__copy_string(option->published_at, sizeof(option->published_at),
-                    status->published_at);
-    jw__copy_string(option->notes_url, sizeof(option->notes_url),
-                    status->notes_url);
-    jw__copy_string(option->manifest_url, sizeof(option->manifest_url),
-                    status->manifest_url);
-    jw__copy_string(option->artifact_kind, sizeof(option->artifact_kind),
-                    status->artifact_kind);
-    jw__copy_string(option->artifact_name, sizeof(option->artifact_name),
-                    status->artifact_name);
-    jw__copy_string(option->artifact_url, sizeof(option->artifact_url),
-                    status->artifact_url);
-    jw__copy_string(option->artifact_sha256, sizeof(option->artifact_sha256),
-                    status->artifact_sha256);
-    option->artifact_size = status->artifact_size;
-    option->installed_size = status->installed_size;
-    jw__copy_string(option->recovery_name, sizeof(option->recovery_name),
-                    status->recovery_name);
-    jw__copy_string(option->recovery_url, sizeof(option->recovery_url),
-                    status->recovery_url);
-    jw__copy_string(option->handoff_type, sizeof(option->handoff_type),
-                    status->handoff_type);
-    jw__copy_string(option->handoff_completion, sizeof(option->handoff_completion),
-                    status->handoff_completion);
-    jw__copy_string(option->handoff_trigger_file,
-                    sizeof(option->handoff_trigger_file),
-                    status->handoff_trigger_file);
-    option->managed_apps_count = status->managed_apps_count;
-    option->migrations_count = status->migrations_count;
+    jw_update_now now;
+    memset(&now, 0, sizeof(now));
+    (void)jw__copy_checked(now.leaf_version, sizeof(now.leaf_version),
+                           status->unit.leaf_version);
+    now.leaf_build = status->unit.leaf_build;
+    (void)jw__copy_checked(now.os_version, sizeof(now.os_version),
+                           status->unit.os_version);
+    (void)jw__copy_checked(now.os_build, sizeof(now.os_build),
+                           status->unit.os_build);
+    if (receipt.staged.os && receipt.staged.os_manifest_sha256[0]) {
+        if (!jw_xylem_update_history(receipt.staged.os_manifest_sha256,
+                                     now.os_result, sizeof(now.os_result))) {
+            now.os_result[0] = '\0';
+        }
+    }
+
+    jw_update_receipt settled;
+    memset(&settled, 0, sizeof(settled));
+    if (!jw_update_settle(&paths, &now, &settled)) {
+        return;
+    }
+
+    status->last = settled;
+    jw__format_last_message(&status->last, status->last_message,
+                            sizeof(status->last_message));
+    if (settled.state == JW_UPDATE_RECEIPT_ARMED) {
+        status->status = JW_UPDATE_STATUS_ARMED;
+        status->install_armed = true;
+        status->install_blocked = true;
+        jw__set_install_message(status, "restart_needed", "%s",
+                                JW_UI("Restart to finish installing"));
+        jw__set_message(status, "%s", JW_UI("Restart to finish installing"));
+    }
+}
+
+static long long jw__plan_file_sizes(const jw_update_status *status) {
+    if (!status) {
+        return 0;
+    }
+    long long total = 0;
+    const jw_update_plan *p = &status->plan;
+    if ((p->what == JW_UPDATE_LEAF || p->what == JW_UPDATE_BOTH) &&
+        p->leaf >= 0 && p->leaf < status->leaf_count) {
+        total += status->leaves[p->leaf].file.size;
+    }
+    if ((p->what == JW_UPDATE_OS || p->what == JW_UPDATE_BOTH) &&
+        p->os >= 0 && p->os < status->os_count) {
+        total += status->oses[p->os].file.size;
+    }
+    return total;
+}
+
+static void jw__apply_plan(jw_update_status *status,
+                           const jw_update_plan *plan,
+                           bool from_pick,
+                           int pick_index) {
+    jw__clear_plan_state(status);
+    status->plan = *plan;
+
+    if (plan->what != JW_UPDATE_NOTHING) {
+        status->status = JW_UPDATE_STATUS_AVAILABLE;
+        status->has_update = true;
+        status->download_total = jw__plan_file_sizes(status);
+        if ((plan->what == JW_UPDATE_LEAF || plan->what == JW_UPDATE_BOTH) &&
+            plan->leaf >= 0 && plan->leaf < status->leaf_count) {
+            status->selected_option = plan->leaf;
+        }
+
+        if (from_pick) {
+            const jw_update_leaf *leaf =
+                (plan->leaf >= 0 && plan->leaf < status->leaf_count)
+                    ? &status->leaves[plan->leaf]
+                    : NULL;
+            const jw_update_os *os =
+                (plan->os >= 0 && plan->os < status->os_count)
+                    ? &status->oses[plan->os]
+                    : NULL;
+            if (plan->what == JW_UPDATE_BOTH && leaf && os) {
+                jw__set_message(status,
+                                JW_UI("Leaf %s selected, with xylem %s"),
+                                leaf->version, os->version);
+            } else if (leaf &&
+                       strcmp(jw__leaf_relation(&status->unit, leaf),
+                              "installed") == 0) {
+                jw__set_message(status,
+                                JW_UI("Leaf %s is already installed"),
+                                leaf->version);
+            } else if (leaf) {
+                jw__set_message(status, JW_UI("Leaf %s selected"), leaf->version);
+            }
+            return;
+        }
+
+        if (plan->what == JW_UPDATE_LEAF &&
+            plan->leaf >= 0 && plan->leaf < status->leaf_count) {
+            jw__set_message(status, JW_UI("Leaf %s is available"),
+                            status->leaves[plan->leaf].version);
+        } else if (plan->what == JW_UPDATE_OS &&
+                   plan->os >= 0 && plan->os < status->os_count) {
+            if (plan->leaf_later) {
+                const char *later_ver =
+                    (plan->leaf >= 0 && plan->leaf < status->leaf_count)
+                        ? status->leaves[plan->leaf].version
+                        : (status->leaf_count > 0 ? status->leaves[0].version : "");
+                jw__set_message(status,
+                                JW_UI("xylem %s is available. Check again after it for Leaf %s."),
+                                status->oses[plan->os].version, later_ver);
+            } else {
+                jw__set_message(status, JW_UI("xylem %s is available"),
+                                status->oses[plan->os].version);
+            }
+        } else if (plan->what == JW_UPDATE_BOTH &&
+                   plan->leaf >= 0 && plan->leaf < status->leaf_count &&
+                   plan->os >= 0 && plan->os < status->os_count) {
+            jw__set_message(status, JW_UI("Leaf %s and xylem %s are available"),
+                            status->leaves[plan->leaf].version,
+                            status->oses[plan->os].version);
+        }
+        return;
+    }
+
+    if (from_pick && status->plan.leaf < 0 &&
+        pick_index >= 0 && pick_index < status->leaf_count &&
+        (plan->why == JW_UPDATE_WHY_NEEDS_LEAF ||
+         plan->why == JW_UPDATE_WHY_NEEDS_XYLEM)) {
+        status->plan.leaf = pick_index;
+    }
+
+    switch (plan->why) {
+    case JW_UPDATE_WHY_CURRENT:
+        status->status = JW_UPDATE_STATUS_UP_TO_DATE;
+        jw__set_message(status, "%s", JW_UI("Leaf and xylem are up to date"));
+        break;
+    case JW_UPDATE_WHY_NO_RELEASES:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        jw__set_message(status, "%s", JW_UI("No releases for this device yet"));
+        break;
+    case JW_UPDATE_WHY_NEEDS_XYLEM: {
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        const char *lv = (status->plan.leaf >= 0 &&
+                          status->plan.leaf < status->leaf_count)
+                             ? status->leaves[status->plan.leaf].version
+                             : "";
+        jw__set_message(status, JW_UI("Leaf %s needs a newer xylem"), lv);
+        break;
+    }
+    case JW_UPDATE_WHY_NEEDS_LEAF:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        if (from_pick) {
+            const char *lv = (status->plan.leaf >= 0 &&
+                              status->plan.leaf < status->leaf_count)
+                                 ? status->leaves[status->plan.leaf].version
+                                 : "";
+            jw__set_message(status, JW_UI("Leaf %s is too old for this xylem"), lv);
+        } else {
+            const char *ov = (status->plan.os >= 0 &&
+                              status->plan.os < status->os_count)
+                                 ? status->oses[status->plan.os].version
+                                 : "";
+            jw__set_message(status, JW_UI("xylem %s needs a newer Leaf"), ov);
+        }
+        break;
+    case JW_UPDATE_WHY_NO_SLOT:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        jw__set_message(status, "%s",
+                        JW_UI("This card can't take xylem updates. Flash it again to get them."));
+        break;
+    case JW_UPDATE_WHY_OS_BUSY:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        jw__set_message(status, "%s",
+                        JW_UI("An xylem update is still on trial. Restart, then check again."));
+        break;
+    case JW_UPDATE_WHY_OLD_OS:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        jw__set_message(status, "%s",
+                        JW_UI("Update xylem first to reinstall Leaf or go back to an older one"));
+        break;
+    case JW_UPDATE_WHY_NONE:
+    default:
+        status->status = JW_UPDATE_STATUS_INCOMPATIBLE;
+        jw__set_message(status, "%s", JW_UI("No releases for this device yet"));
+        break;
+    }
 }
 
 int jw_update_select_option(jw_update_status *status, int option_index) {
-    if (!status || option_index < 0 || option_index >= status->option_count ||
+    if (!status || option_index < 0 || option_index >= status->leaf_count ||
         option_index >= JW_UPDATE_MAX_OPTIONS) {
         if (status) {
             status->status = JW_UPDATE_STATUS_ERROR;
-            jw__set_message(status, "%s", JW_UI("Selected update is no longer available"));
+            jw__set_message(status, "%s",
+                            JW_UI("Selected update is no longer available"));
         }
         return -1;
     }
 
-    jw_update_option option = status->options[option_index];
-    jw__clear_candidate(status);
-
-    status->selected_option = option_index;
-    status->compatible = true;
-    jw__copy_string(status->release_id, sizeof(status->release_id),
-                    option.release_id);
-    jw__copy_string(status->version, sizeof(status->version), option.version);
-    jw__copy_string(status->published_at, sizeof(status->published_at),
-                    option.published_at);
-    jw__copy_string(status->notes_url, sizeof(status->notes_url),
-                    option.notes_url);
-    jw__copy_string(status->manifest_url, sizeof(status->manifest_url),
-                    option.manifest_url);
-    jw__copy_string(status->artifact_kind, sizeof(status->artifact_kind),
-                    option.artifact_kind);
-    jw__copy_string(status->artifact_name, sizeof(status->artifact_name),
-                    option.artifact_name);
-    jw__copy_string(status->artifact_url, sizeof(status->artifact_url),
-                    option.artifact_url);
-    jw__copy_string(status->artifact_sha256, sizeof(status->artifact_sha256),
-                    option.artifact_sha256);
-    status->artifact_size = option.artifact_size;
-    status->installed_size = option.installed_size;
-    jw__copy_string(status->recovery_name, sizeof(status->recovery_name),
-                    option.recovery_name);
-    jw__copy_string(status->recovery_url, sizeof(status->recovery_url),
-                    option.recovery_url);
-    jw__copy_string(status->handoff_type, sizeof(status->handoff_type),
-                    option.handoff_type);
-    jw__copy_string(status->handoff_completion, sizeof(status->handoff_completion),
-                    option.handoff_completion);
-    jw__copy_string(status->handoff_trigger_file,
-                    sizeof(status->handoff_trigger_file),
-                    option.handoff_trigger_file);
-    status->managed_apps_count = option.managed_apps_count;
-    status->migrations_count = option.migrations_count;
-
-    if (option.installed) {
-        status->status = JW_UPDATE_STATUS_UP_TO_DATE;
-        status->has_update = false;
-        jw__set_message(status, JW_UI("Leaf %s is already installed"),
-                        status->release_id);
-    } else {
-        status->status = JW_UPDATE_STATUS_AVAILABLE;
-        status->has_update = true;
-        jw__set_message(status, JW_UI("Leaf %s selected"), status->release_id);
-    }
+    jw_update_plan plan = jw_update_plan_pick(&status->unit,
+                                              status->leaves, status->leaf_count,
+                                              status->oses, status->os_count,
+                                              option_index);
+    jw__apply_plan(status, &plan, true, option_index);
     return 0;
 }
 
@@ -1573,327 +1435,430 @@ static const char *jw__release_asset_download_url(const cJSON *asset) {
     return NULL;
 }
 
-/* JAWAKA_UPDATE_RELEASES_URL points both channels at another GitHub-shaped
-   release feed, for staging feeds and tests. It must be HTTPS. */
-static const char *jw__releases_url(jw_update_channel channel) {
-    const char *override = getenv("JAWAKA_UPDATE_RELEASES_URL");
-    if (jw__https_url_safe(override)) {
-        return override;
+static int jw__leaf_cmp_desc(const void *pa, const void *pb) {
+    const jw_update_leaf *a = (const jw_update_leaf *)pa;
+    const jw_update_leaf *b = (const jw_update_leaf *)pb;
+    int cmp = jw_update_leaf_version_cmp(b->version, a->version);
+    if (cmp != 0) {
+        return cmp;
     }
-    return channel == JW_UPDATE_CHANNEL_BETA ? JW_UPDATE_RELEASES_URL_BETA
-                                             : JW_UPDATE_RELEASES_URL_STABLE;
+    if (b->build > a->build) {
+        return 1;
+    }
+    if (b->build < a->build) {
+        return -1;
+    }
+    return 0;
 }
 
-/* Add every compatible artifact a release's manifest offers this platform to
-   status->options. */
-static void jw__add_release_options(jw_update_status *status,
-                                    const char *state_dir,
-                                    const char *platform_id,
-                                    const cJSON *release,
-                                    const char *manifest_url,
-                                    const char *manifest_text,
-                                    char *last_message,
-                                    size_t last_message_size) {
-    cJSON *root = cJSON_Parse(manifest_text ? manifest_text : "");
-    int artifact_count = jw__manifest_artifact_count(root, platform_id);
-    if (artifact_count < 1) {
-        artifact_count = 1;
+typedef struct {
+    bool is_os;
+    const char *url;
+    cJSON *releases_json;
+    const cJSON *candidates[JW_UPDATE_MAX_FEED_RELEASES];
+    bool prerelease[JW_UPDATE_MAX_FEED_RELEASES];
+    const char *manifest_urls[JW_UPDATE_MAX_FEED_RELEASES];
+    int candidate_count;
+    int next;
+    bool done;
+    bool all_fetched;
+} jw__feed_state;
+
+static bool jw__parse_leaf_release(const cJSON *release,
+                                   const char *manifest_text,
+                                   const char *board,
+                                   jw_update_leaf *out) {
+    char why[JW_UPDATE_PLAN_WHY_MAX];
+    if (jw_update_leaf_manifest(manifest_text, board, out, why, sizeof(why)) !=
+        JW_UPDATE_MANIFEST_OK) {
+        return false;
     }
-
-    for (int artifact_index = 0;
-         artifact_index < artifact_count &&
-         status->option_count < JW_UPDATE_MAX_OPTIONS;
-         artifact_index++) {
-        jw__begin_manifest_check(status, state_dir, platform_id);
-        if (jw__update_check_manifest_json(status, platform_id, root,
-                                           artifact_index, false) != 0) {
-            snprintf(last_message, last_message_size, "%s", status->message);
-            continue;
-        }
-
-        if (status->status == JW_UPDATE_STATUS_INCOMPATIBLE) {
-            snprintf(last_message, last_message_size, "%s", status->message);
-            continue;
-        }
-
-        const cJSON *artifact_asset =
-            jw__find_release_asset(release, status->artifact_name);
-        const char *artifact_url = jw__release_asset_download_url(artifact_asset);
-        if (!artifact_url) {
-            snprintf(last_message, last_message_size, "%s",
-                     JW_UI("Release is missing an update asset"));
-            continue;
-        }
-
-        jw__copy_string(status->manifest_url, sizeof(status->manifest_url),
-                        manifest_url);
-        jw__copy_string(status->artifact_url, sizeof(status->artifact_url),
-                        artifact_url);
-
-        if (!status->published_at[0]) {
-            jw__copy_string(status->published_at, sizeof(status->published_at),
-                            jw__json_string(release, "published_at"));
-        }
-        if (!status->notes_url[0]) {
-            jw__copy_string(status->notes_url, sizeof(status->notes_url),
-                            jw__json_string(release, "html_url"));
-        }
-
-        if (status->recovery_name[0]) {
-            const cJSON *recovery_asset =
-                jw__find_release_asset(release, status->recovery_name);
-            const char *recovery_url = jw__release_asset_download_url(recovery_asset);
-            if (recovery_url) {
-                jw__copy_string(status->recovery_url, sizeof(status->recovery_url),
-                                recovery_url);
-            }
-        }
-
-        jw__copy_status_to_option(status,
-                                  &status->options[status->option_count],
-                                  status->option_count);
-        status->option_count++;
+    const cJSON *asset = jw__find_release_asset(release, out->file.name);
+    const char *url = jw__release_asset_download_url(asset);
+    if (!url || !jw__copy_checked(out->file.url, sizeof(out->file.url), url)) {
+        return false;
     }
-
-    cJSON_Delete(root);
+    const char *notes = jw__json_string(release, "html_url");
+    if (notes && notes[0] &&
+        !jw__copy_checked(out->notes_url, sizeof(out->notes_url), notes)) {
+        return false;
+    }
+    const char *published = jw__json_string(release, "published_at");
+    if (published && published[0] &&
+        !jw__copy_checked(out->published_at, sizeof(out->published_at), published)) {
+        return false;
+    }
+    return true;
 }
 
-int jw_update_check_releases(jw_update_status *status,
-                             const char *state_dir,
-                             const char *platform_id,
-                             const char *releases_url,
-                             jw_update_check_scope scope) {
+static bool jw__parse_os_release(const cJSON *release,
+                                 const char *manifest_text,
+                                 const char *board,
+                                 const char *chain,
+                                 bool prerelease,
+                                 jw_update_os *out) {
+    char why[JW_UPDATE_PLAN_WHY_MAX];
+    if (jw_update_os_manifest(manifest_text, board, chain, prerelease, out,
+                              why, sizeof(why)) != JW_UPDATE_MANIFEST_OK) {
+        return false;
+    }
+    const cJSON *asset = jw__find_release_asset(release, out->file.name);
+    const char *url = jw__release_asset_download_url(asset);
+    if (!url || !jw__copy_checked(out->file.url, sizeof(out->file.url), url)) {
+        return false;
+    }
+    char history_result[32];
+    history_result[0] = '\0';
+    out->spent = out->manifest_sha256[0] &&
+                 jw_xylem_update_history(out->manifest_sha256,
+                                         history_result, sizeof(history_result)) &&
+                 history_result[0] != '\0';
+    return true;
+}
+
+int jw_update_check_feeds(jw_update_status *status,
+                          const char *const *leaf_urls,
+                          int leaf_url_count,
+                          const char *os_url,
+                          jw_update_channel channel,
+                          jw_update_check_scope scope) {
     if (!status) {
         return -1;
     }
 
-    jw_update_refresh_installed(status, state_dir);
-    jw__clear_candidate(status);
-    jw__clear_options(status);
-    jw__copy_string(status->platform_id, sizeof(status->platform_id), platform_id);
+    jw__clear_plan_state(status);
+    status->leaf_count = 0;
+    status->os_count = 0;
+    status->options_complete = false;
+    memset(status->leaves, 0, sizeof(status->leaves));
+    memset(status->oses, 0, sizeof(status->oses));
     status->checked_at = time(NULL);
 
-    char update_dir[PATH_MAX];
-    if (!jw__update_dir(update_dir, sizeof(update_dir), state_dir)) {
+    if (!status->config.board[0]) {
         status->status = JW_UPDATE_STATUS_ERROR;
         jw__set_message(status, "%s", JW_UI("Cannot prepare update state directory"));
         return -1;
+    }
+
+    /* Read the running system and installed Leaf on the worker thread because
+       the OS script can block briefly. */
+    char chain[16];
+    jw__read_unit(&status->config, true, channel == JW_UPDATE_CHANNEL_BETA,
+                  &status->unit, chain, sizeof(chain));
+
+    const char *resolved_leaf[JW_UPDATE_MAX_LEAF_FEEDS];
+    int resolved_leaf_count = 0;
+    if (leaf_urls && leaf_url_count > 0) {
+        if (leaf_url_count > JW_UPDATE_MAX_LEAF_FEEDS) {
+            leaf_url_count = JW_UPDATE_MAX_LEAF_FEEDS;
+        }
+        for (int i = 0; i < leaf_url_count; i++) {
+            resolved_leaf[resolved_leaf_count++] = leaf_urls[i];
+        }
+    } else {
+        const char *leaf_override = getenv("JAWAKA_UPDATE_RELEASES_URL");
+        if (leaf_override && leaf_override[0]) {
+            resolved_leaf[resolved_leaf_count++] = leaf_override;
+        } else if (channel == JW_UPDATE_CHANNEL_BETA) {
+            resolved_leaf[resolved_leaf_count++] = JW_UPDATE_RELEASES_URL_BETA;
+            resolved_leaf[resolved_leaf_count++] = JW_UPDATE_RELEASES_URL_STABLE;
+        } else {
+            resolved_leaf[resolved_leaf_count++] = JW_UPDATE_RELEASES_URL_STABLE;
+        }
+    }
+
+    const char *resolved_os = os_url;
+    if (!resolved_os || !resolved_os[0]) {
+        const char *os_override = getenv("JAWAKA_UPDATE_OS_RELEASES_URL");
+        resolved_os = (os_override && os_override[0]) ? os_override
+                                                      : JW_UPDATE_OS_RELEASES_URL;
     }
 
     char error[256];
     jw__fetcher fetcher;
-    if (jw__fetcher_open(&fetcher, update_dir, error, sizeof(error)) != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot fetch Leaf releases"));
-        return -1;
-    }
-
-    jw__fetch_item list;
-    memset(&list, 0, sizeof(list));
-    list.url = releases_url;
-    jw__fetcher_run(&fetcher, &list, 1, "application/vnd.github+json");
-    if (!list.ok) {
-        jw__fetcher_close(&fetcher);
+    if (jw__fetcher_open(&fetcher, status->config.state_dir, error, sizeof(error)) != 0) {
         status->status = JW_UPDATE_STATUS_ERROR;
         jw__set_message(status, "%s",
-                        list.error[0] ? list.error : JW_UI("Cannot fetch Leaf releases"));
+                        error[0] ? error : JW_UI("Cannot fetch Leaf releases"));
         return -1;
     }
 
-    cJSON *releases = cJSON_Parse(list.data);
-    jw__fetch_item_free(&list);
-    if (!cJSON_IsArray(releases)) {
-        if (releases) {
-            cJSON_Delete(releases);
+    int feed_count = resolved_leaf_count + 1;
+    int os_feed_idx = resolved_leaf_count;
+    jw__feed_state feeds[JW_UPDATE_MAX_FEEDS];
+    memset(feeds, 0, sizeof(feeds));
+
+    jw__fetch_item lists[JW_UPDATE_MAX_FEEDS];
+    memset(lists, 0, sizeof(lists));
+    for (int f = 0; f < resolved_leaf_count; f++) {
+        feeds[f].is_os = false;
+        feeds[f].url = resolved_leaf[f];
+        feeds[f].all_fetched = true;
+        lists[f].url = resolved_leaf[f];
+    }
+    feeds[os_feed_idx].is_os = true;
+    feeds[os_feed_idx].url = resolved_os;
+    feeds[os_feed_idx].all_fetched = true;
+    lists[os_feed_idx].url = resolved_os;
+
+    /* Fetch every release list at once on one multi handle. */
+    jw__fetcher_run(&fetcher, lists, feed_count, "application/vnd.github+json");
+
+    bool os_feed_failed = false;
+    char os_feed_error[256];
+    os_feed_error[0] = '\0';
+
+    for (int f = 0; f < resolved_leaf_count; f++) {
+        if (!lists[f].ok) {
+            jw__set_message(status, "%s",
+                            lists[f].error[0] ? lists[f].error
+                                              : JW_UI("Cannot fetch Leaf releases"));
+            for (int k = 0; k < feed_count; k++) {
+                jw__fetch_item_free(&lists[k]);
+                cJSON_Delete(feeds[k].releases_json);
+            }
+            jw__fetcher_close(&fetcher);
+            status->status = JW_UPDATE_STATUS_ERROR;
+            return -1;
         }
-        jw__fetcher_close(&fetcher);
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Leaf releases response was not a JSON array"));
-        return -1;
+        feeds[f].releases_json = cJSON_Parse(lists[f].data);
+        jw__fetch_item_free(&lists[f]);
+        if (!cJSON_IsArray(feeds[f].releases_json)) {
+            for (int k = 0; k < feed_count; k++) {
+                jw__fetch_item_free(&lists[k]);
+                cJSON_Delete(feeds[k].releases_json);
+            }
+            jw__fetcher_close(&fetcher);
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s",
+                            JW_UI("Leaf releases response was not a JSON array"));
+            return -1;
+        }
     }
 
-    /* Published releases that carry update metadata, newest first. */
-    const cJSON *candidates[JW_UPDATE_MAX_OPTIONS];
-    jw__fetch_item manifests[JW_UPDATE_MAX_OPTIONS];
-    memset(manifests, 0, sizeof(manifests));
-    int candidate_count = 0;
-    const cJSON *release = NULL;
-    cJSON_ArrayForEach(release, releases) {
-        if (candidate_count >= JW_UPDATE_MAX_OPTIONS) {
-            break;
+    if (!lists[os_feed_idx].ok) {
+        os_feed_failed = true;
+        snprintf(os_feed_error, sizeof(os_feed_error), "%s",
+                 lists[os_feed_idx].error[0] ? lists[os_feed_idx].error
+                                             : JW_UI("Cannot fetch xylem releases"));
+        jw__fetch_item_free(&lists[os_feed_idx]);
+        feeds[os_feed_idx].done = true;
+    } else {
+        feeds[os_feed_idx].releases_json = cJSON_Parse(lists[os_feed_idx].data);
+        jw__fetch_item_free(&lists[os_feed_idx]);
+        if (!cJSON_IsArray(feeds[os_feed_idx].releases_json)) {
+            cJSON_Delete(feeds[os_feed_idx].releases_json);
+            feeds[os_feed_idx].releases_json = NULL;
+            os_feed_failed = true;
+            snprintf(os_feed_error, sizeof(os_feed_error), "%s",
+                     JW_UI("xylem releases response was not a JSON array"));
+            feeds[os_feed_idx].done = true;
         }
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "draft")) ||
-            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "prerelease"))) {
-            continue;
-        }
-
-        const cJSON *manifest_asset = jw__find_release_asset(release, "leaf-update.json");
-        const char *manifest_url = jw__release_asset_download_url(manifest_asset);
-        if (!manifest_url) {
-            continue;
-        }
-        candidates[candidate_count] = release;
-        manifests[candidate_count].url = manifest_url;
-        candidate_count++;
     }
 
-    char last_message[JW_UPDATE_MESSAGE_MAX];
-    snprintf(last_message, sizeof(last_message), "%s",
-             JW_UI("No compatible Leaf update metadata found"));
-
-    /* The routine check only needs the newest compatible release, so it takes
-       manifests one at a time and stops at the first hit; the fetcher keeps the
-       connections warm for the next one if it has to keep looking. Loading the
-       full list for the release picker fetches every manifest at once. */
-    bool all_fetched = true;
-    int next = 0;
-    while (next < candidate_count && status->option_count < JW_UPDATE_MAX_OPTIONS) {
-        int batch = scope == JW_UPDATE_SCOPE_ALL ? candidate_count - next : 1;
-        jw__fetcher_run(&fetcher, &manifests[next], batch, "application/octet-stream");
-        for (int i = next; i < next + batch; i++) {
-            if (!manifests[i].ok) {
-                all_fetched = false;
-                snprintf(last_message, sizeof(last_message), "%s",
-                         manifests[i].error[0] ? manifests[i].error
-                                               : JW_UI("Cannot fetch release manifest"));
+    for (int f = 0; f < feed_count; f++) {
+        if (!feeds[f].releases_json) {
+            feeds[f].done = true;
+            continue;
+        }
+        const char *asset_name = feeds[f].is_os ? JW_UPDATE_OS_MANIFEST_ASSET
+                                                : JW_UPDATE_LEAF_MANIFEST_ASSET;
+        const cJSON *release = NULL;
+        cJSON_ArrayForEach(release, feeds[f].releases_json) {
+            if (feeds[f].candidate_count >= JW_UPDATE_MAX_FEED_RELEASES) {
+                break;
+            }
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "draft"))) {
                 continue;
             }
-            jw__add_release_options(status, state_dir, platform_id, candidates[i],
-                                    manifests[i].url, manifests[i].data,
-                                    last_message, sizeof(last_message));
+            bool pre = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "prerelease"));
+            if (!feeds[f].is_os && pre) {
+                continue;
+            }
+            const cJSON *manifest_asset = jw__find_release_asset(release, asset_name);
+            const char *manifest_url = jw__release_asset_download_url(manifest_asset);
+            if (!manifest_url) {
+                continue;
+            }
+            int idx = feeds[f].candidate_count++;
+            feeds[f].candidates[idx] = release;
+            feeds[f].prerelease[idx] = pre;
+            feeds[f].manifest_urls[idx] = manifest_url;
         }
-        next += batch;
-        if (scope == JW_UPDATE_SCOPE_LATEST && status->option_count > 0) {
+        if (feeds[f].candidate_count == 0) {
+            feeds[f].done = true;
+        }
+    }
+
+    bool leaf_manifest_failed = false;
+    char leaf_manifest_error[256];
+    leaf_manifest_error[0] = '\0';
+    bool os_manifest_failed = false;
+    char os_manifest_error[256];
+    os_manifest_error[0] = '\0';
+
+    jw_update_leaf raw_leaves[JW_UPDATE_MAX_LEAF_FEEDS * JW_UPDATE_MAX_FEED_RELEASES];
+    int raw_leaf_count = 0;
+    jw_update_os raw_oses[JW_UPDATE_MAX_FEED_RELEASES];
+    int raw_os_count = 0;
+
+    for (;;) {
+        jw__fetch_item batch[JW_UPDATE_MAX_FEEDS * JW_UPDATE_MAX_FEED_RELEASES];
+        int batch_feed[JW_UPDATE_MAX_FEEDS * JW_UPDATE_MAX_FEED_RELEASES];
+        int batch_cand[JW_UPDATE_MAX_FEEDS * JW_UPDATE_MAX_FEED_RELEASES];
+        int batch_count = 0;
+
+        for (int f = 0; f < feed_count; f++) {
+            if (feeds[f].done) {
+                continue;
+            }
+            int remaining = feeds[f].candidate_count - feeds[f].next;
+            int take = (scope == JW_UPDATE_SCOPE_ALL || remaining <= JW_UPDATE_MANIFEST_BATCH)
+                           ? remaining
+                           : JW_UPDATE_MANIFEST_BATCH;
+            for (int k = 0; k < take; k++) {
+                int cidx = feeds[f].next + k;
+                memset(&batch[batch_count], 0, sizeof(batch[batch_count]));
+                batch[batch_count].url = feeds[f].manifest_urls[cidx];
+                batch_feed[batch_count] = f;
+                batch_cand[batch_count] = cidx;
+                batch_count++;
+            }
+            feeds[f].next += take;
+        }
+
+        if (batch_count == 0) {
             break;
         }
-    }
-    status->options_complete = all_fetched &&
-        (next >= candidate_count || status->option_count >= JW_UPDATE_MAX_OPTIONS);
 
-    for (int i = 0; i < candidate_count; i++) {
-        jw__fetch_item_free(&manifests[i]);
+        jw__fetcher_run(&fetcher, batch, batch_count, "application/octet-stream");
+
+        bool feed_hit[JW_UPDATE_MAX_FEEDS];
+        memset(feed_hit, 0, sizeof(feed_hit));
+
+        for (int i = 0; i < batch_count; i++) {
+            int f = batch_feed[i];
+            int cidx = batch_cand[i];
+            if (!batch[i].ok) {
+                feeds[f].all_fetched = false;
+                if (feeds[f].is_os) {
+                    if (!os_manifest_failed) {
+                        os_manifest_failed = true;
+                        snprintf(os_manifest_error, sizeof(os_manifest_error), "%s",
+                                 batch[i].error[0] ? batch[i].error
+                                                   : JW_UI("Cannot fetch release manifest"));
+                    }
+                } else if (!leaf_manifest_failed) {
+                    leaf_manifest_failed = true;
+                    snprintf(leaf_manifest_error, sizeof(leaf_manifest_error), "%s",
+                             batch[i].error[0] ? batch[i].error
+                                               : JW_UI("Cannot fetch release manifest"));
+                }
+                jw__fetch_item_free(&batch[i]);
+                continue;
+            }
+            if (feeds[f].is_os) {
+                jw_update_os parsed;
+                memset(&parsed, 0, sizeof(parsed));
+                if (jw__parse_os_release(feeds[f].candidates[cidx], batch[i].data,
+                                         status->config.board, chain,
+                                         feeds[f].prerelease[cidx], &parsed)) {
+                    if (raw_os_count < JW_UPDATE_MAX_OPTIONS) {
+                        raw_oses[raw_os_count++] = parsed;
+                    }
+                    feed_hit[f] = true;
+                }
+            } else {
+                jw_update_leaf parsed;
+                memset(&parsed, 0, sizeof(parsed));
+                if (jw__parse_leaf_release(feeds[f].candidates[cidx], batch[i].data,
+                                           status->config.board, &parsed)) {
+                    if (raw_leaf_count <
+                        (int)(sizeof(raw_leaves) / sizeof(raw_leaves[0]))) {
+                        raw_leaves[raw_leaf_count++] = parsed;
+                    }
+                    feed_hit[f] = true;
+                }
+            }
+            jw__fetch_item_free(&batch[i]);
+        }
+
+        for (int f = 0; f < feed_count; f++) {
+            if (feeds[f].done) {
+                continue;
+            }
+            if (feeds[f].next >= feeds[f].candidate_count ||
+                (scope == JW_UPDATE_SCOPE_LATEST && feed_hit[f])) {
+                feeds[f].done = true;
+            }
+        }
+    }
+
+    bool leaf_complete = true;
+    for (int f = 0; f < resolved_leaf_count; f++) {
+        if (!feeds[f].all_fetched || feeds[f].next < feeds[f].candidate_count) {
+            leaf_complete = false;
+        }
+    }
+    status->options_complete = leaf_complete;
+
+    for (int f = 0; f < feed_count; f++) {
+        cJSON_Delete(feeds[f].releases_json);
     }
     jw__fetcher_close(&fetcher);
-    cJSON_Delete(releases);
 
-    if (status->option_count > 0) {
-        return jw_update_select_option(status, 0);
+    if (raw_leaf_count == 0 && leaf_manifest_failed) {
+        status->status = JW_UPDATE_STATUS_ERROR;
+        jw__set_message(status, "%s", leaf_manifest_error);
+        return -1;
     }
-    status->status = JW_UPDATE_STATUS_ERROR;
-    jw__set_message(status, "%s", last_message);
-    return -1;
+    if (!os_feed_failed && raw_os_count == 0 && os_manifest_failed) {
+        os_feed_failed = true;
+        snprintf(os_feed_error, sizeof(os_feed_error), "%s", os_manifest_error);
+    }
+
+    if (raw_leaf_count > 1) {
+        qsort(raw_leaves, (size_t)raw_leaf_count, sizeof(raw_leaves[0]),
+              jw__leaf_cmp_desc);
+    }
+    for (int i = 0; i < raw_leaf_count && status->leaf_count < JW_UPDATE_MAX_OPTIONS; i++) {
+        if (status->leaf_count > 0) {
+            const jw_update_leaf *prev = &status->leaves[status->leaf_count - 1];
+            if (jw_update_leaf_version_cmp(prev->version, raw_leaves[i].version) == 0 &&
+                prev->build == raw_leaves[i].build) {
+                continue;
+            }
+        }
+        status->leaves[status->leaf_count++] = raw_leaves[i];
+    }
+
+    for (int i = 0; i < raw_os_count && status->os_count < JW_UPDATE_MAX_OPTIONS; i++) {
+        status->oses[status->os_count++] = raw_oses[i];
+    }
+
+    jw_update_plan plan = jw_update_plan_latest(&status->unit,
+                                                status->leaves, status->leaf_count,
+                                                status->oses, status->os_count);
+
+    /* When only the OS feed failed, continue if a Leaf alone can be offered;
+       otherwise report that feed's error instead of masking it as up-to-date
+       or incompatible. */
+    if (os_feed_failed && plan.what != JW_UPDATE_LEAF) {
+        status->status = JW_UPDATE_STATUS_ERROR;
+        jw__set_message(status, "%s",
+                        os_feed_error[0] ? os_feed_error
+                                         : JW_UI("Cannot fetch xylem releases"));
+        return -1;
+    }
+
+    jw__apply_plan(status, &plan, false, -1);
+    return 0;
 }
 
 int jw_update_check_github(jw_update_status *status,
-                           const char *state_dir,
-                           const char *platform_id,
                            jw_update_channel channel,
                            jw_update_check_scope scope) {
-    return jw_update_check_releases(status, state_dir, platform_id,
-                                    jw__releases_url(channel), scope);
-}
-
-int jw_update_download_candidate(jw_update_status *status,
-                                 const char *state_dir) {
-    if (!status) {
-        return -1;
-    }
-    status->downloaded = false;
-    status->download_active = false;
-    status->download_received = 0;
-    status->download_total = status->artifact_size;
-    status->download_percent = status->artifact_size > 0 ? 0 : -1;
-    status->download_path[0] = '\0';
-
-    if (!jw__https_url_safe(status->artifact_url) ||
-        !jw__filename_safe(status->artifact_name) ||
-        !jw__sha256_looks_valid(status->artifact_sha256)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("No downloadable update artifact is selected"));
-        return -1;
-    }
-
-    char update_dir[PATH_MAX];
-    if (!jw__update_dir(update_dir, sizeof(update_dir), state_dir)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Cannot prepare update state directory"));
-        return -1;
-    }
-
-    char downloads_dir[PATH_MAX];
-    if (!jw__join_path(downloads_dir, sizeof(downloads_dir),
-                       update_dir, "downloads") ||
-        jw__mkdir_p(downloads_dir, 0755) != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Cannot prepare update download directory"));
-        return -1;
-    }
-
-    if (status->artifact_size > 0) {
-        struct statvfs fs;
-        if (statvfs(downloads_dir, &fs) == 0) {
-            long long available = (long long)fs.f_bavail * (long long)fs.f_frsize;
-            long long required = status->artifact_size + JW_UPDATE_MIN_DOWNLOAD_FREE_BYTES;
-            if (available < required) {
-                status->status = JW_UPDATE_STATUS_ERROR;
-                jw__set_message(status, "%s", JW_UI("Not enough free space for update download"));
-                return -1;
-            }
-        }
-    }
-
-    char out_path[PATH_MAX];
-    if (!jw__join_path(out_path, sizeof(out_path),
-                       downloads_dir, status->artifact_name)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update download path is too long"));
-        return -1;
-    }
-
-    char error[256];
-    if (jw__fetch_https_to_file(status->artifact_url, out_path,
-                                "application/octet-stream", 0,
-                                error, sizeof(error)) != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot download update artifact"));
-        return -1;
-    }
-
-    if (status->artifact_size > 0) {
-        struct stat st;
-        if (stat(out_path, &st) != 0 || st.st_size != status->artifact_size) {
-            unlink(out_path);
-            status->status = JW_UPDATE_STATUS_ERROR;
-            jw__set_message(status, "%s", JW_UI("Downloaded update size does not match metadata"));
-            return -1;
-        }
-        status->download_received = st.st_size;
-    }
-
-    char actual_sha[JW_UPDATE_SHA256_MAX];
-    if (jw_sha256_file_hex(out_path, actual_sha, error, sizeof(error)) != 0) {
-        unlink(out_path);
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot verify update artifact"));
-        return -1;
-    }
-    if (!jw__ascii_equal_ci(actual_sha, status->artifact_sha256)) {
-        unlink(out_path);
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Downloaded update SHA-256 does not match metadata"));
-        return -1;
-    }
-
-    status->downloaded = true;
-    status->download_active = false;
-    if (status->artifact_size > 0) {
-        status->download_percent = 100;
-    }
-    status->status = JW_UPDATE_STATUS_DOWNLOADED;
-    jw__copy_string(status->download_path, sizeof(status->download_path), out_path);
-    jw__set_message(status, JW_UI("Leaf %s downloaded and verified"),
-                    status->release_id[0] ? status->release_id : "update");
-    return 0;
+    return jw_update_check_feeds(status, NULL, 0, NULL, channel, scope);
 }
 
 void jw_update_download_job_init(jw_update_download_job *job) {
@@ -1901,7 +1866,31 @@ void jw_update_download_job_init(jw_update_download_job *job) {
         return;
     }
     memset(job, 0, sizeof(*job));
-    job->pid = -1;
+    atomic_init(&job->cancel, false);
+    atomic_init(&job->done, false);
+}
+
+static bool jw__plan_files(const jw_update_status *status,
+                           const jw_update_file *out[2],
+                           int *out_count) {
+    *out_count = 0;
+    if (!status) {
+        return false;
+    }
+    const jw_update_plan *p = &status->plan;
+    if (p->what == JW_UPDATE_LEAF || p->what == JW_UPDATE_BOTH) {
+        if (p->leaf < 0 || p->leaf >= status->leaf_count) {
+            return false;
+        }
+        out[(*out_count)++] = &status->leaves[p->leaf].file;
+    }
+    if (p->what == JW_UPDATE_OS || p->what == JW_UPDATE_BOTH) {
+        if (p->os < 0 || p->os >= status->os_count) {
+            return false;
+        }
+        out[(*out_count)++] = &status->oses[p->os].file;
+    }
+    return *out_count > 0;
 }
 
 static void jw__update_download_progress(jw_update_status *status,
@@ -1910,11 +1899,23 @@ static void jw__update_download_progress(jw_update_status *status,
         return;
     }
 
-    struct stat st;
-    if (stat(job->tmp_path, &st) == 0 && st.st_size >= 0) {
-        status->download_received = st.st_size;
+    long long received = 0;
+    for (int i = 0; i < job->file_count; i++) {
+        struct stat st;
+        if (stat(job->files[i].out_path, &st) == 0 && S_ISREG(st.st_mode) &&
+            st.st_size > 0) {
+            received += st.st_size;
+        } else if (stat(job->files[i].part_path, &st) == 0 && S_ISREG(st.st_mode) &&
+                   st.st_size > 0) {
+            received += st.st_size;
+        }
     }
-    status->download_total = job->expected_size;
+    if (job->total_size > 0 && received > job->total_size) {
+        received = job->total_size;
+    }
+
+    status->download_received = received;
+    status->download_total = job->total_size;
     if (status->download_total > 0) {
         long long percent = (status->download_received * 100LL) /
                             status->download_total;
@@ -1926,82 +1927,144 @@ static void jw__update_download_progress(jw_update_status *status,
     }
 }
 
-static void jw__finish_download_job(jw_update_status *status,
-                                    jw_update_download_job *job,
-                                    int child_status) {
-    if (!status || !job) {
-        return;
+/* The file's SHA-256 against `want`: JW__DL_OK, _HASH_MISMATCH, _HASH_IO or
+   _CANCELLED. In pieces, so that a cancel doesn't wait for 350 MB. */
+static int jw__check_sha256(const char *path, const char *want, atomic_bool *cancel) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        return JW__DL_HASH_IO;
     }
+    jw_sha256_ctx ctx;
+    jw_sha256_init(&ctx);
+    unsigned char buf[32768];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        if (atomic_load_explicit(cancel, memory_order_relaxed)) {
+            fclose(fp);
+            return JW__DL_CANCELLED;
+        }
+        jw_sha256_update(&ctx, buf, got);
+    }
+    bool failed = ferror(fp) != 0;
+    fclose(fp);
+    if (failed) {
+        return JW__DL_HASH_IO;
+    }
+    char actual[JW_UPDATE_PLAN_SHA_MAX];
+    jw_sha256_final_hex(&ctx, actual);
+    return jw__ascii_equal_ci(actual, want) ? JW__DL_OK : JW__DL_HASH_MISMATCH;
+}
 
+static bool jw__sync_file(const char *path) {
+    int fd = open(path, O_RDWR);
+    if (fd < 0) {
+        return false;
+    }
+    bool ok = fsync(fd) == 0;
+    close(fd);
+    return ok;
+}
+
+/* One file, whole and checked under its name in downloads, or not there. */
+static int jw__download_one(const jw_update_download_file *f, atomic_bool *cancel) {
+    struct stat st;
+    if (stat(f->out_path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == f->size) {
+        int rc = jw__check_sha256(f->out_path, f->sha256, cancel);
+        if (rc == JW__DL_OK || rc == JW__DL_CANCELLED) {
+            return rc;
+        }
+    }
+    unlink(f->out_path);
+    unlink(f->part_path);
+
+    char err[256];
+    int rc = JW__DL_OK;
+    if (jw__download_to_path(f->url, f->part_path, "application/octet-stream", 0,
+                             cancel, err, sizeof(err)) != 0) {
+        if (atomic_load_explicit(cancel, memory_order_relaxed)) {
+            rc = JW__DL_CANCELLED;
+        } else {
+            jw_log_warn("update: %s: %s", f->name, err[0] ? err : "download failed");
+            rc = JW__DL_FETCH;
+        }
+    } else if (stat(f->part_path, &st) != 0 || st.st_size != f->size) {
+        rc = JW__DL_SIZE;
+    } else {
+        rc = jw__check_sha256(f->part_path, f->sha256, cancel);
+        if (rc == JW__DL_OK && !jw__sync_file(f->part_path)) {
+            rc = JW__DL_SYNC;
+        }
+        if (rc == JW__DL_OK && rename(f->part_path, f->out_path) != 0) {
+            rc = JW__DL_RENAME;
+        }
+    }
+    if (rc != JW__DL_OK) {
+        unlink(f->part_path);
+    }
+    return rc;
+}
+
+static void *jw__download_worker(void *arg) {
+    jw_update_download_job *job = (jw_update_download_job *)arg;
+    int rc = JW__DL_OK;
+    for (int i = 0; i < job->file_count && rc == JW__DL_OK; i++) {
+        rc = atomic_load_explicit(&job->cancel, memory_order_relaxed)
+                 ? JW__DL_CANCELLED
+                 : jw__download_one(&job->files[i], &job->cancel);
+    }
+    job->result = rc;
+    atomic_store_explicit(&job->done, true, memory_order_release);
+    return NULL;
+}
+
+/* The worker is done and joined: its result into the status. */
+static void jw__finish_download_job(jw_update_status *status,
+                                    jw_update_download_job *job) {
+    bool cancelled = job->cancelling;
     jw__update_download_progress(status, job);
     job->active = false;
+    job->cancelling = false;
     status->download_active = false;
+    if (cancelled) {
+        return;   /* said when it was asked for */
+    }
 
-    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
-        unlink(job->tmp_path);
-        status->downloaded = false;
-        status->status = JW_UPDATE_STATUS_ERROR;
+    if (job->result == JW__DL_OK) {
+        status->downloaded = true;
+        status->download_total = job->total_size;
+        status->download_received = job->total_size;
+        status->download_percent = job->total_size > 0 ? 100 : -1;
+        status->status = JW_UPDATE_STATUS_DOWNLOADED;
+        jw__set_message(status, "%s", JW_UI("Update downloaded and checked"));
+        return;
+    }
+
+    status->downloaded = false;
+    status->status = JW_UPDATE_STATUS_ERROR;
+    switch (job->result) {
+    case JW__DL_SIZE:
+        jw__set_message(status, "%s",
+                        JW_UI("Downloaded update size does not match metadata"));
+        break;
+    case JW__DL_HASH_IO:
+        jw__set_message(status, "%s", JW_UI("Cannot verify update artifact"));
+        break;
+    case JW__DL_HASH_MISMATCH:
+        jw__set_message(status, "%s",
+                        JW_UI("Downloaded update SHA-256 does not match metadata"));
+        break;
+    case JW__DL_SYNC:
+    case JW__DL_RENAME:
+        jw__set_message(status, "%s", JW_UI("Cannot move update download into place"));
+        break;
+    default:
         jw__set_message(status, "%s", JW_UI("Update download failed"));
-        return;
+        break;
     }
-
-    if (job->expected_size > 0) {
-        struct stat st;
-        if (stat(job->tmp_path, &st) != 0 || st.st_size != job->expected_size) {
-            unlink(job->tmp_path);
-            status->downloaded = false;
-            status->status = JW_UPDATE_STATUS_ERROR;
-            jw__set_message(status, "%s", JW_UI("Downloaded update size does not match metadata"));
-            return;
-        }
-        status->download_received = st.st_size;
-    }
-
-    if (rename(job->tmp_path, job->out_path) != 0) {
-        unlink(job->tmp_path);
-        status->downloaded = false;
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "Cannot move update download into place: %s",
-                        strerror(errno));
-        return;
-    }
-
-    char error[256];
-    char actual_sha[JW_UPDATE_SHA256_MAX];
-    if (jw_sha256_file_hex(job->out_path, actual_sha, error, sizeof(error)) != 0) {
-        unlink(job->out_path);
-        status->downloaded = false;
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot verify update artifact"));
-        return;
-    }
-    if (!jw__ascii_equal_ci(actual_sha, job->expected_sha256)) {
-        unlink(job->out_path);
-        status->downloaded = false;
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Downloaded update SHA-256 does not match metadata"));
-        return;
-    }
-
-    status->downloaded = true;
-    status->download_active = false;
-    status->download_total = job->expected_size;
-    if (job->expected_size > 0) {
-        status->download_received = job->expected_size;
-        status->download_percent = 100;
-    } else {
-        status->download_percent = -1;
-    }
-    status->status = JW_UPDATE_STATUS_DOWNLOADED;
-    jw__copy_string(status->download_path, sizeof(status->download_path),
-                    job->out_path);
-    jw__set_message(status, JW_UI("Leaf %s downloaded and verified"),
-                    status->release_id[0] ? status->release_id : "update");
 }
 
 int jw_update_download_start(jw_update_status *status,
-                             jw_update_download_job *job,
-                             const char *state_dir) {
+                             jw_update_download_job *job) {
     if (!status || !job) {
         return -1;
     }
@@ -2010,137 +2073,178 @@ int jw_update_download_start(jw_update_status *status,
         jw__set_message(status, "%s", JW_UI("Update download already in progress"));
         return 0;
     }
+    if (status->install_armed || status->status == JW_UPDATE_STATUS_ARMED) {
+        jw__set_message(status, "%s", JW_UI("Restart to finish installing"));
+        return -1;
+    }
 
-    status->downloaded = false;
-    status->download_active = false;
-    status->download_received = 0;
-    status->download_total = status->artifact_size;
-    status->download_percent = status->artifact_size > 0 ? 0 : -1;
-    status->download_path[0] = '\0';
-
-    if (!jw__https_url_safe(status->artifact_url) ||
-        !jw__filename_safe(status->artifact_name) ||
-        !jw__sha256_looks_valid(status->artifact_sha256)) {
+    const jw_update_file *plan_files[2];
+    int file_count = 0;
+    if (!jw__plan_files(status, plan_files, &file_count)) {
         status->status = JW_UPDATE_STATUS_ERROR;
         jw__set_message(status, "%s", JW_UI("No downloadable update artifact is selected"));
         return -1;
     }
 
-    char update_dir[PATH_MAX];
-    if (!jw__update_dir(update_dir, sizeof(update_dir), state_dir)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Cannot prepare update state directory"));
-        return -1;
+    long long total_size = 0;
+    for (int i = 0; i < file_count; i++) {
+        if (!jw__https_url_safe(plan_files[i]->url) ||
+            !jw__filename_safe(plan_files[i]->name) ||
+            !jw__sha256_looks_valid(plan_files[i]->sha256) ||
+            plan_files[i]->size <= 0) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s",
+                            JW_UI("No downloadable update artifact is selected"));
+            return -1;
+        }
+        total_size += plan_files[i]->size;
     }
 
-    char downloads_dir[PATH_MAX];
-    if (!jw__join_path(downloads_dir, sizeof(downloads_dir),
-                       update_dir, "downloads") ||
-        jw__mkdir_p(downloads_dir, 0755) != 0) {
+    status->downloaded = false;
+    status->download_active = false;
+    status->download_received = 0;
+    status->download_total = total_size;
+    status->download_percent = total_size > 0 ? 0 : -1;
+    jw__clear_install_preflight(status);
+
+    jw_update_stage_paths paths = jw__stage_paths(&status->config);
+    char downloads_dir[JW_UPDATE_PATH_MAX];
+    if (!jw_update_downloads_dir(&paths, downloads_dir, sizeof(downloads_dir))) {
         status->status = JW_UPDATE_STATUS_ERROR;
         jw__set_message(status, "%s", JW_UI("Cannot prepare update download directory"));
         return -1;
     }
 
-    if (status->artifact_size > 0) {
+    jw_update_download_file files[2];
+    memset(files, 0, sizeof(files));
+    const char *keep[2] = { NULL, NULL };
+    for (int i = 0; i < file_count; i++) {
+        if (!jw__copy_checked(files[i].name, sizeof(files[i].name),
+                              plan_files[i]->name) ||
+            !jw__copy_checked(files[i].url, sizeof(files[i].url),
+                              plan_files[i]->url) ||
+            !jw__copy_checked(files[i].sha256, sizeof(files[i].sha256),
+                              plan_files[i]->sha256) ||
+            !jw__join_path(files[i].out_path, sizeof(files[i].out_path),
+                           downloads_dir, plan_files[i]->name)) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update download path is too long"));
+            return -1;
+        }
+        int needed = snprintf(files[i].part_path, sizeof(files[i].part_path),
+                              "%s/.%s.part", downloads_dir, plan_files[i]->name);
+        if (needed < 0 || (size_t)needed >= sizeof(files[i].part_path)) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update temporary path is too long"));
+            return -1;
+        }
+        files[i].size = plan_files[i]->size;
+        keep[i] = files[i].name;
+    }
+
+    /* Drop earlier downloads and cut-off parts before checking room so the new
+       plan doesn't fail against space held by old files. */
+    jw_update_downloads_prune(&paths, keep, file_count);
+
+    long long required = jw_update_plan_room(&status->plan,
+                                             status->leaves, status->oses);
+    for (int i = 0; i < file_count; i++) {
+        struct stat st;
+        if (stat(files[i].out_path, &st) == 0 && S_ISREG(st.st_mode) &&
+            st.st_size == files[i].size) {
+            required -= files[i].size;
+        }
+    }
+    if (required < 0) {
+        required = 0;
+    }
+
+    if (required > 0) {
         struct statvfs fs;
         if (statvfs(downloads_dir, &fs) == 0) {
             long long available = (long long)fs.f_bavail * (long long)fs.f_frsize;
-            long long required = status->artifact_size + JW_UPDATE_MIN_DOWNLOAD_FREE_BYTES;
             if (available < required) {
                 status->status = JW_UPDATE_STATUS_ERROR;
-                jw__set_message(status, "%s", JW_UI("Not enough free space for update download"));
+                jw__set_message(status, "%s",
+                                JW_UI("Not enough free space for update download"));
                 return -1;
             }
         }
     }
 
-    char out_path[JW_UPDATE_PATH_MAX];
-    if (!jw__join_path(out_path, sizeof(out_path),
-                       downloads_dir, status->artifact_name)) {
+    job->file_count = file_count;
+    job->total_size = total_size;
+    memcpy(job->files, files, sizeof(job->files));
+    job->result = JW__DL_OK;
+    job->cancelling = false;
+    atomic_store_explicit(&job->cancel, false, memory_order_relaxed);
+    atomic_store_explicit(&job->done, false, memory_order_relaxed);
+    if (pthread_create(&job->thread, NULL, jw__download_worker, job) != 0) {
         status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update download path is too long"));
+        jw__set_message(status, "%s", JW_UI("Cannot start update download"));
         return -1;
     }
-
-    char tmp_path[JW_UPDATE_PATH_MAX];
-    int needed = snprintf(tmp_path, sizeof(tmp_path), "%s/.%s.part.%ld",
-                          downloads_dir, status->artifact_name, (long)getpid());
-    if (needed < 0 || needed >= (int)sizeof(tmp_path)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update temporary path is too long"));
-        return -1;
-    }
-    unlink(tmp_path);
-
-    char error[256];
-    pid_t pid = jw__spawn_https_to_file(status->artifact_url, tmp_path,
-                                        "application/octet-stream", 0,
-                                        error, sizeof(error));
-    if (pid < 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", error[0] ? error : JW_UI("Cannot start update download"));
-        return -1;
-    }
-
     job->active = true;
-    job->pid = pid;
-    jw__copy_string(job->tmp_path, sizeof(job->tmp_path), tmp_path);
-    jw__copy_string(job->out_path, sizeof(job->out_path), out_path);
-    jw__copy_string(job->artifact_name, sizeof(job->artifact_name),
-                    status->artifact_name);
-    jw__copy_string(job->expected_sha256, sizeof(job->expected_sha256),
-                    status->artifact_sha256);
-    job->expected_size = status->artifact_size;
 
     status->status = JW_UPDATE_STATUS_DOWNLOADING;
     status->download_active = true;
-    status->download_total = status->artifact_size;
-    status->download_received = 0;
-    status->download_percent = status->artifact_size > 0 ? 0 : -1;
-    jw__set_message(status, "Downloading %s", status->artifact_name);
+    jw__update_download_progress(status, job);
+    jw__set_message(status, "%s", JW_UI("Downloading the update"));
     return 0;
 }
 
 void jw_update_download_poll(jw_update_status *status,
                              jw_update_download_job *job) {
-    if (!status || !job || !job->active || job->pid <= 0) {
+    if (!status || !job || !job->active) {
         return;
     }
-
-    jw__update_download_progress(status, job);
-
-    int child_status = 0;
-    pid_t waited = waitpid(job->pid, &child_status, WNOHANG);
-    if (waited == 0) {
-        return;
-    }
-    if (waited < 0) {
-        if (errno == ECHILD) {
-            job->active = false;
-            status->download_active = false;
-            status->downloaded = false;
-            status->status = JW_UPDATE_STATUS_ERROR;
-            jw__set_message(status, "%s", JW_UI("Update download process disappeared"));
+    if (!atomic_load_explicit(&job->done, memory_order_acquire)) {
+        if (!job->cancelling) {
+            jw__update_download_progress(status, job);
         }
         return;
     }
+    pthread_join(job->thread, NULL);
+    jw__finish_download_job(status, job);
+}
 
-    jw__finish_download_job(status, job, child_status);
+int jw_update_download_cancel(jw_update_status *status,
+                              jw_update_download_job *job) {
+    if (!status || !job || !job->active || job->cancelling) {
+        if (status && !(job && job->cancelling)) {
+            jw__set_message(status, "%s", JW_UI("No update download is active"));
+        }
+        return -1;
+    }
+    atomic_store_explicit(&job->cancel, true, memory_order_relaxed);
+    job->cancelling = true;
+    status->download_active = false;
+    status->downloaded = false;
+    status->status = JW_UPDATE_STATUS_CANCELLED;
+    jw__set_message(status, "%s", JW_UI("Update download cancelled"));
+    return 0;
+}
+
+void jw_update_download_job_wait(jw_update_download_job *job) {
+    if (!job || !job->active) {
+        return;
+    }
+    atomic_store_explicit(&job->cancel, true, memory_order_relaxed);
+    pthread_join(job->thread, NULL);
+    job->active = false;
+    job->cancelling = false;
 }
 
 static void *jw__update_check_worker(void *arg) {
     jw_update_check_job *job = (jw_update_check_job *)arg;
-    job->result = jw_update_check_github(&job->scratch, job->state_dir,
-                                         job->platform_id, job->channel,
-                                         job->scope);
+    job->result = jw_update_check_github(&job->scratch, job->channel, job->scope);
     atomic_store_explicit(&job->done, true, memory_order_release);
     return NULL;
 }
 
 /* Hand a finished job's result to the live status. A routine check replaces the
-   whole status. A release-list load only swaps in the options, so the selected
-   candidate and any download stay as they were. */
+   whole status. A release-list load only swaps in the lists and re-maps the
+   active plan's indices, so the selected candidate and any download stay. */
 static void jw__finish_check_job(jw_update_status *status,
                                  const jw_update_check_job *job) {
     if (job->scope == JW_UPDATE_SCOPE_LATEST) {
@@ -2156,20 +2260,57 @@ static void jw__finish_check_job(jw_update_status *status,
         return;
     }
 
-    memcpy(status->options, job->scratch.options, sizeof(status->options));
-    status->option_count = job->scratch.option_count;
+    bool had_leaf = status->plan.leaf >= 0 && status->plan.leaf < status->leaf_count;
+    jw_update_leaf prev_leaf;
+    memset(&prev_leaf, 0, sizeof(prev_leaf));
+    if (had_leaf) {
+        prev_leaf = status->leaves[status->plan.leaf];
+    }
+
+    bool had_os = status->plan.os >= 0 && status->plan.os < status->os_count;
+    jw_update_os prev_os;
+    memset(&prev_os, 0, sizeof(prev_os));
+    if (had_os) {
+        prev_os = status->oses[status->plan.os];
+    }
+    bool had_selected = status->selected_option >= 0;
+
+    status->unit = job->scratch.unit;
+    memcpy(status->leaves, job->scratch.leaves, sizeof(status->leaves));
+    status->leaf_count = job->scratch.leaf_count;
+    memcpy(status->oses, job->scratch.oses, sizeof(status->oses));
+    status->os_count = job->scratch.os_count;
     status->options_complete = job->scratch.options_complete;
     if (!status->options_complete) {
         jw__set_message(status, "%s", JW_UI("Some releases could not be loaded"));
     }
+
+    status->plan.leaf = -1;
     status->selected_option = -1;
-    for (int i = 0; i < status->option_count; i++) {
-        const jw_update_option *option = &status->options[i];
-        if (status->release_id[0] &&
-            strcmp(option->release_id, status->release_id) == 0 &&
-            strcmp(option->artifact_name, status->artifact_name) == 0) {
-            status->selected_option = i;
-            break;
+    if (had_leaf) {
+        for (int i = 0; i < status->leaf_count; i++) {
+            if (jw_update_leaf_version_cmp(status->leaves[i].version,
+                                           prev_leaf.version) == 0 &&
+                status->leaves[i].build == prev_leaf.build &&
+                strcmp(status->leaves[i].file.name, prev_leaf.file.name) == 0) {
+                status->plan.leaf = i;
+                if (had_selected) {
+                    status->selected_option = i;
+                }
+                break;
+            }
+        }
+    }
+
+    status->plan.os = -1;
+    if (had_os) {
+        for (int i = 0; i < status->os_count; i++) {
+            if (strcmp(status->oses[i].manifest_sha256,
+                       prev_os.manifest_sha256) == 0 &&
+                strcmp(status->oses[i].file.name, prev_os.file.name) == 0) {
+                status->plan.os = i;
+                break;
+            }
         }
     }
 }
@@ -2184,7 +2325,6 @@ void jw_update_check_job_init(jw_update_check_job *job) {
 
 int jw_update_check_start(jw_update_status *status,
                           jw_update_check_job *job,
-                          const char *state_dir,
                           jw_update_channel channel,
                           jw_update_check_scope scope) {
     if (!status || !job) {
@@ -2202,23 +2342,16 @@ int jw_update_check_start(jw_update_status *status,
     }
 
     /* Seed the worker's scratch from the live status so fields the check does not
-       touch are preserved when we copy it back. */
+       touch (config, last receipt) are preserved when we copy it back. */
     job->scratch = *status;
     atomic_store_explicit(&job->done, false, memory_order_relaxed);
     job->result = 0;
     job->channel = channel;
     job->scope = scope;
     job->queued_all = false;
-    jw__copy_string(job->state_dir, sizeof(job->state_dir),
-                    state_dir ? state_dir : "");
-    jw__copy_string(job->platform_id, sizeof(job->platform_id),
-                    status->platform_id);
 
     if (pthread_create(&job->thread, NULL, jw__update_check_worker, job) != 0) {
-        /* Threading failed: fall back to a synchronous check so the feature still
-           works. This blocks (the old behaviour) but is not a regression. */
-        job->result = jw_update_check_github(&job->scratch, job->state_dir,
-                                             job->platform_id, channel, scope);
+        job->result = jw_update_check_github(&job->scratch, channel, scope);
         jw__finish_check_job(status, job);
         return 0;
     }
@@ -2228,9 +2361,8 @@ int jw_update_check_start(jw_update_status *status,
         status->options_loading = true;
     } else {
         status->status = JW_UPDATE_STATUS_CHECKING;
-        /* The check replaces the options with the newest release alone. Until
-           it lands, don't let the picker take the previous list as complete:
-           asking for the full list now has to queue a load behind this check. */
+        /* Until the routine check lands, don't let the picker take the previous
+           list as complete: asking for the full list now has to queue behind it. */
         status->options_complete = false;
         jw__set_message(status, "%s", JW_UI("Checking for updates"));
     }
@@ -2243,7 +2375,7 @@ void jw_update_check_poll(jw_update_status *status,
         !atomic_load_explicit(&job->done, memory_order_acquire)) {
         return;
     }
-    pthread_join(job->thread, NULL);  /* makes the worker's writes visible */
+    pthread_join(job->thread, NULL);   /* makes the worker's writes visible */
     jw__finish_check_job(status, job);
     job->active = false;
     atomic_store_explicit(&job->done, false, memory_order_relaxed);
@@ -2251,10 +2383,7 @@ void jw_update_check_poll(jw_update_status *status,
     if (job->queued_all) {
         job->queued_all = false;
         if (!status->options_complete) {
-            char state_dir[JW_UPDATE_PATH_MAX];
-            jw__copy_string(state_dir, sizeof(state_dir), job->state_dir);
-            jw_update_check_start(status, job, state_dir, job->channel,
-                                  JW_UPDATE_SCOPE_ALL);
+            jw_update_check_start(status, job, job->channel, JW_UPDATE_SCOPE_ALL);
         }
     }
 }
@@ -2269,465 +2398,42 @@ void jw_update_check_job_wait(jw_update_check_job *job) {
     atomic_store_explicit(&job->done, false, memory_order_relaxed);
 }
 
-int jw_update_download_cancel(jw_update_status *status,
-                              jw_update_download_job *job) {
-    if (!status || !job || !job->active || job->pid <= 0) {
-        if (status) {
-            jw__set_message(status, "%s", JW_UI("No update download is active"));
-        }
-        return -1;
-    }
-
-    kill(job->pid, SIGTERM);
-    int child_status = 0;
-    for (int attempt = 0; attempt < 5; attempt++) {
-        pid_t waited = waitpid(job->pid, &child_status, WNOHANG);
-        if (waited == job->pid || (waited < 0 && errno == ECHILD)) {
-            break;
-        }
-        usleep(50000);
-    }
-    if (kill(job->pid, 0) == 0) {
-        kill(job->pid, SIGKILL);
-        waitpid(job->pid, &child_status, 0);
-    }
-
-    unlink(job->tmp_path);
-    job->active = false;
-    status->download_active = false;
-    status->downloaded = false;
-    status->status = JW_UPDATE_STATUS_CANCELLED;
-    jw__set_message(status, "%s", JW_UI("Update download cancelled"));
-    return 0;
-}
-
-void jw_update_install_job_init(jw_update_install_job *job) {
-    if (!job) {
-        return;
-    }
-    memset(job, 0, sizeof(*job));
-    job->pid = -1;
-}
-
-static int jw__write_json_file(const char *path, const cJSON *root) {
-    if (!path || !path[0] || !root) {
-        return -1;
-    }
-
-    char *text = cJSON_PrintUnformatted((cJSON *)root);
-    if (!text) {
-        return -1;
-    }
-
-    FILE *fp = fopen(path, "w");
-    if (!fp) {
-        cJSON_free(text);
-        return -1;
-    }
-
-    int ok = fputs(text, fp) >= 0 && fputc('\n', fp) != EOF;
-    if (fclose(fp) != 0) {
-        ok = 0;
-    }
-    cJSON_free(text);
-    return ok ? 0 : -1;
-}
-
-static int jw__write_install_result_file(const char *path,
-                                         const char *state,
-                                         const char *message,
-                                         const char *release_id) {
-    cJSON *root = cJSON_CreateObject();
-    if (!root) {
-        return -1;
-    }
-    cJSON_AddNumberToObject(root, "schema", 1);
-    cJSON_AddStringToObject(root, "product", "leaf");
-    cJSON_AddStringToObject(root, "operation", "install");
-    cJSON_AddStringToObject(root, "state", state ? state : "error");
-    cJSON_AddStringToObject(root, "message", message ? message : "");
-    if (release_id && release_id[0]) {
-        cJSON_AddStringToObject(root, "release_id", release_id);
-    }
-    cJSON_AddNumberToObject(root, "finished_at", (double)time(NULL));
-
-    int rc = jw__write_json_file(path, root);
-    cJSON_Delete(root);
-    return rc;
-}
-
-static const char *jw__env_or_empty(const char *name) {
-    const char *value = getenv(name);
-    return value ? value : "";
-}
-
-static int jw__write_install_request(jw_update_status *status,
-                                     const char *state_dir,
-                                     const char *sdcard_root,
-                                     const char *request_path,
-                                     const char *result_path) {
-    if (!status || !state_dir || !state_dir[0] ||
-        !sdcard_root || !sdcard_root[0] ||
-        !request_path || !request_path[0] ||
-        !result_path || !result_path[0]) {
-        return -1;
-    }
-
-    const char *trigger_file = status->handoff_trigger_file[0]
-        ? status->handoff_trigger_file
-        : "loong_upgrade";
-
-    cJSON *root = cJSON_CreateObject();
-    if (!root) {
-        return -1;
-    }
-
-    cJSON_AddNumberToObject(root, "schema", 1);
-    cJSON_AddStringToObject(root, "product", "leaf");
-    cJSON_AddStringToObject(root, "operation", "install");
-    cJSON_AddNumberToObject(root, "created_at", (double)time(NULL));
-    cJSON_AddStringToObject(root, "platform", status->platform_id);
-    cJSON_AddStringToObject(root, "release_id", status->release_id);
-    cJSON_AddStringToObject(root, "version",
-                            status->version[0] ? status->version : status->release_id);
-    cJSON_AddStringToObject(root, "state_dir", state_dir);
-    cJSON_AddStringToObject(root, "sdcard_root", sdcard_root);
-    cJSON_AddStringToObject(root, "runtime_path", jw__env_or_empty("UMRK_RUNTIME_PATH"));
-    cJSON_AddStringToObject(root, "logs_path", jw__env_or_empty("LOGS_PATH"));
-    cJSON_AddStringToObject(root, "marker_path", jw__env_or_empty("UMRK_MARKER_PATH"));
-    cJSON_AddStringToObject(root, "request_path", request_path);
-    cJSON_AddStringToObject(root, "result_path", result_path);
-    cJSON_AddNumberToObject(root, "managed_apps_count", status->managed_apps_count);
-    cJSON_AddNumberToObject(root, "migrations_count", status->migrations_count);
-
-    cJSON *artifact = cJSON_CreateObject();
-    cJSON_AddStringToObject(artifact, "kind", status->artifact_kind);
-    cJSON_AddStringToObject(artifact, "name", status->artifact_name);
-    cJSON_AddStringToObject(artifact, "path", status->download_path);
-    cJSON_AddStringToObject(artifact, "sha256", status->artifact_sha256);
-    cJSON_AddNumberToObject(artifact, "size", (double)status->artifact_size);
-    cJSON_AddNumberToObject(artifact, "installed_size", (double)status->installed_size);
-    cJSON_AddItemToObject(root, "artifact", artifact);
-
-    cJSON *handoff = cJSON_CreateObject();
-    cJSON_AddStringToObject(handoff, "type", status->handoff_type);
-    cJSON_AddStringToObject(handoff, "completion", status->handoff_completion);
-    cJSON_AddStringToObject(handoff, "trigger_file", trigger_file);
-    cJSON_AddItemToObject(root, "handoff", handoff);
-
-    int rc = jw__write_json_file(request_path, root);
-    cJSON_Delete(root);
-    return rc;
-}
-
-static void jw__read_install_result(jw_update_status *status,
-                                    const char *result_path,
-                                    int runner_status) {
-    if (!status) {
-        return;
-    }
-
-    char error[128];
-    char *text = jw__read_text_file(result_path, error, sizeof(error));
-    if (!text) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        status->install_armed = false;
-        jw__copy_string(status->install_result_state,
-                        sizeof(status->install_result_state), "error");
-        status->install_result_release_id[0] = '\0';
-        jw__copy_string(status->install_result_message,
-                        sizeof(status->install_result_message),
-                        "Update runner did not write a result file");
-        jw__set_install_message(status, "result_missing",
-                                "%s", JW_UI("Update runner did not write a result file"));
-        jw__set_message(status, "%s", status->install_message);
-        return;
-    }
-
-    cJSON *root = cJSON_Parse(text);
-    free(text);
-    if (!cJSON_IsObject(root)) {
-        if (root) {
-            cJSON_Delete(root);
-        }
-        status->status = JW_UPDATE_STATUS_ERROR;
-        status->install_armed = false;
-        jw__copy_string(status->install_result_state,
-                        sizeof(status->install_result_state), "error");
-        status->install_result_release_id[0] = '\0';
-        jw__copy_string(status->install_result_message,
-                        sizeof(status->install_result_message),
-                        "Update runner result was not valid JSON");
-        jw__set_install_message(status, "result_invalid",
-                                "%s", JW_UI("Update runner result was not valid JSON"));
-        jw__set_message(status, "%s", status->install_message);
-        return;
-    }
-
-    const char *state = jw__json_string(root, "state");
-    const char *message = jw__json_string(root, "message");
-    const char *release_id = jw__json_string(root, "release_id");
-    if (!state || !state[0]) {
-        state = "error";
-    }
-    if (!message) {
-        message = "";
-    }
-    if (!release_id) {
-        release_id = status->release_id;
-    }
-    jw__copy_string(status->install_result_state,
-                    sizeof(status->install_result_state), state);
-    jw__copy_string(status->install_result_release_id,
-                    sizeof(status->install_result_release_id), release_id);
-    jw__copy_string(status->install_result_message,
-                    sizeof(status->install_result_message),
-                    message[0] ? message : state);
-
-    if ((strcmp(state, "armed") == 0 || strcmp(state, "installed") == 0) &&
-        WIFEXITED(runner_status) && WEXITSTATUS(runner_status) == 0) {
-        status->status = JW_UPDATE_STATUS_ARMED;
-        status->install_armed = true;
-        jw__set_install_message(status, state, "%s",
-                                message[0] ? message : JW_UI("Restart to finish installing"));
-        jw__set_message(status, "%s", status->install_message);
-    } else {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        status->install_armed = false;
-        jw__set_install_message(status, state, "%s",
-                                message[0] ? message : JW_UI("Update install could not be prepared"));
-        jw__set_message(status, "%s", status->install_message);
-    }
-
-    cJSON_Delete(root);
-}
-
-static void jw__read_install_progress(jw_update_status *status,
-                                      const char *result_path) {
-    if (!status || !result_path || !result_path[0]) {
-        return;
-    }
-
-    char error[128];
-    char *text = jw__read_text_file(result_path, error, sizeof(error));
-    if (!text) {
-        return;
-    }
-
-    cJSON *root = cJSON_Parse(text);
-    free(text);
-    if (!cJSON_IsObject(root)) {
-        if (root) {
-            cJSON_Delete(root);
-        }
-        return;
-    }
-
-    const char *state = jw__json_string(root, "state");
-    const char *message = jw__json_string(root, "message");
-    const char *release_id = jw__json_string(root, "release_id");
-    if (!state || !state[0]) {
-        state = "installing";
-    }
-    if (!message || !message[0]) {
-        message = state;
-    }
-    if (!release_id) {
-        release_id = status->release_id;
-    }
-
-    jw__copy_string(status->install_result_state,
-                    sizeof(status->install_result_state), state);
-    jw__copy_string(status->install_result_release_id,
-                    sizeof(status->install_result_release_id), release_id);
-    jw__copy_string(status->install_result_message,
-                    sizeof(status->install_result_message), message);
-    jw__copy_string(status->install_result_path,
-                    sizeof(status->install_result_path), result_path);
-    status->status = JW_UPDATE_STATUS_INSTALLING;
-    status->install_active = true;
-    status->install_armed = false;
-    jw__set_install_message(status, "installing", "%s", message);
-    jw__set_message(status, "%s", status->install_message);
-
-    cJSON_Delete(root);
-}
-
-int jw_update_install_start(jw_update_status *status,
-                            jw_update_install_job *job,
-                            const char *state_dir,
-                            const char *sdcard_root,
-                            const char *runner_path) {
-    if (!status || !job) {
-        return -1;
-    }
-    if (job->active) {
-        jw__set_message(status, "%s", JW_UI("Update install is already in progress"));
-        return 0;
-    }
-    if (!status->install_ready) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update is not ready to install"));
-        return -1;
-    }
-    if (!runner_path || !runner_path[0] || access(runner_path, X_OK) != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update runner is not available"));
-        return -1;
-    }
-
-    char update_dir[PATH_MAX];
-    if (!jw__update_dir(update_dir, sizeof(update_dir), state_dir)) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Cannot prepare update state directory"));
-        return -1;
-    }
-
-    char request_path[JW_UPDATE_PATH_MAX];
-    char result_path[JW_UPDATE_PATH_MAX];
-    if (!jw__join_path(request_path, sizeof(request_path),
-                       update_dir, "install-request.json") ||
-        !jw__join_path(result_path, sizeof(result_path),
-                       update_dir, "install-result.json")) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Update install state path is too long"));
-        return -1;
-    }
-
-    unlink(result_path);
-    if (jw__write_install_request(status, state_dir, sdcard_root,
-                                  request_path, result_path) != 0) {
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "%s", JW_UI("Cannot write update install request"));
-        return -1;
-    }
-    jw__write_install_result_file(result_path, "starting",
-                                  "Preparing update install",
-                                  status->release_id);
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        jw__write_install_result_file(result_path, "error",
-                                      JW_UI("Cannot start update runner"),
-                                      status->release_id);
-        status->status = JW_UPDATE_STATUS_ERROR;
-        jw__set_message(status, "Cannot start update runner: %s", strerror(errno));
-        return -1;
-    }
-    if (pid == 0) {
-        execl(runner_path, runner_path, "--request", request_path, (char *)NULL);
-        _exit(127);
-    }
-
-    job->active = true;
-    job->pid = pid;
-    jw__copy_string(job->request_path, sizeof(job->request_path), request_path);
-    jw__copy_string(job->result_path, sizeof(job->result_path), result_path);
-    jw__copy_string(status->install_request_path,
-                    sizeof(status->install_request_path), request_path);
-    jw__copy_string(status->install_result_path,
-                    sizeof(status->install_result_path), result_path);
-    jw__copy_string(status->install_result_state,
-                    sizeof(status->install_result_state), "starting");
-    jw__copy_string(status->install_result_release_id,
-                    sizeof(status->install_result_release_id),
-                    status->release_id);
-    jw__copy_string(status->install_result_message,
-                    sizeof(status->install_result_message),
-                    "Preparing update install");
-    status->install_active = true;
-    status->install_armed = false;
-    status->status = JW_UPDATE_STATUS_INSTALLING;
-    jw__set_install_message(status, "installing",
-                            "%s", JW_UI("Preparing update install"));
-    jw__set_message(status, "%s", status->install_message);
-    return 0;
-}
-
-void jw_update_install_poll(jw_update_status *status,
-                            jw_update_install_job *job) {
-    if (!status || !job || !job->active || job->pid <= 0) {
-        return;
-    }
-
-    int child_status = 0;
-    pid_t waited = waitpid(job->pid, &child_status, WNOHANG);
-    if (waited == 0) {
-        status->install_active = true;
-        if (status->status != JW_UPDATE_STATUS_INSTALLING) {
-            status->status = JW_UPDATE_STATUS_INSTALLING;
-        }
-        jw__read_install_progress(status, job->result_path);
-        return;
-    }
-    if (waited < 0) {
-        if (errno == ECHILD) {
-            job->active = false;
-            status->install_active = false;
-            status->status = JW_UPDATE_STATUS_ERROR;
-            jw__copy_string(status->install_result_state,
-                            sizeof(status->install_result_state), "error");
-            status->install_result_release_id[0] = '\0';
-            jw__copy_string(status->install_result_message,
-                            sizeof(status->install_result_message),
-                            "Update runner process disappeared");
-            jw__set_install_message(status, "runner_missing",
-                                    "%s", JW_UI("Update runner process disappeared"));
-            jw__set_message(status, "%s", status->install_message);
-        }
-        return;
-    }
-
-    job->active = false;
-    status->install_active = false;
-    jw__read_install_result(status, job->result_path, child_status);
-}
-
 int jw_update_install_preflight(jw_update_status *status,
-                                const char *state_dir,
-                                const char *install_root,
                                 bool device_idle,
                                 int battery_percent,
                                 int charging,
                                 bool confirm_unknown_battery) {
-    (void)state_dir;
     if (!status) {
         return -1;
     }
 
     jw__clear_install_preflight(status);
-    status->install_idle = device_idle;
     status->install_battery_percent = battery_percent;
     status->install_charging = charging;
 
+    /* The downloaded files are already on the card, so exclude their sizes from
+       the plan's room requirement. */
     long long required = 0;
-    if (status->artifact_size > 0) {
-        if (status->installed_size > 0) {
-            required = status->artifact_size + status->installed_size +
-                       JW_UPDATE_INSTALL_HEADROOM_BYTES;
-        } else {
-            required = (2LL * status->artifact_size) +
-                       JW_UPDATE_INSTALL_HEADROOM_BYTES;
+    if (status->plan.what != JW_UPDATE_NOTHING) {
+        long long room = jw_update_plan_room(&status->plan,
+                                             status->leaves, status->oses);
+        long long file_sizes = jw__plan_file_sizes(status);
+        required = room - file_sizes;
+        if (required < 0) {
+            required = 0;
         }
     }
     status->install_required_free = required;
 
     struct statvfs fs;
-    if (install_root && install_root[0] && statvfs(install_root, &fs) == 0) {
+    if (status->config.card[0] && statvfs(status->config.card, &fs) == 0) {
         status->install_available_free =
             (long long)fs.f_bavail * (long long)fs.f_frsize;
     } else {
         status->install_available_free = -1;
     }
 
-    if (status->install_active) {
-        status->install_blocked = true;
-        jw__set_install_message(status, "install_active",
-                                "%s", JW_UI("Update install is already in progress"));
-        return 0;
-    }
-
-    if (status->install_armed) {
+    if (status->install_armed || status->status == JW_UPDATE_STATUS_ARMED) {
         status->install_blocked = true;
         jw__set_install_message(status, "restart_needed",
                                 "%s", JW_UI("Restart to finish installing"));
@@ -2741,56 +2447,34 @@ int jw_update_install_preflight(jw_update_status *status,
         return 0;
     }
 
-    if (!status->downloaded || !status->download_path[0]) {
+    const jw_update_file *plan_files[2];
+    int file_count = 0;
+    if (!status->downloaded || !jw__plan_files(status, plan_files, &file_count)) {
         status->install_blocked = true;
         jw__set_install_message(status, "not_downloaded",
                                 "%s", JW_UI("Update artifact has not been downloaded"));
         return 0;
     }
 
-    struct stat downloaded_st;
-    if (stat(status->download_path, &downloaded_st) != 0 ||
-        !S_ISREG(downloaded_st.st_mode)) {
+    jw_update_stage_paths paths = jw__stage_paths(&status->config);
+    char downloads_dir[JW_UPDATE_PATH_MAX];
+    if (!jw_update_downloads_dir(&paths, downloads_dir, sizeof(downloads_dir))) {
         status->install_blocked = true;
         jw__set_install_message(status, "download_missing",
                                 "%s", JW_UI("Downloaded update artifact is missing"));
         return 0;
     }
-
-    if (strcmp(status->artifact_kind, "sd_root_zip") != 0) {
-        status->install_blocked = true;
-        jw__set_install_message(status, "unsupported_artifact",
-                                JW_UI("Unsupported update artifact kind: %s"),
-                                status->artifact_kind[0] ? status->artifact_kind : "unknown");
-        return 0;
-    }
-
-    if (strcmp(status->handoff_type, "stock_loong_upgrade") == 0) {
-        if (strcmp(status->platform_id, "mlp1") != 0 ||
-            (status->handoff_completion[0] &&
-             strcmp(status->handoff_completion, "reboot") != 0)) {
+    for (int i = 0; i < file_count; i++) {
+        char path[JW_UPDATE_PATH_MAX];
+        struct stat st;
+        if (!jw__join_path(path, sizeof(path), downloads_dir, plan_files[i]->name) ||
+            stat(path, &st) != 0 || !S_ISREG(st.st_mode) ||
+            (plan_files[i]->size > 0 && st.st_size != plan_files[i]->size)) {
             status->install_blocked = true;
-            jw__set_install_message(status, "unsupported_handoff",
-                                    JW_UI("Unsupported stock update method for %s"),
-                                    status->platform_id[0] ? status->platform_id : "unknown");
+            jw__set_install_message(status, "download_missing",
+                                    "%s", JW_UI("Downloaded update artifact is missing"));
             return 0;
         }
-        if (status->handoff_trigger_file[0] &&
-            !jw__filename_safe(status->handoff_trigger_file)) {
-            status->install_blocked = true;
-            jw__set_install_message(status, "unsupported_handoff",
-                                    JW_UI("Unsafe stock update trigger: %s"),
-                                    status->handoff_trigger_file);
-            return 0;
-        }
-    } else if (strcmp(status->handoff_type, "direct_runner") != 0 &&
-               strcmp(status->handoff_type, "generic_runner") != 0 &&
-               strcmp(status->handoff_type, "jawaka_c_runner") != 0) {
-        status->install_blocked = true;
-        jw__set_install_message(status, "unsupported_handoff",
-                                JW_UI("Unsupported update install method: %s"),
-                                status->handoff_type[0] ? status->handoff_type : "unknown");
-        return 0;
     }
 
     if (!device_idle) {
@@ -2837,6 +2521,120 @@ int jw_update_install_preflight(jw_update_status *status,
     return 0;
 }
 
+int jw_update_install(jw_update_status *status) {
+    if (!status) {
+        return -1;
+    }
+    if (!status->install_ready || status->plan.what == JW_UPDATE_NOTHING) {
+        status->status = JW_UPDATE_STATUS_ERROR;
+        jw__set_message(status, "%s", JW_UI("Update is not ready to install"));
+        return -1;
+    }
+
+    jw_update_staged staged;
+    memset(&staged, 0, sizeof(staged));
+
+    if (status->plan.what == JW_UPDATE_LEAF || status->plan.what == JW_UPDATE_BOTH) {
+        if (status->plan.leaf < 0 || status->plan.leaf >= status->leaf_count) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update is not ready to install"));
+            return -1;
+        }
+        const jw_update_leaf *leaf = &status->leaves[status->plan.leaf];
+        staged.leaf = true;
+        staged.leaf_build = leaf->build;
+        staged.leaf_request = status->plan.leaf_request;
+        if (!jw__copy_checked(staged.leaf_file, sizeof(staged.leaf_file),
+                              leaf->file.name) ||
+            !jw__copy_checked(staged.leaf_version, sizeof(staged.leaf_version),
+                              leaf->version) ||
+            !jw__copy_checked(staged.leaf_from, sizeof(staged.leaf_from),
+                              status->unit.leaf_version)) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update install could not be prepared"));
+            return -1;
+        }
+    }
+
+    if (status->plan.what == JW_UPDATE_OS || status->plan.what == JW_UPDATE_BOTH) {
+        if (status->plan.os < 0 || status->plan.os >= status->os_count) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update is not ready to install"));
+            return -1;
+        }
+        const jw_update_os *os = &status->oses[status->plan.os];
+        staged.os = true;
+        if (!jw__copy_checked(staged.os_file, sizeof(staged.os_file),
+                              os->file.name) ||
+            !jw__copy_checked(staged.os_version, sizeof(staged.os_version),
+                              os->version) ||
+            !jw__copy_checked(staged.os_build, sizeof(staged.os_build),
+                              os->build) ||
+            !jw__copy_checked(staged.os_manifest_sha256,
+                              sizeof(staged.os_manifest_sha256),
+                              os->manifest_sha256) ||
+            !jw__copy_checked(staged.os_from, sizeof(staged.os_from),
+                              status->unit.os_version)) {
+            status->status = JW_UPDATE_STATUS_ERROR;
+            jw__set_message(status, "%s", JW_UI("Update install could not be prepared"));
+            return -1;
+        }
+    }
+
+    jw_update_stage_paths paths = jw__stage_paths(&status->config);
+    char error[JW_UPDATE_MESSAGE_MAX];
+    error[0] = '\0';
+    if (jw_update_arm(&paths, &staged, error, sizeof(error)) != 0) {
+        status->status = JW_UPDATE_STATUS_ERROR;
+        status->install_armed = false;
+        jw__set_message(status, "%s",
+                        error[0] ? error : JW_UI("Update install could not be prepared"));
+        return -1;
+    }
+
+    status->status = JW_UPDATE_STATUS_ARMED;
+    status->install_armed = true;
+    status->install_ready = false;
+    status->install_blocked = true;
+    status->install_needs_confirmation = false;
+    jw__set_install_message(status, "restart_needed", "%s",
+                            JW_UI("Restart to finish installing"));
+    jw__set_message(status, "%s", JW_UI("Restart to finish installing"));
+
+    if (!jw_update_receipt_read(&paths, &status->last)) {
+        memset(&status->last, 0, sizeof(status->last));
+        status->last.state = JW_UPDATE_RECEIPT_ARMED;
+        status->last.staged = staged;
+    }
+    jw__format_last_message(&status->last, status->last_message,
+                            sizeof(status->last_message));
+    return 0;
+}
+
+int jw_update_install_undo(jw_update_status *status) {
+    if (!status) {
+        return -1;
+    }
+    jw_update_stage_paths paths = jw__stage_paths(&status->config);
+    int rc = jw_update_disarm(&paths);
+    status->install_armed = false;
+    jw__clear_install_preflight(status);
+    if (status->downloaded) {
+        status->status = JW_UPDATE_STATUS_DOWNLOADED;
+        jw__set_message(status, "%s", JW_UI("Update downloaded and checked"));
+    } else {
+        status->status = JW_UPDATE_STATUS_IDLE;
+    }
+
+    memset(&status->last, 0, sizeof(status->last));
+    status->last_message[0] = '\0';
+    if (jw_update_receipt_read(&paths, &status->last)) {
+        jw__format_last_message(&status->last, status->last_message,
+                                sizeof(status->last_message));
+    }
+    return rc;
+}
+
 cJSON *jw_update_status_to_json(const jw_update_status *status) {
     cJSON *root = cJSON_CreateObject();
     if (!status) {
@@ -2848,97 +2646,99 @@ cJSON *jw_update_status_to_json(const jw_update_status *status) {
 
     cJSON_AddStringToObject(root, "type", "update-status");
     cJSON_AddStringToObject(root, "state", jw_update_status_name(status->status));
-    cJSON_AddStringToObject(root, "platform_id", status->platform_id);
-    cJSON_AddBoolToObject(root, "compatible", status->compatible);
-    cJSON_AddBoolToObject(root, "has_update", status->has_update);
+    cJSON_AddStringToObject(root, "platform_id", status->config.board);
     cJSON_AddStringToObject(root, "message", status->message);
-    cJSON_AddNumberToObject(root, "selected_option", status->selected_option);
     if (status->checked_at > 0) {
         cJSON_AddNumberToObject(root, "checked_at", (double)status->checked_at);
     } else {
         cJSON_AddNullToObject(root, "checked_at");
     }
-    jw__json_add_string_or_null(root, "source_manifest", status->source_manifest);
+    cJSON_AddBoolToObject(root, "has_update", status->has_update);
 
     cJSON *current = cJSON_CreateObject();
-    cJSON_AddBoolToObject(current, "unknown", status->current_unknown);
-    cJSON_AddNumberToObject(current, "schema", status->installed_schema);
-    jw__json_add_string_or_null(current, "release_id", status->current_release_id);
-    jw__json_add_string_or_null(current, "version", status->current_version);
+    jw__json_add_string_or_null(current, "leaf_version", status->unit.leaf_version);
+    jw__json_add_string_or_null(current, "os_version", status->unit.os_version);
+    jw__json_add_string_or_null(current, "os_build", status->unit.os_build);
+    cJSON_AddBoolToObject(current, "os_takes_files", status->unit.os_takes_files);
     cJSON_AddItemToObject(root, "current", current);
 
+    const jw_update_plan *plan = &status->plan;
+    bool has_leaf = plan->what == JW_UPDATE_LEAF || plan->what == JW_UPDATE_BOTH;
+    bool has_os = plan->what == JW_UPDATE_OS || plan->what == JW_UPDATE_BOTH;
+    int cand_leaf_idx = (plan->leaf >= 0 && plan->leaf < status->leaf_count)
+                            ? plan->leaf
+                            : ((plan->what == JW_UPDATE_OS && plan->leaf_later &&
+                                status->leaf_count > 0)
+                                   ? 0
+                                   : -1);
+    int cand_os_idx = (plan->os >= 0 && plan->os < status->os_count)
+                          ? plan->os
+                          : -1;
+    const jw_update_leaf *cand_leaf =
+        cand_leaf_idx >= 0 ? &status->leaves[cand_leaf_idx] : NULL;
+    const jw_update_os *cand_os =
+        cand_os_idx >= 0 ? &status->oses[cand_os_idx] : NULL;
+
+    const char *relation = "newer";
+    if (cand_leaf && (has_leaf || plan->what == JW_UPDATE_NOTHING)) {
+        relation = jw__leaf_relation(&status->unit, cand_leaf);
+    }
+
     cJSON *candidate = cJSON_CreateObject();
-    jw__json_add_string_or_null(candidate, "release_id", status->release_id);
-    jw__json_add_string_or_null(candidate, "version", status->version);
-    jw__json_add_string_or_null(candidate, "published_at", status->published_at);
-    jw__json_add_string_or_null(candidate, "notes_url", status->notes_url);
+    cJSON_AddStringToObject(candidate, "what", jw__what_name(plan->what));
+    jw__json_add_string_or_null(candidate, "leaf_version",
+                                cand_leaf ? cand_leaf->version : NULL);
+    jw__json_add_string_or_null(candidate, "os_version",
+                                cand_os ? cand_os->version : NULL);
+    jw__json_add_string_or_null(candidate, "os_name",
+                                cand_os ? cand_os->name : NULL);
+    cJSON_AddBoolToObject(candidate, "leaf_later", has_os && plan->leaf_later);
+    cJSON_AddStringToObject(candidate, "relation", relation);
+    cJSON_AddNumberToObject(candidate, "size", (double)jw__plan_file_sizes(status));
+    jw__json_add_string_or_null(candidate, "notes_url",
+                                (has_leaf && cand_leaf) ? cand_leaf->notes_url : NULL);
+    jw__json_add_string_or_null(candidate, "published_at",
+                                (has_leaf && cand_leaf) ? cand_leaf->published_at : NULL);
     cJSON_AddItemToObject(root, "candidate", candidate);
 
-    cJSON *artifact = cJSON_CreateObject();
-    jw__json_add_string_or_null(artifact, "kind", status->artifact_kind);
-    jw__json_add_string_or_null(artifact, "name", status->artifact_name);
-    jw__json_add_string_or_null(artifact, "sha256", status->artifact_sha256);
-    cJSON_AddNumberToObject(artifact, "size", (double)status->artifact_size);
-    cJSON_AddNumberToObject(artifact, "installed_size", (double)status->installed_size);
-    cJSON_AddItemToObject(root, "artifact", artifact);
+    cJSON_AddNumberToObject(root, "selected_option", status->selected_option);
 
-    cJSON *handoff = cJSON_CreateObject();
-    jw__json_add_string_or_null(handoff, "type", status->handoff_type);
-    jw__json_add_string_or_null(handoff, "completion", status->handoff_completion);
-    jw__json_add_string_or_null(handoff, "trigger_file",
-                                status->handoff_trigger_file);
-    cJSON_AddItemToObject(root, "handoff", handoff);
-
-    cJSON_AddNumberToObject(root, "managed_apps_count", status->managed_apps_count);
-    cJSON_AddNumberToObject(root, "migrations_count", status->migrations_count);
     cJSON *options = cJSON_CreateArray();
-    for (int i = 0; i < status->option_count && i < JW_UPDATE_MAX_OPTIONS; i++) {
-        const jw_update_option *option = &status->options[i];
+    for (int i = 0; i < status->leaf_count && i < JW_UPDATE_MAX_OPTIONS; i++) {
+        const jw_update_leaf *leaf = &status->leaves[i];
         cJSON *item = cJSON_CreateObject();
-        cJSON_AddNumberToObject(item, "index", option->index);
+        cJSON_AddNumberToObject(item, "index", i);
         cJSON_AddBoolToObject(item, "selected", i == status->selected_option);
-        cJSON_AddBoolToObject(item, "installed", option->installed);
-        jw__json_add_string_or_null(item, "release_id", option->release_id);
-        jw__json_add_string_or_null(item, "version", option->version);
-        jw__json_add_string_or_null(item, "published_at", option->published_at);
-        jw__json_add_string_or_null(item, "notes_url", option->notes_url);
-        jw__json_add_string_or_null(item, "artifact_kind", option->artifact_kind);
-        jw__json_add_string_or_null(item, "artifact_name", option->artifact_name);
-        cJSON_AddNumberToObject(item, "artifact_size",
-                                (double)option->artifact_size);
-        cJSON_AddNumberToObject(item, "installed_size",
-                                (double)option->installed_size);
+        cJSON_AddStringToObject(item, "relation",
+                                jw__leaf_relation(&status->unit, leaf));
+        cJSON_AddStringToObject(item, "version", leaf->version);
+        jw__json_add_string_or_null(item, "published_at", leaf->published_at);
+        jw__json_add_string_or_null(item, "notes_url", leaf->notes_url);
+        cJSON_AddNumberToObject(item, "size", (double)leaf->file.size);
         cJSON_AddItemToArray(options, item);
     }
     cJSON_AddItemToObject(root, "options", options);
     cJSON_AddBoolToObject(root, "options_complete", status->options_complete);
     cJSON_AddBoolToObject(root, "options_loading", status->options_loading);
-    jw__json_add_string_or_null(root, "recovery_name", status->recovery_name);
-    jw__json_add_string_or_null(root, "manifest_url", status->manifest_url);
-    jw__json_add_string_or_null(root, "artifact_url", status->artifact_url);
-    jw__json_add_string_or_null(root, "recovery_url", status->recovery_url);
-    cJSON_AddBoolToObject(root, "downloaded", status->downloaded);
-    cJSON_AddBoolToObject(root, "download_active", status->download_active);
-    cJSON_AddNumberToObject(root, "download_received",
-                            (double)status->download_received);
-    cJSON_AddNumberToObject(root, "download_total",
-                            (double)status->download_total);
+
+    cJSON *download = cJSON_CreateObject();
+    cJSON_AddBoolToObject(download, "done", status->downloaded);
+    cJSON_AddBoolToObject(download, "active", status->download_active);
+    cJSON_AddNumberToObject(download, "received", (double)status->download_received);
+    cJSON_AddNumberToObject(download, "total", (double)status->download_total);
     if (status->download_percent >= 0) {
-        cJSON_AddNumberToObject(root, "download_percent",
-                                status->download_percent);
+        cJSON_AddNumberToObject(download, "percent", status->download_percent);
     } else {
-        cJSON_AddNullToObject(root, "download_percent");
+        cJSON_AddNullToObject(download, "percent");
     }
-    jw__json_add_string_or_null(root, "download_path", status->download_path);
+    cJSON_AddItemToObject(root, "download", download);
 
     cJSON *install = cJSON_CreateObject();
     cJSON_AddBoolToObject(install, "ready", status->install_ready);
     cJSON_AddBoolToObject(install, "blocked", status->install_blocked);
     cJSON_AddBoolToObject(install, "needs_confirmation",
                           status->install_needs_confirmation);
-    cJSON_AddBoolToObject(install, "active", status->install_active);
     cJSON_AddBoolToObject(install, "armed", status->install_armed);
-    cJSON_AddBoolToObject(install, "idle", status->install_idle);
     cJSON_AddNumberToObject(install, "battery_percent",
                             status->install_battery_percent);
     cJSON_AddNumberToObject(install, "charging", status->install_charging);
@@ -2946,19 +2746,23 @@ cJSON *jw_update_status_to_json(const jw_update_status *status) {
                             (double)status->install_required_free);
     cJSON_AddNumberToObject(install, "available_free",
                             (double)status->install_available_free);
-    jw__json_add_string_or_null(install, "result_state",
-                                status->install_result_state);
-    jw__json_add_string_or_null(install, "result_release_id",
-                                status->install_result_release_id);
-    jw__json_add_string_or_null(install, "result_message",
-                                status->install_result_message);
-    jw__json_add_string_or_null(install, "request_path",
-                                status->install_request_path);
-    jw__json_add_string_or_null(install, "result_path",
-                                status->install_result_path);
     jw__json_add_string_or_null(install, "reason", status->install_reason);
     jw__json_add_string_or_null(install, "message", status->install_message);
     cJSON_AddItemToObject(root, "install", install);
+
+    cJSON *last = cJSON_CreateObject();
+    cJSON_AddStringToObject(last, "state",
+                            jw_update_receipt_state_name(status->last.state));
+    jw__json_add_string_or_null(last, "leaf_version",
+                                status->last.staged.leaf
+                                    ? status->last.staged.leaf_version
+                                    : NULL);
+    jw__json_add_string_or_null(last, "os_version",
+                                status->last.staged.os
+                                    ? status->last.staged.os_version
+                                    : NULL);
+    jw__json_add_string_or_null(last, "message", status->last_message);
+    cJSON_AddItemToObject(root, "last", last);
 
     return root;
 }

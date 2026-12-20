@@ -619,6 +619,10 @@ msgstr "Se está eliminando un juego. Intenta de nuevo cuando termine."
 msgid "A lighter handheld LCD grid with softer cell edges."
 msgstr "Una cuadrícula LCD portátil más ligera con bordes de celda más suaves."
 
+#: cmd/jawakad/main.c
+msgid "A restart or power off is already in progress"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid ""
 "A theme folder named %s is already on your SD card.\n"
@@ -1293,18 +1297,6 @@ msgstr "Cancelado"
 msgid "Cancelled before it started"
 msgstr "Cancelado antes de iniciar"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot copy update runner to runtime storage"
-msgstr "No se puede copiar el ejecutor de actualización al almacenamiento de ejecución"
-
-#: internal/update/update.c
-msgid "Cannot download update artifact"
-msgstr "No se puede descargar el archivo de actualización"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot extract update artifact"
-msgstr "No se puede extraer el archivo de actualización"
-
 #: internal/update/update.c
 msgid "Cannot fetch Leaf releases"
 msgstr "No se pueden obtener las versiones de Leaf"
@@ -1313,53 +1305,33 @@ msgstr "No se pueden obtener las versiones de Leaf"
 msgid "Cannot fetch release manifest"
 msgstr "No se puede obtener el manifiesto de la versión"
 
+#: internal/update/update.c
+msgid "Cannot fetch xylem releases"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Cannot load releases"
 msgstr "No se pueden cargar las versiones"
 
 #: internal/update/update.c
-msgid "Cannot move update download into place: %s"
-msgstr "No se puede mover la descarga de actualización a su lugar: %s"
+msgid "Cannot move update download into place"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Cannot prepare update download directory"
 msgstr "No se puede preparar el directorio de descarga de la actualización"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot prepare update for restart"
-msgstr "No se puede preparar la actualización para el reinicio"
-
 #: internal/update/update.c
 msgid "Cannot prepare update state directory"
 msgstr "No se puede preparar el directorio de estado de la actualización"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot promote update payload"
-msgstr "No se puede promover el contenido de la actualización"
-
-#: internal/update/update.c
-msgid "Cannot read update manifest"
-msgstr "No se puede leer el manifiesto de la actualización"
 
 #: internal/update/update.c
 msgid "Cannot start update download"
 msgstr "No se puede iniciar la descarga de la actualización"
 
 #: internal/update/update.c
-msgid "Cannot start update runner"
-msgstr "No se puede iniciar el ejecutor de la actualización"
-
-#: internal/update/update.c
-msgid "Cannot start update runner: %s"
-msgstr "No se puede iniciar el ejecutor de la actualización: %s"
-
-#: internal/update/update.c
 msgid "Cannot verify update artifact"
 msgstr "No se puede verificar el archivo de actualización"
-
-#: internal/update/update.c
-msgid "Cannot write update install request"
-msgstr "No se puede escribir la solicitud de instalación de la actualización"
 
 #: internal/settings/timezones.c
 msgid "Cape Verde"
@@ -1509,10 +1481,6 @@ msgstr "Comando: %s"
 msgid "Commodore 64"
 msgstr "Commodore 64"
 
-#: internal/settings/settings.c
-msgid "Compatible releases"
-msgstr "Versiones compatibles"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Confirm"
 msgstr "Confirmar"
@@ -1600,10 +1568,6 @@ msgstr "Contribución rechazada — %s"
 #: cmd/jawaka-launcher/main.c
 msgid "Controller setup failed. Restart Leaf and try again."
 msgstr "Falló la configuración del control. Reinicia Leaf e intenta de nuevo."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Copying update to SD card"
-msgstr "Copiando actualización a la tarjeta SD"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Core"
@@ -1965,10 +1929,6 @@ msgstr "Descargar actualización primero"
 msgid "Downloaded"
 msgstr "Descargado"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Downloaded artifact failed final verification"
-msgstr "El archivo descargado falló la verificación final"
-
 #: internal/update/update.c
 msgid "Downloaded update SHA-256 does not match metadata"
 msgstr "El SHA-256 de la actualización descargada no coincide con los metadatos"
@@ -1984,10 +1944,6 @@ msgstr "El tamaño de la actualización descargada no coincide con los metadatos
 #: internal/settings/settings.c
 msgid "Downloading"
 msgstr "Descargando"
-
-#: internal/update/update.c
-msgid "Downloading %s"
-msgstr "Descargando %s"
 
 #: internal/launcher/system_names.c
 msgid "Dreamcast"
@@ -2052,10 +2008,6 @@ msgstr "¿Salir del modo de 5 juegos?"
 #: internal/settings/settings.c
 msgid "Extra Large"
 msgstr "Extra grande"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Extracting update files"
-msgstr "Extrayendo archivos de actualización"
 
 #: internal/settings/settings.c
 msgid "Failed"
@@ -2426,14 +2378,6 @@ msgstr "Información"
 msgid "Install"
 msgstr "Instalar"
 
-#: internal/settings/settings.c
-msgid "Install Again"
-msgstr "Instalar de nuevo"
-
-#: internal/settings/settings.c
-msgid "Install Leaf %s?"
-msgstr "¿Instalar Leaf %s?"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %.120s"
 msgstr "Instalación cancelada: %.120s"
@@ -2441,10 +2385,6 @@ msgstr "Instalación cancelada: %.120s"
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %s"
 msgstr "Instalación cancelada: %s"
-
-#: internal/settings/settings.c
-msgid "Install in progress"
-msgstr "Instalación en progreso"
 
 #: internal/settings/storage_ui.c
 msgid ""
@@ -2497,10 +2437,6 @@ msgstr "El tema instalado no está en la tarjeta primaria"
 #: cmd/jawaka-launcher/main.c
 msgid "Installed version: %s"
 msgstr "Versión instalada: %s"
-
-#: internal/settings/settings.c
-msgid "Installing"
-msgstr "Instalando"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Installing Pak Rat app"
@@ -2643,10 +2579,6 @@ msgid "Last update: %s"
 msgstr "Última actualización: %s"
 
 #: internal/settings/settings.c
-msgid "Last: %s"
-msgstr "Último: %s"
-
-#: internal/settings/settings.c
 msgid "Later"
 msgstr "Más tarde"
 
@@ -2675,10 +2607,6 @@ msgid "Leaf"
 msgstr "Leaf"
 
 #: internal/update/update.c
-msgid "Leaf %s downloaded and verified"
-msgstr "Leaf %s descargado y verificado"
-
-#: internal/update/update.c
 msgid "Leaf %s installed"
 msgstr "Leaf %s instalado"
 
@@ -2689,10 +2617,6 @@ msgstr "Leaf %s ya está instalado"
 #: internal/update/update.c
 msgid "Leaf %s is available"
 msgstr "Leaf %s está disponible"
-
-#: internal/update/update.c
-msgid "Leaf %s is available; installed release is unknown"
-msgstr "Leaf %s está disponible; la versión instalada es desconocida"
 
 #: internal/update/update.c
 msgid "Leaf %s selected"
@@ -2821,10 +2745,6 @@ msgstr "Cargando vista previa"
 #: internal/settings/settings.c
 msgid "Loading releases..."
 msgstr "Cargando versiones..."
-
-#: internal/update/update.c
-msgid "Local manifest artifact URL must use HTTPS"
-msgstr "La URL del archivo del manifiesto local debe usar HTTPS"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Lock"
@@ -3034,10 +2954,6 @@ msgstr "No hay app seleccionada"
 msgid "No apps found"
 msgstr "No se encontraron apps"
 
-#: internal/update/update.c
-msgid "No compatible Leaf update metadata found"
-msgstr "No se encontraron metadatos de actualización de Leaf compatibles"
-
 #: internal/discovery/delete.c
 msgid "No deletion plan"
 msgstr "Sin plan de eliminación"
@@ -3173,10 +3089,6 @@ msgstr "No se ha realizado ninguna búsqueda de actualizaciones"
 #: internal/update/update.c
 msgid "No update download is active"
 msgstr "No hay ninguna descarga de actualización activa"
-
-#: internal/update/update.c
-msgid "No update manifest path was provided"
-msgstr "No se proporcionó la ruta del manifiesto de actualización"
 
 #: internal/settings/settings.c
 msgid "No update release selected"
@@ -3499,10 +3411,6 @@ msgid "Pick at least one game"
 msgstr "Elige al menos un juego"
 
 #: internal/settings/settings.c
-msgid "Pick installed Leaf %s again?"
-msgstr "¿Elegir Leaf %s instalado de nuevo?"
-
-#: internal/settings/settings.c
 msgid "Pick older Leaf %s?"
 msgstr "¿Elegir una versión más antigua de Leaf %s?"
 
@@ -3513,10 +3421,6 @@ msgstr "Fijar al principio"
 #: cmd/jawaka-launcher/main.c
 msgid "Pinned to the top of this list."
 msgstr "Fijado al principio de esta lista."
-
-#: internal/update/update.c
-msgid "Platform artifact metadata is incomplete"
-msgstr "Los metadatos del archivo de la plataforma están incompletos"
 
 #: internal/settings/settings.c
 msgid "Play"
@@ -3605,17 +3509,9 @@ msgstr ""
 "Prefiere esto sobre Píxeles Nítidos cuando el desplazamiento no entero "
 "Parpadeé visiblemente."
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Preparing restart step"
-msgstr "Preparando paso de reinicio"
-
 #: cmd/jawaka-osd/game_launch.c
 msgid "Preparing to save"
 msgstr "Preparando para guardar"
-
-#: internal/update/update.c
-msgid "Preparing update install"
-msgstr "Preparando instalación de actualización"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Press L1 then R1 to keep"
@@ -3633,10 +3529,6 @@ msgstr "Presiona Menú de nuevo"
 msgid "Previous page"
 msgstr "Página anterior"
 
-#: internal/settings/settings.c
-msgid "Primary Slot"
-msgstr "Ranura primaria"
-
 #: cmd/jawaka-menu/main.c
 msgid "Profile"
 msgstr "Perfil"
@@ -3644,14 +3536,6 @@ msgstr "Perfil"
 #: cmd/jawaka-launcher/main.c
 msgid "Progress stored inside a writable game image is erased with that image."
 msgstr "El progreso guardado dentro de una imagen de juego escribible se borrará con esa imagen."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting launcher update"
-msgstr "Promoviendo actualización del lanzador"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting managed apps"
-msgstr "Promoviendo apps administradas"
 
 #: internal/settings/settings.c
 msgid "Queue full: queued %d of %d"
@@ -3809,18 +3693,6 @@ msgstr "Rechazado - usuario o contraseña incorrectos"
 #: internal/settings/settings.c
 msgid "Release"
 msgstr "Versión"
-
-#: internal/update/update.c
-msgid "Release %s does not support %s"
-msgstr "La versión %s no es compatible con %s"
-
-#: internal/update/update.c
-msgid "Release %s requires a newer updater"
-msgstr "La versión %s requiere un actualizador más reciente"
-
-#: internal/update/update.c
-msgid "Release is missing an update asset"
-msgstr "Falta el archivo de actualización en la versión"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Release the power button"
@@ -4631,10 +4503,6 @@ msgstr "El servicio aún se está deteniendo"
 msgid "Service status unavailable"
 msgstr "Estado del servicio no disponible"
 
-#: cmd/jawakad/main.c
-msgid "Service supervisor unavailable; update not started"
-msgstr "Supervisor del servicio no disponible; actualización no iniciada"
-
 #: internal/settings/settings.c
 msgid "Service unavailable"
 msgstr "Servicio no disponible"
@@ -4994,10 +4862,6 @@ msgstr "La sincronización requiere atención.\n\nQuedaron %d elementos (%s) cua
 #: cmd/jawaka-launcher/main.c
 msgid "Sync needs attention.\n\nSyncthing could not be verified stopped. Play anyway will retry the safe stop; Leaf will not launch until Syncthing is stopped."
 msgstr "La sincronización requiere atención.\n\nNo se pudo verificar si Syncthing se detuvo. Jugar de todos modos reintentará la detención segura; Leaf no iniciará hasta que Syncthing se detenga."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Syncing update files"
-msgstr "Sincronizando archivos de actualización"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Syncthing card setup needs attention.\n\nLeaf could not match this game's card to its Saves and States folders. Review Cards and Folders in Syncthing."
@@ -5362,10 +5226,6 @@ msgstr ""
 "Para repararla, apaga tu dispositivo y comprueba la tarjeta en una "
 "computadora."
 
-#: cmd/jawakad/main.c
-msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
-msgstr ""
-
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "Tonga"
@@ -5616,30 +5476,6 @@ msgstr "Desfijar"
 msgid "Unpinned."
 msgstr "Desfijado."
 
-#: internal/update/update.c
-msgid "Unsafe stock update trigger: %s"
-msgstr "Disparador de actualización de fábrica no seguro: %s"
-
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "No compatible"
-
-#: internal/update/update.c
-msgid "Unsupported stock update method for %s"
-msgstr "Método de actualización de fábrica no compatible para %s"
-
-#: internal/update/update.c
-msgid "Unsupported update artifact kind: %s"
-msgstr "Tipo de archivo de actualización no compatible: %s"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Unsupported update install method"
-msgstr "Método de instalación de actualización no compatible"
-
-#: internal/update/update.c
-msgid "Unsupported update install method: %s"
-msgstr "Método de instalación de actualización no compatible: %s"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Up one level"
 msgstr "Subir un nivel"
@@ -5692,10 +5528,6 @@ msgstr "La descarga de la actualización aún está en progreso"
 msgid "Update download path is too long"
 msgstr "La ruta de descarga de la actualización es demasiado larga"
 
-#: internal/update/update.c
-msgid "Update download process disappeared"
-msgstr "El proceso de descarga de la actualización desapareció"
-
 #: internal/settings/settings.c
 msgid "Update install blocked"
 msgstr "Instalación de actualización bloqueada"
@@ -5712,18 +5544,6 @@ msgstr "No se pudo preparar la instalación de la actualización"
 msgid "Update install failed"
 msgstr "Falló la instalación de la actualización"
 
-#: internal/update/update.c
-msgid "Update install is already in progress"
-msgstr "La instalación de la actualización ya está en progreso"
-
-#: internal/update/update.c
-msgid "Update install state path is too long"
-msgstr "La ruta de estado de instalación de la actualización es demasiado larga"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Update installed"
-msgstr "Actualización instalada"
-
 #: internal/settings/settings.c
 msgid "Update is not ready to install"
 msgstr "La actualización no está lista para instalar"
@@ -5732,49 +5552,9 @@ msgstr "La actualización no está lista para instalar"
 msgid "Update is ready to install"
 msgstr "La actualización está lista para instalar"
 
-#: internal/update/update.c
-msgid "Update manifest is missing platforms"
-msgstr "Al manifiesto de actualización le faltan plataformas"
-
-#: internal/update/update.c
-msgid "Update manifest is missing release_id"
-msgstr "Al manifiesto de actualización le falta release_id"
-
-#: internal/update/update.c
-msgid "Update manifest is missing schema"
-msgstr "Al manifiesto de actualización le falta el esquema"
-
-#: internal/update/update.c
-msgid "Update manifest is not valid JSON"
-msgstr "El manifiesto de actualización no es un JSON válido"
-
-#: internal/update/update.c
-msgid "Update manifest product is not leaf"
-msgstr "El producto del manifiesto de actualización no es leaf"
-
 #: internal/settings/settings.c
 msgid "Update ready check failed"
 msgstr "Falló la comprobación de actualización lista"
-
-#: internal/update/update.c
-msgid "Update runner did not write a result file"
-msgstr "El ejecutor de la actualización no escribió un archivo de resultado"
-
-#: internal/update/update.c
-msgid "Update runner is not available"
-msgstr "El ejecutor de la actualización no está disponible"
-
-#: cmd/jawakad/main.c
-msgid "Update runner path is too long"
-msgstr "La ruta del ejecutor de la actualización es demasiado larga"
-
-#: internal/update/update.c
-msgid "Update runner process disappeared"
-msgstr "El proceso del ejecutor de la actualización desapareció"
-
-#: internal/update/update.c
-msgid "Update runner result was not valid JSON"
-msgstr "El resultado del ejecutor de la actualización no fue un JSON válido"
 
 #: internal/settings/settings.c
 msgid "Update selection canceled"
@@ -5797,12 +5577,160 @@ msgid "Update status unavailable"
 msgstr "Estado de actualización no disponible"
 
 #: internal/update/update.c
-msgid "Update temporary path is too long"
-msgstr "La ruta temporal de actualización es demasiado larga"
+msgid "xylem %s is available"
+msgstr "xylem %s está disponible"
 
 #: internal/update/update.c
-msgid "Update was prepared on the other SD slot; install again"
-msgstr "La actualización se preparó en la otra ranura SD; instala de nuevo"
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s y xylem %s están disponibles"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s está disponible. Vuelve a comprobar después para obtener Leaf %s."
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf y xylem están actualizados"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "Todavía no hay versiones para este dispositivo"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "Leaf %s seleccionado, con xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s necesita un xylem más reciente"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s necesita un Leaf más reciente"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s es demasiado antiguo para este xylem"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "Esta tarjeta no puede recibir actualizaciones de xylem. Flashéala de nuevo para obtenerlas."
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "Una actualización de xylem aún está a prueba. Reinicia y vuelve a comprobar."
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "Actualiza xylem primero para reinstalar Leaf o volver a una versión anterior"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "Descargando la actualización"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "Actualización descargada y comprobada"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "xylem %s instalado"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Leaf %s y xylem %s instalados"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "Se rechazó xylem %s. El archivo xylem.log en la tarjeta indica el motivo."
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s no inició, así que se restauró la versión anterior"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s aún no está instalado. Reinicia para intentarlo de nuevo."
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "No se instaló xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "No se instaló Leaf %s: su archivo estaba dañado"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "No se instaló Leaf %s. El archivo xylem.log en la tarjeta indica el motivo."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "¿Instalar Leaf %s?\n\nEl dispositivo se reiniciará para instalarlo. Esto toma unos minutos. Déjalo encendido."
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "¿Instalar xylem %s?\n\nEl dispositivo se reiniciará para instalarlo. Esto toma unos minutos. Déjalo encendido."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "¿Instalar Leaf %s y xylem %s?\n\nEl dispositivo se reiniciará para instalarlos. Esto toma unos minutos. Déjalo encendido."
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "La solicitud de actualización no es válida"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "Este xylem no puede volver a un Leaf anterior. Actualiza xylem primero."
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "Ya hay una actualización esperando un reinicio"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "La ruta de la actualización es demasiado larga"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "No se pudo acceder a la unidad LEAF"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "Falta el archivo de actualización descargado"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "No se pudo guardar el archivo de actualización en la unidad LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "No se pudo registrar la actualización en la unidad LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "No se pudieron mover los archivos de actualización anteriores"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "No se pudo escribir la solicitud de instalación"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "No se pudo mover la actualización a la unidad LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "No se pudo terminar de guardar la actualización en la unidad LEAF"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf no pudo reiniciar el dispositivo, así que no se instaló nada"
+
+#: internal/update/update.c
+msgid "Update temporary path is too long"
+msgstr "La ruta temporal de actualización es demasiado larga"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Updated %s"
@@ -5864,10 +5792,6 @@ msgstr "Vectrex"
 msgid "Verified"
 msgstr "Verificado"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Verifying downloaded update"
-msgstr "Verificando actualización descargada"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Version %.40s is missing from catalog history"
 msgstr "La versión %.40s falta en el historial del catálogo"
@@ -5885,12 +5809,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "La versión %s necesita Leaf %s o posterior."
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr "La versión %s requiere Leaf v%s — actualiza Leaf en Ajustes para obtenerla."
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "La versión %s necesita Leaf v%s. Consíguelo en Actualización del sistema."
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"
@@ -5979,10 +5899,6 @@ msgstr "WonderSwan Color"
 #: internal/scrape/scrape_catalog.c
 msgid "World"
 msgstr "Mundial"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Writing installed release marker"
-msgstr "Escribiendo marcador de versión instalada"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Wrong PIN, try again"
@@ -7094,10 +7010,6 @@ msgstr "falta el sistema en los metadatos"
 msgid "that scope"
 msgstr "ese alcance"
 
-#: internal/update/update.c
-msgid "this platform"
-msgstr "esta plataforma"
-
 #: internal/settings/settings.c
 msgid "today"
 msgstr "hoy"
@@ -7165,10 +7077,6 @@ msgstr "sistema no compatible"
 #: cmd/jawakad/main.c
 msgid "unsupported-platform"
 msgstr "plataforma no compatible"
-
-#: internal/update/update.c
-msgid "update"
-msgstr "actualización"
 
 #: internal/ipc/ipc_client.c
 msgid "update cancel failed"
@@ -7273,6 +7181,10 @@ msgstr "error en el volumen: daemon no disponible"
 #: internal/ipc/ipc_client.c
 msgid "volume: %d%%"
 msgstr "volumen: %d%%"
+
+#: internal/update/update.c
+msgid "xylem releases response was not a JSON array"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "yesterday"
