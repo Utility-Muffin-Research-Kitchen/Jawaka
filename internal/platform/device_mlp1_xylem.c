@@ -169,9 +169,6 @@ bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
         /* jawakad owns idle sleep directly; there is no separate power daemon
            auto-sleep timer to configure. */
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP:
-        /* Colour temperature stays off until a mainline DRM route (atomic
-           GAMMA_LUT or a compositor shader) is tested. */
-        case JW_PLATFORM_ACTION_SET_COLOR_TEMP:
         /* HDMI output switching is not implemented on xylem. */
         case JW_PLATFORM_ACTION_SET_HDMI_OUTPUT:
             return true;

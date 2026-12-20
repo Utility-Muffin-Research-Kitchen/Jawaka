@@ -72,6 +72,10 @@ msgstr "%d trò chơi %s"
 msgid "%d Hz"
 msgstr "%d Hz"
 
+#: internal/settings/settings.c
+msgid "%d K"
+msgstr "%d K"
+
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr ""
@@ -597,12 +601,28 @@ msgid "ADB unavailable"
 msgstr "ADB không khả dụng"
 
 #: internal/settings/settings.c
+msgid "Color Temperature"
+msgstr "Nhiệt độ màu"
+
+#: internal/settings/settings.c
+msgid "Color temperature change failed"
+msgstr "Đổi nhiệt độ màu không thành công"
+
+#: internal/settings/settings.c
+msgid "Color temperature unavailable on this platform"
+msgstr "Nhiệt độ màu không khả dụng trên phần cứng này"
+
+#: internal/settings/settings.c
 msgid "Couldn't turn ADB off"
 msgstr "Không thể tắt ADB"
 
 #: internal/settings/settings.c
 msgid "Couldn't turn ADB on"
 msgstr "Không thể bật ADB"
+
+#: internal/settings/settings.c
+msgid "Neutral"
+msgstr "Trung tính"
 
 #: internal/settings/settings.c
 msgid "Turn On"

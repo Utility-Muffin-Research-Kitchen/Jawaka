@@ -507,11 +507,58 @@ static int check_boot_resume(void) {
     return 0;
 }
 
+static bool text_cache_has(const char *want) {
+    for (int i = 0; i < cat__g.text_cache.count; ++i) {
+        if (strcmp(cat__g.text_cache.entries[i].text, want) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The Display page in a long-worded language at every font bump: a value
    reaches the renderer whole (no byte-truncated UTF-8 prefix), and nothing is
-   drawn outside the page's viewport. */
+   drawn outside the page's viewport. Then in English: row order and count
+   with and without the second-screen row, and Color Temperature readings. */
 static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
                               const char *platform) {
+    if (JW_DISPLAY_BRIGHTNESS != 0 ||
+        JW_DISPLAY_COLOR_TEMP != 1 ||
+        JW_DISPLAY_REFRESH_RATE != 2 ||
+        JW_DISPLAY_BFI != 3 ||
+        JW_DISPLAY_VOLUME != 4 ||
+        JW_DISPLAY_OUTPUT != 5 ||
+        JW_DISPLAY_TEST_SOUND != 6 ||
+        JW_DISPLAY_ROW_COUNT != 7 ||
+        JW_DISPLAY_BOTH_SCREENS != 7)
+        return fail("Display & Sound row order or count changed");
+
+    {
+        jw_settings_ui nav = {0};
+        char status[128] = "";
+        nav.open = true;
+        nav.screen = JW_SETTINGS_DISPLAY;
+        nav.both_screens_supported = false;
+        cat_list_state_init(&nav.display_list, JW_DISPLAY_ROW_COUNT);
+        for (int i = 0; i < JW_DISPLAY_ROW_COUNT; ++i) {
+            if (nav.display_list.cursor != i)
+                return fail("single-screen Display cursor missed a row");
+            jw_settings_ui_handle_button(&nav, CAT_BTN_DOWN, status, sizeof(status), NULL);
+        }
+        if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
+            return fail("single-screen Display cursor did not wrap after 7 rows");
+
+        nav.both_screens_supported = true;
+        nav.display_list.cursor = 0;
+        for (int i = 0; i < JW_DISPLAY_ROW_COUNT + 1; ++i) {
+            if (nav.display_list.cursor != i)
+                return fail("two-screen Display cursor missed a row");
+            jw_settings_ui_handle_button(&nav, CAT_BTN_DOWN, status, sizeof(status), NULL);
+        }
+        if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
+            return fail("two-screen Display cursor did not wrap after 8 rows");
+    }
+
     setenv("UMRK_PLATFORM_PATH", platform, 1);
     if (!jw_i18n_load("ru_RU")) return fail("could not load the Russian translation");
     for (int bump = 0; bump <= CAT_FONT_BUMP_MAX; ++bump) {
@@ -530,11 +577,7 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
         /* Measurement does not populate this cache: the full value must
            reach the renderer, rather than a byte-truncated UTF-8 prefix. */
         const char *expected = T("Unavailable");
-        bool rendered = false;
-        for (int j = 0; j < cat__g.text_cache.count; ++j)
-            if (!strcmp(cat__g.text_cache.entries[j].text, expected))
-                rendered = true;
-        if (!rendered) {
+        if (!text_cache_has(expected)) {
             fprintf(stderr, "settings-status-test: display page lost %s "
                             "at font bump %d\n", expected, bump);
             return 1;
@@ -551,6 +594,48 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
     }
     jw_i18n_shutdown();
     unsetenv("UMRK_PLATFORM_PATH");
+
+    /* Color Temperature row: plain "Unavailable" when not supported, "Neutral"
+       at 6500 K and "5000 K" otherwise; second-screen row only when supported. */
+    if (cat_set_font_bump(1) != CAT_OK) return fail("font bump reset failed");
+    {
+        jw_settings_ui ui = {0};
+        ui.open = true;
+        ui.screen = JW_SETTINGS_DISPLAY;
+        ui.refresh_rate_supported = true;
+        ui.refresh_rate_hz = 60;
+        ui.color_temp_supported = false;
+        ui.color_temp_kelvin = JW_PLATFORM_COLOR_TEMP_NEUTRAL_K;
+        ui.both_screens_supported = false;
+        cat_list_state_init(&ui.display_list, JW_DISPLAY_ROW_COUNT);
+        cat__text_cache_clear();
+        SDL_SetRenderDrawColor(renderer, 13, 29, 47, 255);
+        SDL_RenderClear(renderer);
+        jw_settings_ui_render(&ui, 12, 60, 936, 620);
+        if (!text_cache_has("Color Temperature") || !text_cache_has("Unavailable") ||
+            text_cache_has("Neutral") || text_cache_has("Use Both Screens"))
+            return fail("unsupported Color Temperature did not render Unavailable");
+
+        ui.color_temp_supported = true;
+        ui.color_temp_kelvin = JW_PLATFORM_COLOR_TEMP_NEUTRAL_K;
+        ui.both_screens_supported = true;
+        cat__text_cache_clear();
+        SDL_RenderClear(renderer);
+        jw_settings_ui_render(&ui, 12, 60, 936, 620);
+        if (!text_cache_has("Color Temperature") || !text_cache_has("Neutral") ||
+            text_cache_has("Unavailable") || !text_cache_has("Use Both Screens"))
+            return fail("neutral Color Temperature did not render Neutral and second-screen row");
+
+        ui.color_temp_kelvin = 5000;
+        ui.both_screens_supported = false;
+        cat__text_cache_clear();
+        SDL_RenderClear(renderer);
+        jw_settings_ui_render(&ui, 12, 60, 936, 620);
+        if (!text_cache_has("Color Temperature") || !text_cache_has("5000 K") ||
+            text_cache_has("Neutral") || text_cache_has("Unavailable") ||
+            text_cache_has("Use Both Screens"))
+            return fail("5000 K Color Temperature did not render 5000 K");
+    }
     return 0;
 }
 

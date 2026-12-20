@@ -14,11 +14,21 @@ static const char fake[] =
     "  echo \"rates=$(cat $T/rates 2> /dev/null)\"\n"
     "  echo rate=\n"
     "  echo running=\n"
+    "  echo future-key=ignored\n"
     "  [ ! -e $T/two-panels ] || { echo screens=1; echo screens-running=1; }\n"
+    "  [ ! -e $T/temp-offered ] || {\n"
+    "    echo \"temperature-applied=$(cat $T/temp-applied 2> /dev/null)\"\n"
+    "    echo \"temperature=$(cat $T/temp-chosen 2> /dev/null)\"\n"
+    "  }\n"
     "  ;;\n"
     "screens)\n"
     "  [ ! -e $T/refuse ] || { echo 'xylem-display: no data partition' >&2; exit 1; }\n"
     "  echo $2 > $T/screens-chosen\n"
+    "  ;;\n"
+    "temperature)\n"
+    "  [ $# -eq 1 ] && { cat $T/temp-chosen; exit 0; }\n"
+    "  [ ! -e $T/temp-refuse ] || { echo 'xylem-display: out of range' >&2; exit 1; }\n"
+    "  echo $2 > $T/temp-chosen\n"
     "  ;;\n"
     "restart) cat $T/screens-chosen > $T/display-screens ;;\n"
     "*) exit 2 ;;\n"
@@ -57,6 +67,22 @@ static void expect_one_screen(void) {
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+/* In a child, as above: an image without colour temperature, or no script. */
+static void expect_no_temperature(void) {
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        CHECK(!jw_xylem_display_temperature_offered());
+        CHECK(jw_xylem_display_temperature() == -1);
+        CHECK(jw_xylem_display_set_temperature(5500) == -1);
+        CHECK(jw_xylem_display_temperature() == -1);
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 int main(void) {
     t_init();
     CHECK(chdir(t_dir) == 0);
@@ -64,8 +90,9 @@ int main(void) {
     setenv("LEAF_XYLEM_DISPLAY_RATE", t_path("display-rate"), 1);
     setenv("LEAF_XYLEM_DISPLAY_SCREENS", t_path("display-screens"), 1);
 
-    /* One screen or two: an image without the script has no choice. */
+    /* One screen or two, and colour temperature: no script means no choice. */
     expect_one_screen();
+    expect_no_temperature();
 
     /* An image without the script, and no rate file. */
     expect_no_choice(NULL);
@@ -149,6 +176,38 @@ int main(void) {
     WAIT_FOR(jw_xylem_display_screens() == 2);
     CHECK(jw_xylem_display_set_screens(1) == 0);
     WAIT_FOR(jw_xylem_display_screens() == 1);
+
+    /* Colour temperature. An image whose info has no "temperature=" line:
+       not offered, and sets never reach the script. */
+    expect_no_temperature();
+    CHECK(!t_has("log", "temperature"));
+
+    /* Offered: info carries temperature= (after temperature-applied= and an
+       unknown key), kept without re-running the script on every read. */
+    t_write("temp-offered", "");
+    t_write("temp-applied", "5500\n");
+    t_write("temp-chosen", "5500\n");
+    CHECK(jw_xylem_display_temperature_offered());
+    CHECK(jw_xylem_display_temperature() == 5500);
+    t_write("log", "");
+    t_write("temp-chosen", "7000\n");
+    CHECK(jw_xylem_display_temperature() == 5500);
+    CHECK(t_read("log")[0] == '\0');
+
+    /* Set succeeds synchronously and updates the cached value. */
+    CHECK(jw_xylem_display_set_temperature(5000) == 0);
+    CHECK(t_has("log", "temperature 5000"));
+    CHECK(t_has("temp-chosen", "5000"));
+    CHECK(jw_xylem_display_temperature() == 5000);
+    CHECK(jw_xylem_display_set_temperature(6500) == 0);
+    CHECK(jw_xylem_display_temperature() == 6500);
+
+    /* Set failing leaves the cached value unchanged. */
+    t_write("temp-refuse", "");
+    CHECK(jw_xylem_display_set_temperature(4500) == -1);
+    CHECK(t_has("log", "temperature 4500"));
+    CHECK(jw_xylem_display_temperature() == 6500);
+    CHECK(unlink(t_path("temp-refuse")) == 0);
 
     printf("xylem-display-test: ok\n");
     return 0;

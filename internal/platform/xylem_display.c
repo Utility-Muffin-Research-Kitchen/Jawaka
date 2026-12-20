@@ -31,6 +31,9 @@ static int s_display_rates[JW_XYLEM_DISPLAY_MAX_RATES];
 static int s_display_rate_count;
 static bool s_screens_asked;
 static bool s_screens_offered;
+static bool s_temp_asked;
+static bool s_temp_offered;
+static int s_temp_kelvin = -1;
 
 static const char *jw__display_bin(void) {
     const char *path = getenv("LEAF_XYLEM_DISPLAY");
@@ -200,6 +203,67 @@ int jw_xylem_display_set(int hz) {
         return -1;
     }
     return jw_weston_initd_spawn_detached(command);
+}
+
+/* ── Colour temperature ─────────────────────────────────────────────────── */
+
+bool jw_xylem_display_temperature_offered(void) {
+    if (s_temp_asked) {
+        return s_temp_offered;
+    }
+    s_temp_asked = true;
+    char info[1024];
+    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+        return false;
+    }
+    /* A line that starts "temperature=": the chosen kelvin. Ignore
+       "temperature-applied=" and every other key. */
+    for (const char *line = info; line && *line; ) {
+        if (strncmp(line, "temperature=", 12) == 0) {
+            const char *val = line + 12;
+            char *end = NULL;
+            long kelvin = strtol(val, &end, 10);
+            if (end != val && (*end == '\0' || *end == '\n' || *end == '\r') &&
+                kelvin > 0 && kelvin <= 100000) {
+                s_temp_kelvin = (int)kelvin;
+                s_temp_offered = true;
+            }
+            break;
+        }
+        line = strchr(line, '\n');
+        if (line) {
+            line++;
+        }
+    }
+    if (s_temp_offered) {
+        jw_log_info("display: the OS offers colour temperature (%d K)", s_temp_kelvin);
+    }
+    return s_temp_offered;
+}
+
+int jw_xylem_display_temperature(void) {
+    if (!jw_xylem_display_temperature_offered()) {
+        return -1;
+    }
+    return s_temp_kelvin;
+}
+
+int jw_xylem_display_set_temperature(int kelvin) {
+    if (!jw_xylem_display_temperature_offered()) {
+        return -1;
+    }
+    char arg[16];
+    snprintf(arg, sizeof(arg), "%d", kelvin);
+    char said[256];
+    if (!jw__display_ask("temperature", arg, true, said, sizeof(said))) {
+        size_t len = strcspn(said, "\r\n");
+        said[len] = '\0';
+        jw_log_warn("display: temperature %d K failed: %s",
+                    kelvin, said[0] ? said : "no answer");
+        return -1;
+    }
+    s_temp_kelvin = kelvin;
+    return 0;
 }
 
 /* ── One screen or two ──────────────────────────────────────────────────── */

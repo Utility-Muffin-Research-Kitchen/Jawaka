@@ -18,6 +18,10 @@ msgstr "%d 个 %s 游戏"
 msgid "%d Hz"
 msgstr "%d Hz"
 
+#: internal/settings/settings.c
+msgid "%d K"
+msgstr "%d K"
+
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "%d 个 Pak Rat 应用"
@@ -935,6 +939,18 @@ msgid "Color Scheme"
 msgstr "配色方案"
 
 #: internal/settings/settings.c
+msgid "Color Temperature"
+msgstr "色温"
+
+#: internal/settings/settings.c
+msgid "Color temperature change failed"
+msgstr "色温调整失败"
+
+#: internal/settings/settings.c
+msgid "Color temperature unavailable on this platform"
+msgstr "此平台不支持调整色温"
+
+#: internal/settings/settings.c
 msgid "Colors"
 msgstr "颜色"
 
@@ -1717,6 +1733,10 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Network: %s"
 msgstr "网络：%s"
+
+#: internal/settings/settings.c
+msgid "Neutral"
+msgstr "中性"
 
 #: internal/settings/settings.c
 msgid "Never"

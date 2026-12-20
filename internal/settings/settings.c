@@ -811,8 +811,7 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
     }
 
     ui->color_temp_supported = status.color_temp_supported;
-    /* The daemon only knows a value once one has been applied this boot; a
-       negative reading means "not set yet", so keep the persisted mirror. */
+    /* Adopt the OS's chosen value when offered; negative means unavailable. */
     if (status.color_temp_kelvin > 0) {
         ui->color_temp_kelvin = jw_platform_clamp_color_temp_k(status.color_temp_kelvin);
     }
@@ -2968,19 +2967,20 @@ static int jw__widest_text(TTF_Font *body, const char *const *texts, size_t coun
 /* Width of the value column shared by every slider row on the Display & Sound
    page: the widest reading a slider can show ("100%" for Brightness/Volume and
    the Color Temperature row's "10000 K" and "Neutral"), in the current language.
-   The Color Temperature row shows plain text instead of a slider when it can't
-   be used, so its long "Panel only" / "Unavailable" readings need no room here.
-   Sizing it once keeps the tracks aligned as the value changes. */
+   The Color Temperature row shows plain text instead of a slider when it is
+   unavailable, so that reading needs no room here. Sizing it once keeps the
+   tracks aligned as the value changes. */
 static int jw__display_value_col_w(TTF_Font *body) {
-    /* No Color Temperature row. */
-    const char *const readings[] = { "100%" };
+    char kelvin[24];
+    snprintf(kelvin, sizeof(kelvin), T("%d K"), JW_PLATFORM_COLOR_TEMP_MAX_K);
+    const char *const readings[] = { "100%", kelvin, T("Neutral") };
     return jw__widest_text(body, readings, sizeof(readings) / sizeof(readings[0]));
 }
 
 /* Width of the widest slider label on the page, in the current language. A track
    is never drawn to the left of it. */
 static int jw__display_label_col_w(TTF_Font *body) {
-    const char *const labels[] = { T("Brightness"), T("Volume") };
+    const char *const labels[] = { T("Brightness"), T("Color Temperature"), T("Volume") };
     return jw__widest_text(body, labels, sizeof(labels) / sizeof(labels[0]));
 }
 
@@ -3096,6 +3096,26 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
                                        jw__draw_display_focus);
     jw__draw_slider_row(ui, x, y_base, w, JW_DISPLAY_BRIGHTNESS, "Brightness",
                         ui->brightness_percent, item_h);
+    /* Color temperature. Slider from MIN_K..MAX_K when the OS offers it;
+       NEUTRAL_K (6500) reads "Neutral" and applies no correction. When the OS
+       does not offer it, draw a plain text row reading "Unavailable". */
+    if (ui->color_temp_supported) {
+        int ct_span = JW_PLATFORM_COLOR_TEMP_MAX_K - JW_PLATFORM_COLOR_TEMP_MIN_K;
+        int ct_fill = ((ui->color_temp_kelvin - JW_PLATFORM_COLOR_TEMP_MIN_K) * 100) / ct_span;
+        char ct_kelvin[24];
+        const char *ct_val;
+        if (ui->color_temp_kelvin == JW_PLATFORM_COLOR_TEMP_NEUTRAL_K) {
+            ct_val = T("Neutral");
+        } else {
+            snprintf(ct_kelvin, sizeof(ct_kelvin), T("%d K"), ui->color_temp_kelvin);
+            ct_val = ct_kelvin;
+        }
+        jw__draw_slider_row_ex(ui, x, y_base, w, JW_DISPLAY_COLOR_TEMP, "Color Temperature",
+                               ct_fill, ct_val, item_h);
+    } else {
+        jw__render_list_row_h(&ui->display_list, x, y_base, w, JW_DISPLAY_COLOR_TEMP,
+                              "Color Temperature", T("Unavailable"), false, item_h);
+    }
     /* Display refresh rate (kPanelRefreshHz). Cycler when the platform supports it. */
     char refresh_val[16];
     const char *refresh_text = refresh_val;
@@ -7224,6 +7244,30 @@ static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
     jw__persist_int(ui, "refresh_rate_hz", hz);
 }
 
+static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
+                               char *status_buf, size_t status_size) {
+    if (!ui || !status_buf || status_size == 0) {
+        return;
+    }
+    if (!ui->color_temp_supported) {
+        snprintf(status_buf, status_size, "%s",
+                 T("Color temperature unavailable on this platform"));
+        return;
+    }
+
+    kelvin = jw_platform_clamp_color_temp_k(kelvin);
+    status_buf[0] = '\0';
+    if (jw_ipc_set_color_temp(ui->socket_path, kelvin, status_buf, (int)status_size) != 0) {
+        if (!status_buf[0]) {
+            snprintf(status_buf, status_size, "%s", T("Color temperature change failed"));
+        }
+        return;
+    }
+    /* Applied live and kept across reboots by the OS, so there is nothing to
+       write to the settings database. */
+    ui->color_temp_kelvin = kelvin;
+}
+
 static void jw__set_both_screens(jw_settings_ui *ui, bool both,
                                  char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0 || !ui->both_screens_supported) {
@@ -7748,6 +7792,13 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                 if (ui->display_list.cursor == JW_DISPLAY_BRIGHTNESS)
                     jw__change_brightness(ui, dir * JW_PLATFORM_BRIGHTNESS_STEP_PERCENT,
                                           status_buf, status_size);
+                else if (ui->display_list.cursor == JW_DISPLAY_COLOR_TEMP) {
+                    /* Left = warmer (lower K), right = cooler, matching the
+                       Brightness row's left-lowers convention. */
+                    jw__set_color_temp(ui,
+                        ui->color_temp_kelvin + dir * JW_PLATFORM_COLOR_TEMP_STEP_K,
+                        status_buf, status_size);
+                }
                 else if (ui->display_list.cursor == JW_DISPLAY_REFRESH_RATE) {
                     /* Cycle the refresh rate (left/right step, A advances). On a TV,
                        HDMI has no 100Hz mode and both it and 60 render as 720p60, so

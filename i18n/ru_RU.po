@@ -94,6 +94,10 @@ msgstr "Игры: %d (%s)"
 msgid "%d Hz"
 msgstr "%d Гц"
 
+#: internal/settings/settings.c
+msgid "%d K"
+msgstr "%d K"
+
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr "Приложение Pak Rat: %d"
@@ -621,12 +625,28 @@ msgid "ADB unavailable"
 msgstr "ADB недоступен"
 
 #: internal/settings/settings.c
+msgid "Color Temperature"
+msgstr "Цветовая температура"
+
+#: internal/settings/settings.c
+msgid "Color temperature change failed"
+msgstr "Не удалось изменить цветовую температуру"
+
+#: internal/settings/settings.c
+msgid "Color temperature unavailable on this platform"
+msgstr "Цветовая температура недоступна на этой платформе"
+
+#: internal/settings/settings.c
 msgid "Couldn't turn ADB off"
 msgstr "Не удалось выключить ADB"
 
 #: internal/settings/settings.c
 msgid "Couldn't turn ADB on"
 msgstr "Не удалось включить ADB"
+
+#: internal/settings/settings.c
+msgid "Neutral"
+msgstr "Нейтральная"
 
 #: internal/settings/settings.c
 msgid "Turn On"
