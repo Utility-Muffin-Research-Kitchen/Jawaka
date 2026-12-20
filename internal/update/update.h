@@ -9,7 +9,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdatomic.h>
-#include <sys/types.h>
 #include <time.h>
 
 #define JW_UPDATE_PLATFORM_ID_MAX 32
@@ -93,9 +92,18 @@ typedef struct {
     char part_path[JW_UPDATE_PATH_MAX];
 } jw_update_download_file;
 
+/* The download runs on a thread, as the check does. Not in a forked child:
+   jawakad has other threads, and a fork that goes on to use curl and TLS can
+   find a lock held by a thread that isn't there any more. The worker only
+   reads `files` and watches `cancel`; `result` is its answer, valid once `done`
+   is set. A cancelled job stays active until the worker has let go. */
 typedef struct {
     bool active;
-    pid_t pid;
+    bool cancelling;
+    atomic_bool cancel;
+    atomic_bool done;
+    pthread_t thread;
+    int result;
     int file_count;
     jw_update_download_file files[2];
     long long total_size;
@@ -179,8 +187,12 @@ int jw_update_download_start(jw_update_status *status,
                              jw_update_download_job *job);
 void jw_update_download_poll(jw_update_status *status,
                              jw_update_download_job *job);
+/* Ask the download to stop, and say so at once; the poll ends the job when the
+   worker has stopped, within about a second. A file already complete stays. */
 int jw_update_download_cancel(jw_update_status *status,
                               jw_update_download_job *job);
+/* Stop the download and wait for it: for the daemon's own end. */
+void jw_update_download_job_wait(jw_update_download_job *job);
 
 int jw_update_install_preflight(jw_update_status *status,
                                 bool device_idle,

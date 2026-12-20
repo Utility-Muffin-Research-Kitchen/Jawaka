@@ -21,7 +21,7 @@ extern char **environ;
 
 #define JW_XYLEM_UPDATE_BIN          "/usr/sbin/xylem-update"
 #define JW_XYLEM_UPDATE_HISTORY      "/data/xylem/update/history"
-#define JW_XYLEM_UPDATE_VERSION_FILE "/etc/xylem/version"
+#define JW_XYLEM_UPDATE_OS_RELEASE   "/etc/os-release"
 #define JW_XYLEM_UPDATE_ASK_MS       2000
 #define JW_XYLEM_UPDATE_LINE_MAX     512
 
@@ -35,9 +35,9 @@ static const char *jw__update_history_path(void) {
     return path && path[0] == '/' ? path : JW_XYLEM_UPDATE_HISTORY;
 }
 
-static const char *jw__update_version_file(void) {
-    const char *path = getenv("LEAF_XYLEM_VERSION_FILE");
-    return path && path[0] == '/' ? path : JW_XYLEM_UPDATE_VERSION_FILE;
+static const char *jw__update_os_release_file(void) {
+    const char *path = getenv("LEAF_XYLEM_OS_RELEASE");
+    return path && path[0] == '/' ? path : JW_XYLEM_UPDATE_OS_RELEASE;
 }
 
 static long long jw__update_now_ms(void) {
@@ -151,10 +151,25 @@ bool jw_xylem_update_parse(const char *text, jw_xylem_update_info *out) {
     return out->known;
 }
 
-/* Fallback when xylem-update is absent or fails: read version and build from
-   /etc/xylem/version so a Leaf zip can still be checked against this OS. */
-static void jw__update_read_version_file(jw_xylem_update_info *out) {
-    FILE *fp = fopen(jw__update_version_file(), "r");
+/* An os-release value without its quotes into dst; empty when it doesn't fit. */
+static void jw__update_os_release_value(char *text, char *dst, size_t size) {
+    size_t len = strlen(text);
+    while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) {
+        text[--len] = '\0';
+    }
+    if (len >= 2 && (text[0] == '"' || text[0] == '\'') && text[len - 1] == text[0]) {
+        text[len - 1] = '\0';
+        text++;
+    }
+    (void)jw__update_copy_fit(dst, size, text);
+}
+
+void jw_xylem_update_running(jw_xylem_update_info *out) {
+    if (!out) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    FILE *fp = fopen(jw__update_os_release_file(), "r");
     if (!fp) {
         return;
     }
@@ -164,35 +179,16 @@ static void jw__update_read_version_file(jw_xylem_update_info *out) {
         if (r < 0) {
             continue;
         }
-        size_t used = strlen(line);
-        while (used > 0 && (line[used - 1] == ' ' || line[used - 1] == '\t')) {
-            line[--used] = '\0';
-        }
-        char *p = line;
-        while (*p == ' ' || *p == '\t') {
-            p++;
-        }
-        char *sep = p;
-        while (*sep && *sep != ' ' && *sep != '\t') {
-            sep++;
-        }
-        if (!*sep) {
-            continue;
-        }
-        *sep++ = '\0';
-        while (*sep == ' ' || *sep == '\t') {
-            sep++;
-        }
-        if (!*sep) {
-            continue;
-        }
-        if (strcmp(p, "version") == 0) {
-            (void)jw__update_copy_fit(out->version, sizeof(out->version), sep);
-        } else if (strcmp(p, "build") == 0) {
-            (void)jw__update_copy_fit(out->build, sizeof(out->build), sep);
+        if (strncmp(line, "VERSION_ID=", 11) == 0) {
+            jw__update_os_release_value(line + 11, out->version, sizeof(out->version));
+        } else if (strncmp(line, "BUILD_ID=", 9) == 0) {
+            jw__update_os_release_value(line + 9, out->build, sizeof(out->build));
         }
     }
     fclose(fp);
+    if (strcmp(out->version, "beta1") == 0) {
+        memcpy(out->version, "0.1", 4);
+    }
 }
 
 /* `xylem-update info`'s output into buf; false when the script is missing,
@@ -279,11 +275,10 @@ bool jw_xylem_update_read(jw_xylem_update_info *out) {
     }
     char text[1024];
     if (!jw__update_ask(text, sizeof(text))) {
-        jw_xylem_update_parse("", out);
+        jw_xylem_update_running(out);
         if (access(jw__update_bin(), X_OK) == 0) {
             jw_log_warn("update: %s info didn't answer", jw__update_bin());
         }
-        jw__update_read_version_file(out);
         return false;
     }
     return jw_xylem_update_parse(text, out);

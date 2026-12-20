@@ -19,8 +19,8 @@
  * A file in the history is never applied again. Leaf only reads both.
  *
  * $LEAF_XYLEM_UPDATE names another script, $LEAF_XYLEM_UPDATE_HISTORY another
- * history and $LEAF_XYLEM_VERSION_FILE another /etc/xylem/version (tests, the
- * lab), when they start with a slash. */
+ * history and $LEAF_XYLEM_OS_RELEASE another /etc/os-release (tests, the lab),
+ * when they start with a slash. */
 #ifndef JW_PLATFORM_XYLEM_UPDATE_H
 #define JW_PLATFORM_XYLEM_UPDATE_H
 
@@ -39,10 +39,15 @@ typedef struct {
 
 /* Ask the script and fill `out`. Without a script, or when it fails or takes
  * longer than 2 s, `known` and `takes_files` are false, and version and build
- * come from /etc/xylem/version ("version X" and "build Y" lines) when it has
- * them, so a Leaf zip can still be checked against the running system. Returns
- * `out->known`. Blocks while the script runs. */
+ * are jw_xylem_update_running()'s, so a Leaf zip can still be checked against
+ * the running system. Returns `out->known`. Blocks while the script runs. */
 bool jw_xylem_update_read(jw_xylem_update_info *out);
+
+/* The running system's version and build alone, from os-release's VERSION_ID
+ * and BUILD_ID, which the script's are too; the rest of `out` stays empty. One
+ * small file and no program, so it can run on every start. Beta 1's "beta1"
+ * reads as 0.1 (XYLEM-OS-1, "Older names"). */
+void jw_xylem_update_running(jw_xylem_update_info *out);
 
 /* The script's answer, `text`, into `out`. Lines and keys it doesn't know are
  * skipped. Returns `out->known`. */

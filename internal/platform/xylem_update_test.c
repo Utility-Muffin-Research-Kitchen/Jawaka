@@ -29,23 +29,32 @@ int main(void) {
     CHECK(chdir(t_dir) == 0);
     setenv("LEAF_XYLEM_UPDATE", t_path("xylem-update"), 1);
     setenv("LEAF_XYLEM_UPDATE_HISTORY", t_path("history"), 1);
-    setenv("LEAF_XYLEM_VERSION_FILE", t_path("version"), 1);
+    setenv("LEAF_XYLEM_OS_RELEASE", t_path("os-release"), 1);
 
     jw_xylem_update_info info;
 
-    /* No script and no version file. */
+    /* No script and no os-release. */
     CHECK(!jw_xylem_update_read(&info));
     CHECK(!info.known && !info.takes_files);
     CHECK(!info.slot[0] && !info.chain[0] && !info.version[0] && !info.build[0]);
 
-    /* No script, with a version file fallback. */
-    t_write("version", "version 0.1.0\nbuild 4fc9fd2\nother ignored\n");
+    /* No script: the version and the build from os-release. */
+    t_write("os-release", "NAME=xylem\nVERSION=\"beta 1.1\"\nVERSION_ID=0.1.0\nBUILD_ID=\"4fc9fd2\"\n");
     CHECK(!jw_xylem_update_read(&info));
     CHECK(!info.known && !info.takes_files);
     CHECK(!info.slot[0]);
     CHECK(strcmp(info.version, "0.1.0") == 0);
     CHECK(strcmp(info.build, "4fc9fd2") == 0);
-    CHECK(unlink(t_path("version")) == 0);
+
+    /* The same without asking, and beta 1's one odd version. */
+    jw_xylem_update_running(&info);
+    CHECK(!info.known && strcmp(info.version, "0.1.0") == 0 && strcmp(info.build, "4fc9fd2") == 0);
+    t_write("os-release", "VERSION_ID='beta1'\nBUILD_ID=b73b9a7");
+    jw_xylem_update_running(&info);
+    CHECK(strcmp(info.version, "0.1") == 0 && strcmp(info.build, "b73b9a7") == 0);
+    CHECK(unlink(t_path("os-release")) == 0);
+    jw_xylem_update_running(&info);
+    CHECK(!info.version[0] && !info.build[0]);
 
     /* Good answer from the script. */
     t_script("xylem-update", fake);
@@ -91,16 +100,16 @@ int main(void) {
     CHECK(strcmp(info.slot, "none") == 0);
     CHECK(strcmp(info.state, "none") == 0);
 
-    /* Exit 1 is not believed, whatever it printed; version file still works. */
+    /* Exit 1 is not believed, whatever it printed; os-release still works. */
     t_write("info", "slot=a\nversion=0.9.9\n");
     t_write("rc", "1\n");
-    t_write("version", "version 0.1.1\r\nbuild 1122334\r\n");
+    t_write("os-release", "VERSION_ID=0.1.1\r\nBUILD_ID=1122334\r\n");
     CHECK(!jw_xylem_update_read(&info));
     CHECK(!info.known && !info.takes_files);
     CHECK(strcmp(info.version, "0.1.1") == 0);
     CHECK(strcmp(info.build, "1122334") == 0);
     CHECK(unlink(t_path("rc")) == 0);
-    CHECK(unlink(t_path("version")) == 0);
+    CHECK(unlink(t_path("os-release")) == 0);
 
     /* Parse cases: missing keys, unknown keys, CR line ends, empty state,
        overflowing values left empty. */

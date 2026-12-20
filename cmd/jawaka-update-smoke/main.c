@@ -38,6 +38,36 @@ static void jw__wait_for_download_job(jw_update_status *status,
     }
 }
 
+/* Cancel a download once it has stopped moving halfway. The answer has to be
+   there at once, and the worker gone soon after. Returns how long that took in
+   milliseconds, -1 when it didn't go as it should. */
+static long jw__cancel_download(jw_update_status *status,
+                                jw_update_download_job *job) {
+    struct timespec tick = { 0, 20 * 1000 * 1000 };
+    long long seen = 0;
+    for (int still = 0, i = 0; still < 25; i++) {
+        if (i >= 1500 || !job->active) {
+            return -1;
+        }
+        nanosleep(&tick, NULL);
+        jw_update_download_poll(status, job);
+        still = status->download_received > 0 && status->download_received == seen
+                    ? still + 1 : 0;
+        seen = status->download_received;
+    }
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    if (jw_update_download_cancel(status, job) != 0 || status->download_active ||
+        status->status != JW_UPDATE_STATUS_CANCELLED) {
+        return -1;
+    }
+    jw__wait_for_download_job(status, job);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    return job->active ? -1
+                       : (long)((t1.tv_sec - t0.tv_sec) * 1000 +
+                                (t1.tv_nsec - t0.tv_nsec) / 1000000);
+}
+
 /* A release-list load asked for during a routine check queues behind it, and a
    later reload keeps the chosen release and its finished download. */
 static int jw__run_job_scenario(const jw_update_config *cfg) {
@@ -118,6 +148,8 @@ int main(int argc, char **argv) {
     int pick_index = -1;
     bool do_download = false;
     bool do_install = false;
+    bool do_cancel = false;
+    long cancel_ms = -1;
     bool job_scenario = false;
 
     for (int i = 1; i < argc; i++) {
@@ -151,6 +183,8 @@ int main(int argc, char **argv) {
             has_pick = true;
         } else if (strcmp(argv[i], "--download") == 0) {
             do_download = true;
+        } else if (strcmp(argv[i], "--cancel") == 0) {
+            do_cancel = true;
         } else if (strcmp(argv[i], "--install") == 0) {
             do_install = true;
         } else if (strcmp(argv[i], "--job-scenario") == 0) {
@@ -199,14 +233,23 @@ int main(int argc, char **argv) {
         rc = jw_update_select_option(&status, pick_index);
     }
 
-    if (rc == 0 && do_download) {
+    if (rc == 0 && do_cancel) {
+        jw_update_download_job dl;
+        jw_update_download_job_init(&dl);
+        rc = jw_update_download_start(&status, &dl);
+        if (rc == 0) {
+            cancel_ms = jw__cancel_download(&status, &dl);
+            rc = cancel_ms < 0 ? -1 : 0;
+        }
+        jw_update_download_job_wait(&dl);
+    } else if (rc == 0 && do_download) {
         jw_update_download_job dl;
         jw_update_download_job_init(&dl);
         rc = jw_update_download_start(&status, &dl);
         if (rc == 0) {
             jw__wait_for_download_job(&status, &dl);
             if (dl.active) {
-                jw_update_download_cancel(&status, &dl);
+                jw_update_download_job_wait(&dl);
                 rc = -1;
             } else if (status.status != JW_UPDATE_STATUS_DOWNLOADED) {
                 rc = -1;
@@ -220,6 +263,9 @@ int main(int argc, char **argv) {
     }
 
     cJSON *json = jw_update_status_to_json(&status);
+    if (do_cancel) {
+        cJSON_AddNumberToObject(json, "cancel_ms", (double)cancel_ms);
+    }
     char *printed = cJSON_Print(json);
     cJSON_Delete(json);
     if (!printed) {

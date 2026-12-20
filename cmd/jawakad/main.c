@@ -19014,9 +19014,7 @@ static void jw__cleanup(jw_daemon_state *state) {
         jw_input_namespace_cleanup_dir(state->child_input_ns_dir);
         state->child_input_ns_dir[0] = '\0';
     }
-    if (state->update_download_job.active) {
-        jw_update_download_cancel(&state->update_status, &state->update_download_job);
-    }
+    jw_update_download_job_wait(&state->update_download_job);
     jw_update_check_job_wait(&state->update_check_job);
     jw_scrape_worker_stop();
     jw__scan_job_shutdown(state);

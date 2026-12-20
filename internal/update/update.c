@@ -1,5 +1,6 @@
 #include "internal/update/update.h"
 #include "internal/update/sha256.h"
+#include "internal/core/log.h"
 #include "internal/platform/leaf_version.h"
 #include "internal/platform/xylem_update.h"
 #include "internal/i18n/i18n.h"   /* JW_UI only: Settings translates these */
@@ -52,16 +53,16 @@
 #define JW_UPDATE_METADATA_TIMEOUT_SECONDS 60L
 #define JW_UPDATE_FETCH_MAX_CONNECTIONS 6L
 
-/* Child exit codes for the forked download. The parent turns these into
-   user-facing sentences without sharing memory or pipes. */
+/* How the download thread ended; jawakad's side turns it into a sentence. */
 enum {
-    JW__DL_EXIT_OK = 0,
-    JW__DL_EXIT_FETCH = 10,
-    JW__DL_EXIT_SIZE = 11,
-    JW__DL_EXIT_HASH_IO = 12,
-    JW__DL_EXIT_HASH_MISMATCH = 13,
-    JW__DL_EXIT_SYNC = 14,
-    JW__DL_EXIT_RENAME = 15
+    JW__DL_OK = 0,
+    JW__DL_CANCELLED,
+    JW__DL_FETCH,
+    JW__DL_SIZE,
+    JW__DL_HASH_IO,
+    JW__DL_HASH_MISMATCH,
+    JW__DL_SYNC,
+    JW__DL_RENAME
 };
 
 static bool jw__copy_checked(char *out, size_t out_size, const char *value) {
@@ -327,10 +328,21 @@ static void jw__curl_failure(char *error, size_t error_size,
              (msg && msg[0] ? msg : "unknown error"));
 }
 
+/* curl asks this about once a second, and more often while data comes in. */
+static int jw__curl_cancelled(void *user, curl_off_t dltotal, curl_off_t dlnow,
+                              curl_off_t ultotal, curl_off_t ulnow) {
+    (void)dltotal;
+    (void)dlnow;
+    (void)ultotal;
+    (void)ulnow;
+    return atomic_load_explicit((atomic_bool *)user, memory_order_relaxed) ? 1 : 0;
+}
+
 static int jw__download_with_libcurl(const char *url,
                                      const char *out_path,
                                      const char *accept,
                                      long total_timeout,
+                                     atomic_bool *cancel,
                                      char *error,
                                      size_t error_size) {
     if (error && error_size > 0) {
@@ -383,6 +395,15 @@ static int jw__download_with_libcurl(const char *url,
     rc = jw__curl_apply_options(easy, url, headers, curl_error, total_timeout);
     if (rc == CURLE_OK) {
         rc = curl_easy_setopt(easy, CURLOPT_WRITEDATA, fp);
+    }
+    if (rc == CURLE_OK && cancel) {
+        rc = curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, jw__curl_cancelled);
+        if (rc == CURLE_OK) {
+            rc = curl_easy_setopt(easy, CURLOPT_XFERINFODATA, cancel);
+        }
+        if (rc == CURLE_OK) {
+            rc = curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+        }
     }
     if (rc != CURLE_OK) {
         if (error && error_size > 0) {
@@ -461,6 +482,7 @@ static int jw__download_with_curl_cli(const char *url,
                                       const char *out_path,
                                       const char *accept,
                                       long total_timeout,
+                                      atomic_bool *cancel,
                                       char *error,
                                       size_t error_size) {
     if (error && error_size > 0) {
@@ -545,13 +567,25 @@ static int jw__download_with_curl_cli(const char *url,
     }
 
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
+    for (;;) {
+        bool stop = cancel && atomic_load_explicit(cancel, memory_order_relaxed);
+        if (stop) {
+            (void)kill(pid, SIGKILL);
+        }
+        pid_t waited = waitpid(pid, &status, cancel && !stop ? WNOHANG : 0);
+        if (waited == pid) {
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
             if (error && error_size > 0) {
                 snprintf(error, error_size, "HTTPS downloader wait failed: %s",
                          strerror(errno));
             }
             return -1;
+        }
+        if (waited == 0) {
+            struct timespec pause = { 0, 50 * 1000 * 1000 };
+            nanosleep(&pause, NULL);
         }
     }
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
@@ -632,14 +666,15 @@ static int jw__download_to_path(const char *url,
                                 const char *out_path,
                                 const char *accept,
                                 long total_timeout,
+                                atomic_bool *cancel,
                                 char *error,
                                 size_t error_size) {
 #ifdef JW_UPDATE_USE_LIBCURL
     return jw__download_with_libcurl(url, out_path, accept, total_timeout,
-                                     error, error_size);
+                                     cancel, error, error_size);
 #else
     return jw__download_with_curl_cli(url, out_path, accept, total_timeout,
-                                     error, error_size);
+                                      cancel, error, error_size);
 #endif
 }
 
@@ -901,7 +936,7 @@ done:
         }
         unlink(fetcher->scratch_path);
         if (jw__download_with_curl_cli(items[i].url, fetcher->scratch_path, accept,
-                                       JW_UPDATE_METADATA_TIMEOUT_SECONDS,
+                                       JW_UPDATE_METADATA_TIMEOUT_SECONDS, NULL,
                                        items[i].error, sizeof(items[i].error)) != 0) {
             unlink(fetcher->scratch_path);
             continue;
@@ -1065,7 +1100,10 @@ static void jw__format_last_message(const jw_update_receipt *receipt,
     }
 }
 
+/* What is installed. `ask` asks the OS's script too, for what only a check needs
+   (the slot, the boot chain, a trial); without it no program runs. */
 static void jw__read_unit(const jw_update_config *cfg,
+                          bool ask,
                           bool beta,
                           jw_update_unit *unit,
                           char *chain,
@@ -1079,7 +1117,11 @@ static void jw__read_unit(const jw_update_config *cfg,
 
     jw_xylem_update_info os_info;
     memset(&os_info, 0, sizeof(os_info));
-    jw_xylem_update_read(&os_info);
+    if (ask) {
+        jw_xylem_update_read(&os_info);
+    } else {
+        jw_xylem_update_running(&os_info);
+    }
     (void)jw__copy_checked(unit->os_version, sizeof(unit->os_version),
                            os_info.version);
     (void)jw__copy_checked(unit->os_build, sizeof(unit->os_build),
@@ -1154,7 +1196,8 @@ void jw_update_status_init(jw_update_status *status,
     jw__clear_plan_state(status);
     jw__set_message(status, "%s", JW_UI("No update check has been run"));
 
-    jw__read_unit(&status->config, false, &status->unit, NULL, 0);
+    /* Every start of Leaf comes through here, so it costs a few small files. */
+    jw__read_unit(&status->config, false, false, &status->unit, NULL, 0);
 
     jw_update_stage_paths paths = jw__stage_paths(&status->config);
     jw_update_receipt receipt;
@@ -1500,7 +1543,7 @@ int jw_update_check_feeds(jw_update_status *status,
     /* Read the running system and installed Leaf on the worker thread because
        the OS script can block briefly. */
     char chain[16];
-    jw__read_unit(&status->config, channel == JW_UPDATE_CHANNEL_BETA,
+    jw__read_unit(&status->config, true, channel == JW_UPDATE_CHANNEL_BETA,
                   &status->unit, chain, sizeof(chain));
 
     const char *resolved_leaf[JW_UPDATE_MAX_LEAF_FEEDS];
@@ -1823,7 +1866,8 @@ void jw_update_download_job_init(jw_update_download_job *job) {
         return;
     }
     memset(job, 0, sizeof(*job));
-    job->pid = -1;
+    atomic_init(&job->cancel, false);
+    atomic_init(&job->done, false);
 }
 
 static bool jw__plan_files(const jw_update_status *status,
@@ -1883,85 +1927,109 @@ static void jw__update_download_progress(jw_update_status *status,
     }
 }
 
-static void jw__download_child_run(const jw_update_download_file *files,
-                                   int file_count) {
-    for (int i = 0; i < file_count; i++) {
-        const jw_update_download_file *f = &files[i];
-        struct stat st;
-        if (stat(f->out_path, &st) == 0 && S_ISREG(st.st_mode) &&
-            st.st_size == f->size) {
-            char actual_sha[JW_UPDATE_PLAN_SHA_MAX];
-            char err[128];
-            if (jw_sha256_file_hex(f->out_path, actual_sha, err, sizeof(err)) == 0 &&
-                jw__ascii_equal_ci(actual_sha, f->sha256)) {
-                continue;
-            }
-        }
-
-        unlink(f->out_path);
-        unlink(f->part_path);
-
-        char err[256];
-        if (jw__download_to_path(f->url, f->part_path, "application/octet-stream",
-                                 0, err, sizeof(err)) != 0) {
-            if (err[0]) {
-                fprintf(stderr, "jawaka-update: %s\n", err);
-            }
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_FETCH);
-        }
-
-        if (f->size > 0) {
-            struct stat pst;
-            if (stat(f->part_path, &pst) != 0 || pst.st_size != f->size) {
-                unlink(f->part_path);
-                _exit(JW__DL_EXIT_SIZE);
-            }
-        }
-
-        char actual_sha[JW_UPDATE_PLAN_SHA_MAX];
-        if (jw_sha256_file_hex(f->part_path, actual_sha, err, sizeof(err)) != 0) {
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_HASH_IO);
-        }
-        if (!jw__ascii_equal_ci(actual_sha, f->sha256)) {
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_HASH_MISMATCH);
-        }
-
-        int fd = open(f->part_path, O_RDWR);
-        if (fd < 0) {
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_SYNC);
-        }
-        int sync_rc = fsync(fd);
-        close(fd);
-        if (sync_rc != 0) {
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_SYNC);
-        }
-
-        if (rename(f->part_path, f->out_path) != 0) {
-            unlink(f->part_path);
-            _exit(JW__DL_EXIT_RENAME);
-        }
+/* The file's SHA-256 against `want`: JW__DL_OK, _HASH_MISMATCH, _HASH_IO or
+   _CANCELLED. In pieces, so that a cancel doesn't wait for 350 MB. */
+static int jw__check_sha256(const char *path, const char *want, atomic_bool *cancel) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        return JW__DL_HASH_IO;
     }
-    _exit(JW__DL_EXIT_OK);
+    jw_sha256_ctx ctx;
+    jw_sha256_init(&ctx);
+    unsigned char buf[32768];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        if (atomic_load_explicit(cancel, memory_order_relaxed)) {
+            fclose(fp);
+            return JW__DL_CANCELLED;
+        }
+        jw_sha256_update(&ctx, buf, got);
+    }
+    bool failed = ferror(fp) != 0;
+    fclose(fp);
+    if (failed) {
+        return JW__DL_HASH_IO;
+    }
+    char actual[JW_UPDATE_PLAN_SHA_MAX];
+    jw_sha256_final_hex(&ctx, actual);
+    return jw__ascii_equal_ci(actual, want) ? JW__DL_OK : JW__DL_HASH_MISMATCH;
 }
 
-static void jw__finish_download_job(jw_update_status *status,
-                                    jw_update_download_job *job,
-                                    int child_status) {
-    if (!status || !job) {
-        return;
+static bool jw__sync_file(const char *path) {
+    int fd = open(path, O_RDWR);
+    if (fd < 0) {
+        return false;
     }
+    bool ok = fsync(fd) == 0;
+    close(fd);
+    return ok;
+}
 
+/* One file, whole and checked under its name in downloads, or not there. */
+static int jw__download_one(const jw_update_download_file *f, atomic_bool *cancel) {
+    struct stat st;
+    if (stat(f->out_path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == f->size) {
+        int rc = jw__check_sha256(f->out_path, f->sha256, cancel);
+        if (rc == JW__DL_OK || rc == JW__DL_CANCELLED) {
+            return rc;
+        }
+    }
+    unlink(f->out_path);
+    unlink(f->part_path);
+
+    char err[256];
+    int rc = JW__DL_OK;
+    if (jw__download_to_path(f->url, f->part_path, "application/octet-stream", 0,
+                             cancel, err, sizeof(err)) != 0) {
+        if (atomic_load_explicit(cancel, memory_order_relaxed)) {
+            rc = JW__DL_CANCELLED;
+        } else {
+            jw_log_warn("update: %s: %s", f->name, err[0] ? err : "download failed");
+            rc = JW__DL_FETCH;
+        }
+    } else if (stat(f->part_path, &st) != 0 || st.st_size != f->size) {
+        rc = JW__DL_SIZE;
+    } else {
+        rc = jw__check_sha256(f->part_path, f->sha256, cancel);
+        if (rc == JW__DL_OK && !jw__sync_file(f->part_path)) {
+            rc = JW__DL_SYNC;
+        }
+        if (rc == JW__DL_OK && rename(f->part_path, f->out_path) != 0) {
+            rc = JW__DL_RENAME;
+        }
+    }
+    if (rc != JW__DL_OK) {
+        unlink(f->part_path);
+    }
+    return rc;
+}
+
+static void *jw__download_worker(void *arg) {
+    jw_update_download_job *job = (jw_update_download_job *)arg;
+    int rc = JW__DL_OK;
+    for (int i = 0; i < job->file_count && rc == JW__DL_OK; i++) {
+        rc = atomic_load_explicit(&job->cancel, memory_order_relaxed)
+                 ? JW__DL_CANCELLED
+                 : jw__download_one(&job->files[i], &job->cancel);
+    }
+    job->result = rc;
+    atomic_store_explicit(&job->done, true, memory_order_release);
+    return NULL;
+}
+
+/* The worker is done and joined: its result into the status. */
+static void jw__finish_download_job(jw_update_status *status,
+                                    jw_update_download_job *job) {
+    bool cancelled = job->cancelling;
     jw__update_download_progress(status, job);
     job->active = false;
-    job->pid = -1;
+    job->cancelling = false;
     status->download_active = false;
+    if (cancelled) {
+        return;   /* said when it was asked for */
+    }
 
-    if (WIFEXITED(child_status) && WEXITSTATUS(child_status) == JW__DL_EXIT_OK) {
+    if (job->result == JW__DL_OK) {
         status->downloaded = true;
         status->download_total = job->total_size;
         status->download_received = job->total_size;
@@ -1971,30 +2039,24 @@ static void jw__finish_download_job(jw_update_status *status,
         return;
     }
 
-    for (int i = 0; i < job->file_count; i++) {
-        unlink(job->files[i].part_path);
-    }
     status->downloaded = false;
     status->status = JW_UPDATE_STATUS_ERROR;
-
-    int code = WIFEXITED(child_status) ? WEXITSTATUS(child_status) : -1;
-    switch (code) {
-    case JW__DL_EXIT_SIZE:
+    switch (job->result) {
+    case JW__DL_SIZE:
         jw__set_message(status, "%s",
                         JW_UI("Downloaded update size does not match metadata"));
         break;
-    case JW__DL_EXIT_HASH_IO:
+    case JW__DL_HASH_IO:
         jw__set_message(status, "%s", JW_UI("Cannot verify update artifact"));
         break;
-    case JW__DL_EXIT_HASH_MISMATCH:
+    case JW__DL_HASH_MISMATCH:
         jw__set_message(status, "%s",
                         JW_UI("Downloaded update SHA-256 does not match metadata"));
         break;
-    case JW__DL_EXIT_SYNC:
-    case JW__DL_EXIT_RENAME:
+    case JW__DL_SYNC:
+    case JW__DL_RENAME:
         jw__set_message(status, "%s", JW_UI("Cannot move update download into place"));
         break;
-    case JW__DL_EXIT_FETCH:
     default:
         jw__set_message(status, "%s", JW_UI("Update download failed"));
         break;
@@ -2110,22 +2172,19 @@ int jw_update_download_start(jw_update_status *status,
         }
     }
 
-    pid_t pid = fork();
-    if (pid < 0) {
+    job->file_count = file_count;
+    job->total_size = total_size;
+    memcpy(job->files, files, sizeof(job->files));
+    job->result = JW__DL_OK;
+    job->cancelling = false;
+    atomic_store_explicit(&job->cancel, false, memory_order_relaxed);
+    atomic_store_explicit(&job->done, false, memory_order_relaxed);
+    if (pthread_create(&job->thread, NULL, jw__download_worker, job) != 0) {
         status->status = JW_UPDATE_STATUS_ERROR;
         jw__set_message(status, "%s", JW_UI("Cannot start update download"));
         return -1;
     }
-    if (pid == 0) {
-        (void)setpgid(0, 0);
-        jw__download_child_run(files, file_count);
-    }
-
     job->active = true;
-    job->pid = pid;
-    job->file_count = file_count;
-    job->total_size = total_size;
-    memcpy(job->files, files, sizeof(job->files));
 
     status->status = JW_UPDATE_STATUS_DOWNLOADING;
     status->download_active = true;
@@ -2136,71 +2195,44 @@ int jw_update_download_start(jw_update_status *status,
 
 void jw_update_download_poll(jw_update_status *status,
                              jw_update_download_job *job) {
-    if (!status || !job || !job->active || job->pid <= 0) {
+    if (!status || !job || !job->active) {
         return;
     }
-
-    jw__update_download_progress(status, job);
-
-    int child_status = 0;
-    pid_t waited = waitpid(job->pid, &child_status, WNOHANG);
-    if (waited == 0) {
-        return;
-    }
-    if (waited < 0) {
-        if (errno == ECHILD) {
-            job->active = false;
-            job->pid = -1;
-            status->download_active = false;
-            status->downloaded = false;
-            status->status = JW_UPDATE_STATUS_ERROR;
-            jw__set_message(status, "%s", JW_UI("Update download process disappeared"));
+    if (!atomic_load_explicit(&job->done, memory_order_acquire)) {
+        if (!job->cancelling) {
+            jw__update_download_progress(status, job);
         }
         return;
     }
-
-    jw__finish_download_job(status, job, child_status);
+    pthread_join(job->thread, NULL);
+    jw__finish_download_job(status, job);
 }
 
 int jw_update_download_cancel(jw_update_status *status,
                               jw_update_download_job *job) {
-    if (!status || !job || !job->active || job->pid <= 0) {
-        if (status) {
+    if (!status || !job || !job->active || job->cancelling) {
+        if (status && !(job && job->cancelling)) {
             jw__set_message(status, "%s", JW_UI("No update download is active"));
         }
         return -1;
     }
-
-    if (kill(-job->pid, SIGTERM) != 0) {
-        kill(job->pid, SIGTERM);
-    }
-    int child_status = 0;
-    for (int attempt = 0; attempt < 5; attempt++) {
-        pid_t waited = waitpid(job->pid, &child_status, WNOHANG);
-        if (waited == job->pid || (waited < 0 && errno == ECHILD)) {
-            break;
-        }
-        struct timespec pause = { 0, 50 * 1000 * 1000 };
-        nanosleep(&pause, NULL);
-    }
-    if (kill(job->pid, 0) == 0) {
-        if (kill(-job->pid, SIGKILL) != 0) {
-            kill(job->pid, SIGKILL);
-        }
-        waitpid(job->pid, &child_status, 0);
-    }
-
-    /* Keep any file that already finished; remove only the in-flight part. */
-    for (int i = 0; i < job->file_count; i++) {
-        unlink(job->files[i].part_path);
-    }
-    job->active = false;
-    job->pid = -1;
+    atomic_store_explicit(&job->cancel, true, memory_order_relaxed);
+    job->cancelling = true;
     status->download_active = false;
     status->downloaded = false;
     status->status = JW_UPDATE_STATUS_CANCELLED;
     jw__set_message(status, "%s", JW_UI("Update download cancelled"));
     return 0;
+}
+
+void jw_update_download_job_wait(jw_update_download_job *job) {
+    if (!job || !job->active) {
+        return;
+    }
+    atomic_store_explicit(&job->cancel, true, memory_order_relaxed);
+    pthread_join(job->thread, NULL);
+    job->active = false;
+    job->cancelling = false;
 }
 
 static void *jw__update_check_worker(void *arg) {
