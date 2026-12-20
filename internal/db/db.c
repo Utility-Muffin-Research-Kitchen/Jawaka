@@ -167,8 +167,10 @@ static const char *kSchemaSql =
     ");\n"
     "\n"
     "CREATE INDEX IF NOT EXISTS pakrat_installs_install_path_idx\n"
-    "    ON pakrat_installs(install_path);\n"
-    "\n"
+    "    ON pakrat_installs(install_path);\n";
+
+/* A string of its own: a C compiler only has to take 4095 characters in one. */
+static const char *kPakratServiceSchemaSql =
     "CREATE TABLE IF NOT EXISTS pakrat_service_metadata (\n"
     "    store_id        TEXT PRIMARY KEY,\n"
     "    install_path    TEXT NOT NULL,\n"
@@ -637,6 +639,7 @@ int jw_db_apply_schema(sqlite3 *db) {
     }
     if (jw__exec(db, "PRAGMA foreign_keys = ON;") != 0 ||
         jw__exec(db, kSchemaSql) != 0 ||
+        jw__exec(db, kPakratServiceSchemaSql) != 0 ||
         jw__apply_additive(db) != 0) {
         return -1;
     }
