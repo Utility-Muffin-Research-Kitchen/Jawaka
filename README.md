@@ -5,8 +5,9 @@ Jawaka is the UMRK launcher stack built on Catastrophe. The normal entrypoint is
 control, process handoff, and the IPC socket. The foreground UI processes are
 `jawaka-launcher` and `jawaka-menu`.
 
-Primary target today is the Miniloong Pocket 1 (MLP1). macOS remains the fast
-local preview loop with a generated mock SD-card tree.
+Primary targets are xylem boards: Miniloong Pocket 1 (`mlp1`) and Anbernic RG
+DS Plus (`rgdsplus`). macOS remains the fast local preview loop with a
+generated mock SD-card tree.
 
 ## Translations
 
@@ -99,64 +100,34 @@ Useful smoke/debug targets:
 
 ```sh
 make phase3-fixture-scan-smoke
-make mlp1-adb-smoke
-make mlp1-adb-input-capture
-make mlp1-adb-ra-command-smoke
+make phase3-core-choice-smoke
 ```
 
-The RetroArch command smoke accepts an optional local content file and
-`CORE_SO`/`CORE_INFO` overrides. It stages them with RetroArch's FFmpeg runtime
-libraries only below a dedicated device
-`/tmp` directory, verifies the command channel after content rendering, saves a
-gameplay screenshot and verbose log under `build/mlp1-ra-command-smoke/`, then
-removes that exact device directory:
-
-```sh
-CORE_SO=../Cores-spruce/output/mlp1/cores/mupen64plus_next_libretro.so \
-CORE_INFO=../Cores-spruce/output/mlp1/info/mupen64plus_next_libretro.info \
-make mlp1-adb-ra-command-smoke CONTENT=/absolute/path/to/game.z64
-```
-
-An isolated RetroArch system directory can be staged with `SYSTEM_DIR`, for
-example when a core needs firmware. Its contents are removed with the rest of
-the temporary device directory:
-
-```sh
-SYSTEM_DIR=/absolute/path/to/retroarch-system \
-make mlp1-adb-ra-command-smoke CONTENT=/absolute/path/to/game.chd
-```
-
-## Stage To MLP1
+## Stage To Device
 
 Device staging is owned by the sibling `Leaf` repo. From `../Leaf`:
 
 ```sh
-make stage-jawaka DEVICE=mlp1       # launcher payload only
-make stage DEVICE=mlp1              # launcher + RetroArch/cores + apps
-make stage-refresh DEVICE=mlp1      # full stage, then restart GUI stack
-make refresh-jawaka DEVICE=mlp1     # restart GUI stack only
+make xylem-stage XYLEM_PLATFORM=mlp1      # stage one unit over SSH
+make xylem-stage XYLEM_PLATFORM=rgdsplus  # stage RG DS Plus over SSH
+make xylem-zip XYLEM_PLATFORM=mlp1        # build a release zip
 ```
 
 Leaf assembles Jawaka into:
 
 ```text
-$SDCARD_PATH/.system/leaf/platforms/mlp1/launcher/
+$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/
   env.sh
-  bin/loong_pangu              # staged jawakad
+  bin/jawakad
   bin/jawaka-launcher
   bin/jawaka-menu
   bin/jawaka-osd
   bin/jawaka-platformctl
   bin/jawaka-retroarchctl
   bin/jawaka-retroarch-runner
-  bin/jawaka-ledd
+  bin/jawaka-ledd                # mlp1
+  bin/jawaka-second-screen       # rgdsplus
   res/
-```
-
-Activation is controlled by:
-
-```text
-$SDCARD_PATH/.system/leaf/platforms/mlp1/enabled
 ```
 
 ## Controls
@@ -176,7 +147,8 @@ H           Menu
 Q           desktop-only daemon shutdown
 ```
 
-On MLP1, Jawaka reads the Loong Gamepad through its platform input proxy.
+On xylem boards, Jawaka reads the built-in pad through its platform input proxy
+and exposes it to clients as the virtual `Leaf Gamepad`.
 
 ### In-game shortcuts (MLP1)
 
@@ -266,10 +238,7 @@ Cheats/
 ```
 
 `services-control.db` owns persistent `Start with Leaf` intent separately from
-session Run/Stop state. Its schema-v2 migration records Release A's one-time
-legacy SSH decision atomically with the enablement value: a valid existing SSH
-config enables once, while a clean or invalid install stays disabled. The
-marker survives later config restoration and never reads or changes host keys.
+session Run/Stop state.
 
 `<SYSTEM_CODE>` is matched against the platform `systems.json` catalog, where
 each user system has one canonical public folder plus legacy aliases in its
@@ -300,8 +269,8 @@ Bluetooth        scan, pair/connect, disconnect/forget
 Game Art         scrape artwork (all/per-system, missing or replace-all), live
                  scrape queue, artwork-type and region priority
 Accounts         ScreenScraper / RetroAchievements sign-in
-General          startup tab, auto-sleep, boot splash, game performance,
-                 time zone, reset RetroArch config, unmount secondary SD
+General          startup tab, auto-sleep, game performance, time zone,
+                 reset RetroArch config, unmount secondary SD
 Services         installed/retained service status, Run/Stop and persistent
                  Start with Leaf controls (hidden when no service is present)
 ```
@@ -327,8 +296,7 @@ suspend until the final lease is released. Status diagnostics expose holder
 reasons and age, never opaque tokens.
 
 Use `make suspend-inhibit-test suspend-inhibit-ipc-smoke` for native policy and
-IPC coverage. `make mlp1-adb-inhibit-smoke` runs the intentionally intrusive
-device suspend/reap smoke after `CONFIRM_SUSPEND_SMOKE=1` is supplied.
+IPC coverage.
 
 ### Library relocation reservations
 

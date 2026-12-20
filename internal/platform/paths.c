@@ -500,19 +500,12 @@ static bool jw__retroarch_cfg_key_is_protected(const char *key) {
         "notification_show_autoconfig_fails",
         "notification_show_config_override_load",
         /* Exit stays daemon-owned and unbound. Leaf quits RetroArch over the
-           network command interface, so a bind here buys nothing -- and a user
+           network command interface, so a bind here buys nothing, and a user
            who clears input_enable_hotkey_btn would turn a stale exit bind into
            a bare quit button under their thumb.
 
-           input_enable_hotkey_btn is deliberately NOT protected. Any button
-           bound as the modifier is masked from the core after
-           input_hotkey_block_delay frames, which is why Select was wrong (held
-           Select = Goodboy Galaxy's warp), but unbinding the modifier for
-           everyone left every other RetroArch hotkey bare and stripped the
-           user's own choice on every promotion. The packaged default is now the
-           dedicated Menu button and the value is user-owned; the migration in
-           jw_prepare_retroarch_config() normalizes only the exact known old
-           states. */
+           input_enable_hotkey_btn is deliberately not protected. The packaged
+           default is the dedicated Menu button and the value is user-owned. */
         "input_exit_emulator_btn",
         "input_max_users",
         "savestate_file_compression",
@@ -644,101 +637,6 @@ static char *jw__retroarch_cfg_text_string_value_ex(const char *text,
         line = next + 1;
     }
     return result;
-}
-
-static char *jw__retroarch_cfg_text_string_value(const char *text,
-                                                 const char *wanted_key) {
-    return jw__retroarch_cfg_text_string_value_ex(text, wanted_key, false);
-}
-
-#ifdef JW_LEAF_DEVICE
-/* The MLP1 Menu button is joypad button 5 in the packaged "Loong Gamepad"
-   autoconfig profile. */
-#define JW_MLP1_HOTKEY_MODIFIER_DEFAULT "5"
-/* Zero frames. The input proxy flushes its deferred Menu-down immediately
-   ahead of the action it is forwarding, so RetroArch's upstream five-frame
-   grace would hand that action to the core before hotkey blocking starts. A
-   dedicated Menu button is never a game control, so the delay protects
-   nothing here. Still user-owned: only the exact upstream default migrates. */
-#define JW_MLP1_HOTKEY_BLOCK_DELAY_DEFAULT "0"
-
-typedef struct {
-    bool modifier;    /* emit input_enable_hotkey_btn = "5" */
-    bool block_delay; /* emit input_hotkey_block_delay = "0" */
-    bool menu_toggle; /* emit input_menu_toggle_btn = "nul" */
-} jw__retroarch_hotkey_migration;
-
-/* Normalize the two exactly-known old durable states and nothing else: the
-   original Select+Start hotkey pair, and the modifier-shaped hole the
-   protected-key rollout left behind (it stripped the key on every promotion,
-   which is what made a modifier chosen in RetroArch vanish on the next
-   launch). Any other surviving value is the user's and passes through
-   untouched -- an unrecognized modifier is a deliberate choice, not damage.
-
-   No sentinel and no sidecar state. RetroArch serializes a cleared bind as an
-   explicit "nul" (configuration.c: input_config_save_keybinds_user passes
-   save_empty=true), so a promoted "nul" is distinguishable from the absent key
-   this migration is looking for. Re-running the plan after a crash costs one
-   redundant normalization, which is the safer failure. */
-static jw__retroarch_hotkey_migration
-jw__plan_retroarch_hotkey_migration(const char *shared_text) {
-    jw__retroarch_hotkey_migration plan = {false, false, false};
-    /* No durable config yet: the packaged defaults already are these values. */
-    if (!shared_text) {
-        return plan;
-    }
-
-    bool have_modifier =
-        jw__retroarch_cfg_text_has_key(shared_text, "input_enable_hotkey_btn");
-    if (have_modifier) {
-        /* First occurrence, because that is the one RetroArch itself used. */
-        char *modifier = jw__retroarch_cfg_text_string_value_ex(
-            shared_text, "input_enable_hotkey_btn", true);
-        char *exit_btn = jw__retroarch_cfg_text_string_value_ex(
-            shared_text, "input_exit_emulator_btn", true);
-        plan.modifier = modifier && exit_btn &&
-                        strcmp(modifier, "4") == 0 &&
-                        strcmp(exit_btn, "6") == 0;
-        free(modifier);
-        free(exit_btn);
-    } else {
-        plan.modifier = true;
-    }
-
-    if (!plan.modifier) {
-        return plan;
-    }
-
-    if (!jw__retroarch_cfg_text_has_key(shared_text, "input_hotkey_block_delay")) {
-        plan.block_delay = true;
-    } else {
-        char *delay = jw__retroarch_cfg_text_string_value_ex(
-            shared_text, "input_hotkey_block_delay", true);
-        plan.block_delay = delay && strcmp(delay, "5") == 0;
-        free(delay);
-    }
-
-    char *menu_toggle = jw__retroarch_cfg_text_string_value_ex(
-        shared_text, "input_menu_toggle_btn", true);
-    plan.menu_toggle = menu_toggle && strcmp(menu_toggle, "5") == 0;
-    free(menu_toggle);
-
-    return plan;
-}
-#endif
-
-static bool jw__release_managed_shader_dir(const char *path) {
-    static const char marker[] = "/.system/leaf/platforms/";
-    if (!path || !path[0]) {
-        return false;
-    }
-    const char *platform = strstr(path, marker);
-    if (!platform) {
-        return false;
-    }
-    platform += sizeof(marker) - 1u;
-    const char *suffix = strchr(platform, '/');
-    return suffix && strcmp(suffix, "/shaders") == 0;
 }
 
 /* Growable byte sink. The filtered config is rendered here first so a caller
@@ -1545,6 +1443,9 @@ char *jw_retroarch_bin_path(void) {
     return jw__env_or_probe("UMRK_RETROARCH_BIN", layout->retroarch_bin_relative, NULL);
 }
 
+/* Kept for the Mac development build: scripts/mockgen.sh generates a v1
+   defaults/cores.json with no systems.json, so catalog loading fails there and
+   core resolution falls back to these two helpers. */
 static const char *jw__core_name_for_system(const char *system) {
     if (!system) return NULL;
     const jw_path_layout *layout = jw__path_layout();
@@ -1677,8 +1578,7 @@ char *jw_retroarch_core_path_for_system_choice(const char *system,
         diagnostic[0] = '\0';
     }
 
-    const char *disable_v2 = getenv("JAWAKA_DISABLE_RETROARCH_V2");
-    if (!disable_v2 || strcmp(disable_v2, "1") != 0) {
+    {
         char *sdcard_root = jw_sdcard_root();
         char *cores_dir = jw__default_cores_dir();
         char error[256];
@@ -1743,6 +1643,8 @@ char *jw_retroarch_core_path_for_system_choice(const char *system,
         free(cores_dir);
     }
 
+    /* Fallback for the Mac development build (scripts/mockgen.sh writes a v1
+       defaults/cores.json with no systems.json). */
     char *core_name = jw__core_name_from_defaults(system);
     if (!core_name) {
         const char *fallback_name = jw__core_name_for_system(system);
@@ -2794,70 +2696,26 @@ char *jw_prepare_retroarch_config_with_info(
         jw__retroarch_cfg_text_has_key(defaults_text, "video_shader_dir");
     bool shared_has_shader_dir =
         jw__retroarch_cfg_text_has_key(shared_text, "video_shader_dir");
-    bool migrate_release_shader_dir = false;
     char *shaders_dir = NULL;
-    if (!defaults_have_shader_dir) {
+    if (!defaults_have_shader_dir && !shared_has_shader_dir) {
         shaders_dir = jw__default_retroarch_shaders_dir(config_sdroot_abs);
-        if (shaders_dir && shared_has_shader_dir) {
-            char *persisted_shader_dir =
-                jw__retroarch_cfg_text_string_value(shared_text, "video_shader_dir");
-            migrate_release_shader_dir =
-                persisted_shader_dir &&
-                strcmp(persisted_shader_dir, shaders_dir) != 0 &&
-                jw__release_managed_shader_dir(persisted_shader_dir);
-            if (migrate_release_shader_dir) {
-                jw_log_info("Migrating release-managed RetroArch shader directory "
-                            "from %s to %s",
-                            persisted_shader_dir, shaders_dir);
-            }
-            free(persisted_shader_dir);
-        }
     }
-
-#ifdef JW_LEAF_DEVICE
-    jw__retroarch_hotkey_migration hotkeys =
-        jw__plan_retroarch_hotkey_migration(shared_text);
-#endif
 
     /* Keys Jawaka owns for this launch have to be skipped from the merge
        inputs rather than appended afterwards: RetroArch keeps the FIRST
        occurrence of a key, so a merged-in value would win over anything
-       written below it. The two arrays exist because the scopes differ -- a
-       packaged default is never a stale release-managed shader path, so that
-       one skip applies to the shared text only. */
-    const char *defaults_skip[5] = {0};
-    size_t defaults_skip_count = 0;
-    const char *shared_skip[6] = {0};
-    size_t shared_skip_count = 0;
+       written below it. */
+    const char *skip[2] = {0};
+    size_t skip_count = 0;
 
     if (proxied_cheevos) {
-        defaults_skip[defaults_skip_count++] = "cheevos_custom_host";
-        defaults_skip[defaults_skip_count++] = "cheevos_hardcore_mode_enable";
-        shared_skip[shared_skip_count++] = "cheevos_custom_host";
-        shared_skip[shared_skip_count++] = "cheevos_hardcore_mode_enable";
+        skip[skip_count++] = "cheevos_custom_host";
+        skip[skip_count++] = "cheevos_hardcore_mode_enable";
     }
-    if (migrate_release_shader_dir) {
-        shared_skip[shared_skip_count++] = "video_shader_dir";
-    }
-#ifdef JW_LEAF_DEVICE
-    if (hotkeys.modifier) {
-        defaults_skip[defaults_skip_count++] = "input_enable_hotkey_btn";
-        shared_skip[shared_skip_count++] = "input_enable_hotkey_btn";
-    }
-    if (hotkeys.block_delay) {
-        defaults_skip[defaults_skip_count++] = "input_hotkey_block_delay";
-        shared_skip[shared_skip_count++] = "input_hotkey_block_delay";
-    }
-    if (hotkeys.menu_toggle) {
-        defaults_skip[defaults_skip_count++] = "input_menu_toggle_btn";
-        shared_skip[shared_skip_count++] = "input_menu_toggle_btn";
-    }
-#endif
 
     if (defaults_text) {
         jw__write_retroarch_cfg_filtered_skipping(
-            fp, defaults_text, shared_text, false,
-            defaults_skip, defaults_skip_count);
+            fp, defaults_text, shared_text, false, skip, skip_count);
     }
     if (shared_text) {
         /* Preserve RetroArch's order and duplicate-resolution semantics.
@@ -2871,34 +2729,12 @@ char *jw_prepare_retroarch_config_with_info(
            needs to own for one launch has to be skipped here rather than
            appended later. */
         jw__write_retroarch_cfg_filtered_skipping(
-            fp, shared_text, NULL, false, shared_skip, shared_skip_count);
+            fp, shared_text, NULL, false, skip, skip_count);
     }
-#ifdef JW_LEAF_DEVICE
-    /* Exactly one occurrence of each migrated key, because every one of them
-       was skipped from both merge inputs above. These are user-owned values
-       being normalized once, so they belong here in the user section rather
-       than in the protected block: RetroArch's save-on-exit persists them and
-       the ordinary backup promotes them. If the session dies before that, the
-       same migration simply plans itself again next launch. */
-    if (hotkeys.modifier) {
-        jw__retroarch_cfg_string(fp, "input_enable_hotkey_btn",
-                                 JW_MLP1_HOTKEY_MODIFIER_DEFAULT);
-    }
-    if (hotkeys.block_delay) {
-        jw__retroarch_cfg_string(fp, "input_hotkey_block_delay",
-                                 JW_MLP1_HOTKEY_BLOCK_DELAY_DEFAULT);
-    }
-    if (hotkeys.menu_toggle) {
-        jw__retroarch_cfg_string(fp, "input_menu_toggle_btn", "nul");
-    }
-#endif
-    /* Make the release-managed bundle browsable on first launch, but keep this
+    /* Make the shader directory browsable on first launch, while keeping this
        key outside the protected section. A packaged default or a value already
-       persisted by RetroArch always wins, except for a release-managed path
-       whose SD mount point changed. Save-on-exit may replace this fallback with
-       any genuine custom directory the user chooses. */
-    if (shaders_dir &&
-        (!shared_has_shader_dir || migrate_release_shader_dir)) {
+       persisted by RetroArch always wins. */
+    if (shaders_dir) {
         jw__retroarch_cfg_string(fp, "video_shader_dir", shaders_dir);
     }
     free(shaders_dir);

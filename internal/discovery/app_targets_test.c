@@ -228,7 +228,6 @@ static void test_left_out_content_paks(void) {
     setenv("SDCARD_PATHS", content_primary, 1);
     setenv("UMRK_PLATFORM_PATH", platform_dir, 1);
     setenv("UMRK_INTERNAL_DATA_PATH", internal_dir, 1);
-    unsetenv("JAWAKA_DISABLE_RETROARCH_V2");
 
     char generation[128] = "";
     char reason[64] = "";
@@ -273,7 +272,6 @@ int main(void) {
     snprintf(db_path, sizeof(db_path), "%s/library.db", g_root);
     setenv("SDCARD_PATHS", g_primary, 1);
     setenv("PLATFORM", "mlp1", 1);
-    setenv("JAWAKA_DISABLE_RETROARCH_V2", "1", 1);
 
     char cmd[700];
     snprintf(cmd, sizeof(cmd), "mkdir -p '%s/Roms'", g_primary);

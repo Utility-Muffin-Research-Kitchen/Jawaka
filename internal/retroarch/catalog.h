@@ -59,9 +59,6 @@ typedef struct {
     char *m3u_generation;
     bool name_map;
     char *default_core;
-    /* Optional owner of save/state files from RetroArch's historical flat
-       layout. Legacy files may only be recovered for this core. */
-    char *legacy_flat_core;
     jw_ra_string_list alternate_cores;
     char *rom_root;
     char *image_root;

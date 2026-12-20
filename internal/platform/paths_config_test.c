@@ -418,13 +418,12 @@ int main(void) {
     }
 
 #ifdef JW_LEAF_DEVICE
-    /* Hotkey ownership and migration matrix. The modifier is user-owned: only
-       the two exactly-known old durable states are normalized, and every other
-       surviving value passes through. Exit stays daemon-owned and unbound in
+    /* Hotkey ownership matrix. The modifier is user-owned and every surviving
+       value passes through unchanged. Exit stays daemon-owned and unbound in
        the runtime config while never reaching the durable one. */
     {
         /* A fresh card has no durable config at all. Prepare seeds it from the
-           packaged defaults, so the new values arrive without any migration. */
+           packaged defaults. */
         if (unlink(shared_cfg) != 0) {
             return fail("could not clear the durable config for the fresh case");
         }
@@ -454,29 +453,7 @@ int main(void) {
             const char *combo;
         } cases[] = {
             {
-                /* The original MLP1 pair, recognized only together. */
-                "legacy Select+Start",
-                "menu_driver = \"rgui\"\n"
-                "input_enable_hotkey_btn = \"4\"\n"
-                "input_hotkey_block_delay = \"5\"\n"
-                "input_exit_emulator_btn = \"6\"\n"
-                "input_menu_toggle_btn = \"5\"\n"
-                "input_menu_toggle_gamepad_combo = \"0\"\n",
-                "5", "0", "nul", "0",
-            },
-            {
-                /* What the current beta leaves behind: the protected-key
-                   filter stripped the modifier on every promotion. */
-                "beta-stripped modifier",
-                "menu_driver = \"rgui\"\n"
-                "input_hotkey_block_delay = \"5\"\n"
-                "input_menu_toggle_btn = \"5\"\n"
-                "input_menu_toggle_gamepad_combo = \"0\"\n",
-                "5", "0", "nul", "0",
-            },
-            {
-                /* A custom modifier is a deliberate choice, not damage; the
-                   custom native-menu bind next to it is equally the user's. */
+                /* A custom modifier and native-menu bind pass through untouched. */
                 "custom modifier and menu bind",
                 "menu_driver = \"rgui\"\n"
                 "input_enable_hotkey_btn = \"7\"\n"
@@ -486,9 +463,7 @@ int main(void) {
                 "7", "5", "2", "0",
             },
             {
-                /* An explicit clear survives. RetroArch writes "nul" for a
-                   cleared bind, so this is distinguishable from the absent
-                   key above and needs no migration marker. */
+                /* An explicit clear survives. */
                 "explicitly cleared modifier",
                 "menu_driver = \"rgui\"\n"
                 "input_enable_hotkey_btn = \"nul\"\n"
@@ -498,9 +473,7 @@ int main(void) {
                 "nul", "0", "nul", "0",
             },
             {
-                /* Back on Menu by the user's own hand. Identical to the
-                   migrated value, and must not re-trigger the migration:
-                   their custom delay and combo stay untouched. */
+                /* Back on Menu by the user's own hand with custom delay and combo. */
                 "user chose Menu again",
                 "menu_driver = \"rgui\"\n"
                 "input_enable_hotkey_btn = \"5\"\n"
@@ -617,29 +590,6 @@ int main(void) {
         }
     }
 #endif
-
-    if (write_text(
-            shared_cfg,
-            "menu_driver = \"rgui\"\n"
-            "video_shader_dir = "
-            "\"/mnt/sdcard/.system/leaf/platforms/mlp1/shaders\"\n") != 0) {
-        return fail("stale release shader config write failed");
-    }
-    runtime_cfg = jw_prepare_retroarch_config(runtime, root, core, NULL,
-                                              true, false, error, sizeof(error));
-    if (!runtime_cfg || verify_runtime(runtime_cfg, user_shaders) != 0) {
-        return fail("stale release shader directory did not migrate to user state");
-    }
-    char *migrated_runtime = read_text(runtime_cfg);
-    if (!migrated_runtime ||
-        key_count(migrated_runtime, "video_shader_dir",
-                  "/mnt/sdcard/.system/leaf/platforms/mlp1/shaders") != 0) {
-        free(migrated_runtime);
-        return fail("stale release shader directory survived migration");
-    }
-    free(migrated_runtime);
-    unlink(runtime_cfg);
-    free(runtime_cfg);
 
     char custom_cfg[PATH_MAX + 64];
     snprintf(custom_cfg, sizeof(custom_cfg),

@@ -1164,10 +1164,6 @@ msgid "Board"
 msgstr "Carte mère"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "Écran de démarrage"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "Icône et pourcentage"
 
@@ -2663,14 +2659,6 @@ msgstr "Les fichiers de shader de Leaf sont incomplets. Mettez Leaf à jour ou r
 #: cmd/jawaka-launcher/main.c
 msgid "Left/Right"
 msgstr "Gauche/Droite"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery failed; original files were retained"
-msgstr "Échec de la récupération de l’ancienne sauvegarde ; les fichiers d’origine ont été conservés"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr "Récupération de l’ancienne sauvegarde ignorée : nom de ROM ambigu"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Library"
@@ -6084,26 +6072,6 @@ msgstr "le blocage du lancement du jeu ne peut pas être contourné"
 #: cmd/jawakad/main.c
 msgid "blocked game launch is not retryable"
 msgstr "le lancement du jeu bloqué ne peut pas être réessayé"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash disabled"
-msgstr "écran de démarrage désactivé"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash enabled"
-msgstr "écran de démarrage activé"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed"
-msgstr "échec de l’écran de démarrage"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed: daemon unavailable"
-msgstr "échec de l’écran de démarrage : daemon indisponible"
-
-#: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "écran de démarrage indisponible sur cette plateforme"
 
 #: internal/settings/settings.c
 msgid "brightness failed"

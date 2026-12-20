@@ -1,8 +1,8 @@
 #ifndef JW_WESTON_INITD_H
 #define JW_WESTON_INITD_H
 
-/* Shell command prefix for every stop, start and restart of the stock
-   compositor. S49weston backgrounds Weston, so it reparents to init and outlives
+/* Shell command prefix for every stop, start and restart of Weston via init.d.
+   S49weston backgrounds Weston, so it reparents to init and outlives
    the Leaf generation that restarted it, together with its clients and the log
    tee. Run it from / and without the loader variables: jawakad's
    LD_LIBRARY_PATH points at the launcher's lib/ on the SD card, so those

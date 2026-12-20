@@ -28,7 +28,7 @@
 #include "internal/platform/game_display.h"
 #include "internal/platform/perf_policy.h"
 #include "internal/power/power_hard_cut.h"
-/* The parts stock's vendor services did (device_mlp1_xylem.h). */
+/* Power, audio, suspend, and card helpers (device_mlp1_xylem.h). */
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/wifi.h"
 #include "internal/storage/boot_sector.h"
@@ -275,9 +275,7 @@ static bool jw__mlp1_device_repair_held(const char *device) {
 
 static int jw__mlp1_remount_exec(const char *mount) {
     char device[256] = "";
-    /* xylem: only the second slot's card. Its only caller here is the
-       secondary mount; stock's resume repair of the launcher card does not
-       run on xylem. */
+    /* Only the second slot's card is remounted with exec here. */
     if (!mount || strcmp(mount, jw_mlp1_xylem_secondary_mount()) != 0 ||
         !jw__mlp1_mount_lookup(mount, device, sizeof(device))) {
         return -1;
@@ -1088,8 +1086,8 @@ static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) 
     for (int i = 0; i < JW_PLATFORM_AUDIO_OUTPUT_COUNT; i++) {
         out[i] = -1;
     }
-    /* No SOUND_PARAM in loong.db: no stored per-output levels. PulseAudio
-       keeps each sink's. */
+    /* Per-output levels are managed per PulseAudio sink rather than in a
+       separate platform table. */
 }
 
 /* Escape a string for safe inclusion inside single quotes in a shell command:
@@ -1335,10 +1333,7 @@ static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
         return -1;
     }
 
-    int rc = -1;
-    /* Mux on HP for both, the speaker switch picks; no Playback Path numid,
-       no DAC floor, no other sink to point PulseAudio at. */
-    rc = jw_mlp1_xylem_route_audio(output);
+    int rc = jw_mlp1_xylem_route_audio(output);
 
     if (rc != 0) {
         jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
@@ -1354,20 +1349,8 @@ static int jw__mlp1_set_audio_output(jw_platform_audio_output output,
     return 0;
 }
 
-/* The headphone jack's input device (event3, "rk817-codec Headphones"). The fd
-   is opened once by name and sits in jawakad's poll set, so a plug or unplug
-   wakes the daemon; the state is kept from its EV_SW events rather than asked
-   for with an ioctl on every pass. -2 = not yet probed, -1 = no device. */
-
-/* Re-route audio when the headphone jack changes. On this hardware the rk817
-   mutes its DAC (numid=16 -> 0) on jack insert and nothing restores it in Leaf
-   (no stock daemon owns the jack), so audio stays silent until a manual volume
-   nudge. Re-applying the matching output runs ENSURE_DAC_FLOOR (un-mute) and sets
-   the path — doing automatically what the volume press did by hand. Acts only on
-   an edge; the steady-state cost is one cheap ioctl per tick. */
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason) {
     (void)ctx;
-    /* No speaker gate, playback-node watch, HDMI sink or DAC floor. */
     s_mlp1_volume_cache = -1;
     jw_mlp1_xylem_audio_reconcile(reason);
 }
@@ -1381,7 +1364,6 @@ static bool s_mlp1_sink_resume_pending = false;
 
 static void jw__mlp1_wake_audio(jw_platform_context *ctx) {
     (void)ctx;
-    /* No spk_ctl gate to raise and no playback node to watch. */
     if (s_mlp1_sink_resume_pending) {
         s_mlp1_sink_resume_pending = false;
         (void)jw__exec_shell(JW_MLP1_PA_RESUME_SINK);
@@ -1411,9 +1393,8 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (!out) {
         return;
     }
-    /* Supplies by type (rk817-battery, rk817-charger). The refresh rate the
-       OS started Weston at, where it offers a choice. No boot splash,
-       colour-temperature or HDMI state: all unknown. */
+    /* Supplies by type (rk817-battery, rk817-charger) and the active refresh
+       rate when the OS offers a choice. */
     jw_mlp1_xylem_get_power_status(out);
     if (ctx && ctx->capabilities.refresh_rate) {
         out->refresh_rate_hz = jw_xylem_display_rate();
@@ -1451,8 +1432,7 @@ static void jw__mlp1_get_audio_status(jw_platform_context *ctx, jw_platform_stat
 
 static void jw__mlp1_frontend_ready(jw_platform_context *ctx, const char *role,
                                     jw_platform_result *out) {
-    /* No loong_transition boot screen to dismiss, and no libloong_sdk. The
-       OS is told instead, the first time the launcher is up. */
+    /* Notify the OS the first time the launcher is ready. */
     if (strcmp(role, "launcher") == 0) {
         if (!ctx->home_ready_sent) {
             jw_mlp1_xylem_launcher_ready();
@@ -1590,10 +1570,9 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
 
     if (action == JW_PLATFORM_ACTION_SLEEP) {
         jw_log_info("platform: sleep -> real suspend-to-RAM");
-        /* Sink suspended (normally done already, before the sleep profile),
-           backlight blanked, `mem`, backlight and brightness back; the sink
-           resumes in jw__mlp1_wake_audio. None of stock's noexec remount
-           repair, headphone-amp registers, DAC floor or spk_ctl. */
+        /* Sink suspended (normally done before the sleep profile), backlight
+           blanked, then `mem`, then backlight and brightness restored; the
+           sink resumes in jw__mlp1_wake_audio. */
         if (!s_mlp1_sleep_audio_done) {
             jw__mlp1_sleep_audio(ctx);
         }
@@ -1825,8 +1804,8 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
     return changed;
 }
 
-/* The hotplug netlink socket, the headphone jack, the BlueALSA monitor and
-   the playback-node watch. Everything else the audio and storage ticks watch is either a timer
+/* The hotplug netlink socket, the headphone jack, and PulseAudio's sink watch.
+   Everything else the audio and storage ticks watch is either a timer
    (next_deadline_ms) or a periodic check that runs on whatever pass comes
    next. */
 static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
@@ -1835,8 +1814,6 @@ static int jw__mlp1_poll_fds(jw_platform_context *ctx, int *fds, int max) {
     if (data && data->uevent_fd >= 0 && count < max) {
         fds[count++] = data->uevent_fd;
     }
-    /* The uevent socket, the jack and PulseAudio's sinks: no BlueALSA monitor,
-       no playback-node watch. */
     int xylem_jack = jw_mlp1_xylem_jack_fd();
     if (xylem_jack >= 0 && count < max) {
         fds[count++] = xylem_jack;
@@ -1932,11 +1909,9 @@ static int jw__mlp1_storage_roots(jw_platform_context *ctx,
     return 2;
 }
 
-/* Reboot repair uses the stock rootfs fsck.fat through the switcher's runner.
-   On stock, exFAT stays unavailable until its own fixture acceptance passes.
-   On xylem, the OS's runner (JW_STORAGE_MLP1_REPAIR_TOOL) checks the games
-   partition before it mounts: exFAT, xylem's own format, with fsck.exfat, and
-   a card a computer reformatted FAT with fsck.fat when the image has it. */
+/* Reboot repair runs the OS's runner (JW_STORAGE_MLP1_REPAIR_TOOL) before the
+   games partition mounts: exFAT with fsck.exfat, and FAT with fsck.fat when
+   present. */
 static void jw__mlp1_storage_repair_capability(jw_platform_context *ctx,
                                                const char *fs_type,
                                                const char *uuid,
@@ -2018,12 +1993,10 @@ static void jw__mlp1_safe_unmount_storage(jw_platform_context *ctx,
    Writing it from userspace leaves the kernel's regmap cache for 0xf7 stale.
    That is harmless: no driver reads the register, so nothing acts on the old
    value; `i2cget -f -y 0 0x20 0xf7` shows the real byte, the regmap debugfs
-   dump the cached one. Stock firmware is unaffected: any boot where Leaf does
-   not start keeps U-Boot's 6 s.
+   dump the cached one.
 
    Plain /dev/i2c-0 read/write with I2C_SLAVE_FORCE, no i2cset subprocess. The
-   force is needed because the rk808 driver already claims address 0x20, which
-   is also why the codec helpers above pass -f to i2cget/i2cset. */
+   force is needed because the rk808 driver already claims address 0x20. */
 #define JW_MLP1_PMIC_I2C_DEV  "/dev/i2c-0"
 #define JW_MLP1_PMIC_I2C_ADDR 0x20
 
@@ -2120,8 +2093,7 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
     if (speed < 0) speed = 0;
     if (speed > JW_LED_SPEED_MAX) speed = JW_LED_SPEED_MAX;
 
-    /* No loong_light, its cfg or SIGUSR1: jawakad runs jawaka-ledd for every
-       mode, and ledd drives the ring's LED-class devices. */
+    /* jawakad runs jawaka-ledd for every mode, and ledd drives the ring chip. */
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
                            "led driven by jawaka-ledd");
 }
@@ -2142,8 +2114,7 @@ static void jw__mlp1_game_display_end(jw_platform_context *ctx,
                                       int hdmi_setting, bool compositor_stopped,
                                       jw_platform_game_display_result *out) {
     out->mode = s_mlp1_hdmi_mode;
-    /* Stock restarts its Weston through init.d here; xylem's compositor is
-       the session's, so there is nothing for the backend to restart. */
+    /* The session owns Weston, so there is nothing for the backend to restart. */
     (void)ctx;
     (void)gd;
     (void)hdmi_setting;
@@ -2160,10 +2131,10 @@ const jw_platform_backend *jw_platform_get_backend(void) {
     static const jw_platform_backend backend = {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
-        /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
-           image's radio script, the refresh rate on its display script: init
-           says. The boot splash, colour temperature and HDMI output were
-           stock-only (see jw_mlp1_xylem_action_unsupported). */
+        /* Base capabilities. Wi-Fi and Bluetooth depend on the image's radio
+           script, and refresh rate on its display script: init sets those.
+           Colour temperature and HDMI output are not implemented on xylem
+           (see jw_mlp1_xylem_action_unsupported). */
         .capabilities = {
             .battery = true,
             .charging = true,
@@ -2174,7 +2145,6 @@ const jw_platform_backend *jw_platform_get_backend(void) {
             .volume = true,
             .wifi = false,
             .bluetooth = false,
-            .boot_splash = false,
             .refresh_rate = false,
             .color_temperature = false,
             .hdmi_output = false,

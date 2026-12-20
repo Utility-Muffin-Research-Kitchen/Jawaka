@@ -76,8 +76,7 @@ int main(void) {
     if (write_cores(cores, safe_row) != 0) return fail("safe fixture failed");
     char error[256];
     jw_ra_catalog *catalog = jw_ra_catalog_load(root, error, sizeof(error));
-    if (!catalog || !catalog->systems[0].legacy_flat_core ||
-        strcmp(catalog->systems[0].legacy_flat_core, "mgba") != 0 ||
+    if (!catalog ||
         catalog->systems[0].screenscraper_name_source !=
             JW_RA_SCRAPE_NAME_FILENAME ||
         catalog->systems[0].screenscraper_lookup_extension[0] != '\0') {

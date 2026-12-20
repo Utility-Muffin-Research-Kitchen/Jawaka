@@ -145,12 +145,11 @@ static int jw__path_executable(const char *path) {
 
 /* Fill the four RetroArch user joypad indices from the launch roster jawakad
    publishes in the environment: SDL_JOYSTICK_DEVICE lists exactly the roster
-   event paths in player order (externals first, calibrated virtual Loong
-   last). Unused players get -1. Never derive indices by scanning devices:
-   the physical and virtual Loong pads share the name "Loong Gamepad", so
-   name-based counting cannot distinguish them.
-   Returns true when a roster was published; false = no roster (legacy
-   single-player config). */
+   event paths in player order (externals first, calibrated virtual Leaf
+   Gamepad last). Unused players get -1. Never derive indices by scanning
+   devices by name.
+   Returns true when a roster was published; false = no roster (single-player
+   config). */
 static int jw__roster_player_indices(int out[4]) {
     const char *sdl = getenv("SDL_JOYSTICK_DEVICE");
     if (!out || !sdl || !sdl[0]) {

@@ -187,7 +187,8 @@ make -C "$JAWAKA_DIR" \
 
 run_scan() {
     local db="$1"
-    UMRK_PLATFORM_PATH="$SD_ROOT/.system/leaf/platforms/mlp1" \
+    local platform_path="${2:-$SD_ROOT/.system/leaf/platforms/mlp1}"
+    UMRK_PLATFORM_PATH="$platform_path" \
     SDCARD_PATHS="$SD_ROOT:$SECONDARY_ROOT" \
         "$JAWAKA_DIR/$BUILD_DIR/bin/jawaka-scan-smoke" "$SD_ROOT" "$db"
 }
@@ -344,7 +345,8 @@ fi
 
 # Compatibility scanner (no catalog metadata): Images/<folder> then
 # Roms/<folder>/Imgs, titles keep everything but the last extension.
-JAWAKA_DISABLE_RETROARCH_V2=1 run_scan "$COMPAT_DB_PATH" >"$OUT_COMPAT_PATH"
+UMRK_INTERNAL_DATA_PATH="$TMP_ROOT/no-catalog-data" \
+    run_scan "$COMPAT_DB_PATH" "$TMP_ROOT/no-catalog" >"$OUT_COMPAT_PATH"
 expect_game_art "$OUT_COMPAT_PATH" MD Streets Roms/MD/Streets.md Images/MD/Streets.jpg
 expect_game_art "$OUT_COMPAT_PATH" MD Canon Roms/MD/Canon.md Images/MD/Canon.png
 expect_game_art "$OUT_COMPAT_PATH" GBA Other Roms/GBA/Other.gba Roms/GBA/Imgs/Other.JPEG

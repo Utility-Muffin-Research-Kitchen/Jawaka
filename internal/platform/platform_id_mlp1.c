@@ -251,7 +251,7 @@ void jw_platform_system_info(const char *fs_path, jw_system_info *out) {
     out->cpu_temp_c = -1;
     out->uptime_s = -1;
 
-    /* xylem names itself in os-release; stock's version file isn't there. */
+    /* Read the OS version from os-release. */
     jw_platform_os_release_version("/etc/os-release", out->os_version, sizeof(out->os_version));
     if (!out->os_version[0])
         jw_platform_os_release_version("/usr/lib/os-release", out->os_version,

@@ -121,7 +121,6 @@ int main(void) {
     assert(n > 0 && (size_t)n < sizeof(roots));
     setenv("UMRK_PLATFORM_PATH", platform, 1);
     setenv("SDCARD_PATHS", roots, 1);
-    unsetenv("JAWAKA_DISABLE_RETROARCH_V2");
 
     sqlite3 *db = NULL;
     assert(jw_db_open(db_path, &db) == 0 && db);

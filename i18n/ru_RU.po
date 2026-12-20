@@ -1073,10 +1073,6 @@ msgid "Board"
 msgstr "Плата"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "Загрузочная заставка"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "Оба"
 
@@ -2548,14 +2544,6 @@ msgstr "Файлы шейдеров Leaf неполны. Обновите или
 #: cmd/jawaka-launcher/main.c
 msgid "Left/Right"
 msgstr "Влево/Вправо"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery failed; original files were retained"
-msgstr ""
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Library"
@@ -5895,26 +5883,6 @@ msgstr ""
 #: cmd/jawakad/main.c
 msgid "blocked game launch is not retryable"
 msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash disabled"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash enabled"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed: daemon unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "загрузочная заставка недоступна на этой платформе"
 
 #: internal/settings/settings.c
 msgid "brightness failed"

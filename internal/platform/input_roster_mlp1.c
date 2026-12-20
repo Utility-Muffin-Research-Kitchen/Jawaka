@@ -126,9 +126,8 @@ int jw_input_roster_build(const jw_input_proxy *proxy, jw_input_roster *roster,
                           char *error, size_t error_size) {
     memset(roster, 0, sizeof(*roster));
 
-    /* Roster contract step 1-3: require the full grab-and-forward proxy, and
-       identify the Loong pair strictly by path + st_rdev (both devices share
-       the name "Loong Gamepad"). */
+    /* Roster contract steps 1-3: require the full grab-and-forward proxy, and
+       identify the physical and virtual pads strictly by path + st_rdev. */
     if (!proxy || !proxy->enabled) {
         jw__roster_set_error(error, error_size, JW_INPUT_ROSTER_ERR_PROXY,
                              "input proxy is not active");
@@ -182,8 +181,8 @@ int jw_input_roster_build(const jw_input_proxy *proxy, jw_input_roster *roster,
                                  "could not inspect input device");
             return -1;
         }
-        /* The physical Loong is never exposed; the virtual one is appended as
-           the last roster entry below. */
+        /* The physical built-in pad is never exposed; the virtual pad is
+           appended as the last roster entry below. */
         if (jw__same_rdev(path, proxy->physical_event_path) ||
             jw__same_rdev(path, proxy->virtual_event_path)) {
             continue;
@@ -295,8 +294,8 @@ void jw_input_roster_log(const jw_input_roster *roster, const char *tag) {
 }
 
 /* The child's whole /dev/input: roster members first (their index is the
-   player slot), then the non-gamepad passthrough nodes. Anything absent here
-   — the physical Loong above all — cannot be opened by the child at all. */
+   player slot), then the non-gamepad passthrough nodes. Anything absent here,
+   including the physical built-in pad, cannot be opened by the child at all. */
 static int jw__exposed_count(const jw_input_roster *roster) {
     return roster->count + roster->passthrough_count;
 }

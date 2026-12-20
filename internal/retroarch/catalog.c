@@ -366,7 +366,6 @@ static void jw_ra_system_free(jw_ra_system *system) {
     jw_ra_string_list_free(&system->playlist_extensions);
     free(system->m3u_generation);
     free(system->default_core);
-    free(system->legacy_flat_core);
     jw_ra_string_list_free(&system->alternate_cores);
     free(system->rom_root);
     free(system->image_root);
@@ -529,7 +528,6 @@ static int jw_ra_load_system(cJSON *row, jw_ra_system *out) {
     out->m3u_generation = jw_ra_json_string(row, "m3u_generation");
     out->name_map = jw_ra_json_bool(row, "name_map", false);
     out->default_core = jw_ra_json_string(row, "default_core");
-    out->legacy_flat_core = jw_ra_json_string(row, "legacy_flat_core");
     out->rom_root = jw_ra_json_string(row, "rom_root");
     out->image_root = jw_ra_json_string(row, "image_root");
     out->group = jw_ra_json_string(row, "group");

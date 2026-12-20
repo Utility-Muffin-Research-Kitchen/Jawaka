@@ -180,8 +180,8 @@ static int jw__wifi_strength(int rssi) {
     return 1;
 }
 
-/* The current network's number is its RSSI here, on the scan results' scale,
-   so it agrees with them as stock's /proc number agrees with jawakad's. */
+/* The current network's signal is reported in dBm RSSI on the same scale as
+   scan results. */
 static int jw__wifi_link_quality(void) {
     return jw__wifi_rssi();
 }

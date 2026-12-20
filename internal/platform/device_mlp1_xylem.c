@@ -166,19 +166,13 @@ void jw_mlp1_xylem_get_power_status(jw_platform_status *out) {
 
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
     switch (action) {
-        /* Stock's boot splash. */
-        case JW_PLATFORM_ACTION_SET_BOOT_SPLASH:
-        /* loong_power's auto-sleep: there is none to keep disabled. jawakad's
-           own idle sleep is unaffected. */
+        /* jawakad owns idle sleep directly; there is no separate power daemon
+           auto-sleep timer to configure. */
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP:
-        /* Stock programs the colour LUT with a legacy DRM_IOCTL_MODE_SETGAMMA
-           ramp on the vendor 5.10 VOP2 driver. That does not work on the
-           mainline kernel, so colour temperature stays off until a mainline
-           route (the atomic GAMMA_LUT property, or a compositor shader) is
-           tested. */
+        /* Colour temperature stays off until a mainline DRM route (atomic
+           GAMMA_LUT or a compositor shader) is tested. */
         case JW_PLATFORM_ACTION_SET_COLOR_TEMP:
-        /* HDMI output switching restarts stock's Weston through its init.d
-           script and loads an HDMI sink into stock's PulseAudio. */
+        /* HDMI output switching is not implemented on xylem. */
         case JW_PLATFORM_ACTION_SET_HDMI_OUTPUT:
             return true;
         default:
@@ -311,7 +305,7 @@ static bool jw__xylem_headphones_in(void) {
 }
 
 static jw_platform_audio_output jw__xylem_desired_output(void) {
-    /* Stock's order: a plugged cable over a headset that is merely awake. */
+    /* A plugged headphone cable takes priority over a connected Bluetooth headset. */
     return jw__xylem_headphones_in()      ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
            : jw_xylem_bt_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
                                          : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
@@ -431,8 +425,8 @@ void jw_mlp1_xylem_shutdown(void) {
     jw__xylem_jack_close();
 }
 
-/* A Bluetooth headset came or went by itself: stock's policy. Coming, it takes
-   over from the speaker only; going, the board plays again. */
+/* A Bluetooth headset connected or disconnected on its own: connecting takes
+   over from the speaker only; disconnecting returns playback to the board. */
 static unsigned jw__xylem_bt_tick(void) {
     static int last_bt = -1;
     jw_xylem_bt_audio_tick();
@@ -863,9 +857,8 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
 
 /* ---- Cards ---------------------------------------------------------------- */
 
-/* On mainline the boot card is mmcblk1 and its first partition the boot
-   partition, so stock's /dev/mmcblk1p1 and /dev/mmcblk3p1 guesses would pick
-   the wrong card: the second slot's is found by its controller instead. */
+/* On mainline, mmcblk numbering varies by boot order, so locate the second
+   slot's card by its SD controller path. */
 #define JW_XYLEM_SECONDARY_MOUNT "/roms"
 #define JW_XYLEM_SECONDARY_GLOB \
     "/sys/bus/platform/devices/%s/mmc_host/mmc*/mmc*:*/block/mmcblk*/mmcblk*p1"

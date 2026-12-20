@@ -1,20 +1,16 @@
 /* The Leaf device backend's xylem side.
  *
- * xylem is a mainline-kernel Buildroot distro. None of stock LoongOS's vendor
- * services exist there: no loong_power, loong_light or loong_transition, no
- * libloong_sdk or /oem/loong/loong.db, no "Loong Gamepad" module, no
- * /sys/kernel/powerCtrl/spk_ctl and none of the rk817 vendor codec numids.
- * device_mlp1.c keeps what is the same board on both kernels (backlight,
- * performance, the PMIC hold time, storage) and calls in here for the parts
- * the vendor services did on stock. What differs
- * from board to board is in xylem_board.h.
+ * xylem is a mainline-kernel Buildroot OS. device_mlp1.c owns backlight,
+ * performance, the PMIC hold time, and storage; this module owns power-supply
+ * reads, audio routing, suspend, card lookup, launcher readiness, and USB
+ * storage mode. Per-board definitions live in xylem_board.h.
  *
- * What mainline offers instead, as measured on the Green Genes images:
+ * Mainline interfaces used here:
  *   - rk817-battery and rk817-charger (type USB), found by type;
  *   - the headphone jack as an input device, and speakers and headphones
- *     either on one card, switched in its mixer (the MLP1), or on a card and a
- *     PulseAudio sink each (the RG DS Plus);
- *   - PulseAudio through the default client config, so pactl works as on stock;
+ *     either on one card switched in its mixer (mlp1) or on a card and a
+ *     PulseAudio sink each (rgdsplus);
+ *   - PulseAudio through the default client config (pactl);
  *   - deep suspend with wake by the power key, which leaves the panel lit
  *     unless the backlight is blanked first.
  *
@@ -52,8 +48,7 @@ void jw_mlp1_xylem_second_panel(bool shows);
 /* The first panel's new raw level, for the second one while it is lit. */
 void jw_mlp1_xylem_second_panel_level(int raw);
 
-/* Actions stock's vendor services carried and xylem has nothing behind yet;
-   the backend answers them UNSUPPORTED. */
+/* Actions that are not implemented on xylem; the backend answers UNSUPPORTED. */
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action);
 
 /* Audio: speaker and wired headphones on the rk817, and a Bluetooth headset as
@@ -82,13 +77,10 @@ bool jw_mlp1_xylem_sink_open(void);
 
 /* Cards. The launcher root (SDCARD_PATH) may be a directory on the root
    filesystem rather than a card of its own. The second slot's card has one
-   mount point, $UMRK_SECONDARY_SDCARD_PATH, else /roms (where Green Genes'
-   image mounts it); stock's /mnt/sdcard and /media/sdcard1 swap does not
-   exist here. */
+   mount point, $UMRK_SECONDARY_SDCARD_PATH, else /roms. */
 const char *jw_mlp1_xylem_secondary_mount(void);
-/* The first partition of the card in the second slot, by its SD controller
-   (stock's mmcblk numbers do not hold on mainline), as /dev/mmcblkNp1; false
-   when the slot is empty. */
+/* The first partition of the card in the second slot, found by its SD
+   controller, as /dev/mmcblkNp1; false when the slot is empty. */
 bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size);
 /* The device of the mount holding `path` (the longest mount point that is
    `path` or one of its parents); false when /proc/mounts can't be read. */

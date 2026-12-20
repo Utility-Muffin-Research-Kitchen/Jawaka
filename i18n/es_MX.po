@@ -1162,10 +1162,6 @@ msgid "Board"
 msgstr "Tarjeta madre"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "Pantalla de inicio"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "Ambos"
 
@@ -2681,14 +2677,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Left/Right"
 msgstr "Izquierda/Derecha"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery failed; original files were retained"
-msgstr "Falló la recuperación de guardado heredado; se conservaron los archivos originales"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr "Recuperación de guardado heredado omitida: nombre de ROM ambiguo"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Library"
@@ -6161,26 +6149,6 @@ msgstr "el inicio de juego bloqueado no se puede omitir"
 #: cmd/jawakad/main.c
 msgid "blocked game launch is not retryable"
 msgstr "el inicio de juego bloqueado no se puede reintentar"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash disabled"
-msgstr "pantalla de inicio desactivada"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash enabled"
-msgstr "pantalla de inicio activada"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed"
-msgstr "error en la pantalla de inicio"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed: daemon unavailable"
-msgstr "error en la pantalla de inicio: demonio no disponible"
-
-#: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "pantalla de inicio no disponible en esta plataforma"
 
 #: internal/settings/settings.c
 msgid "brightness failed"
