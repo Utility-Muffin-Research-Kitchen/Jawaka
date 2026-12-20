@@ -67,16 +67,20 @@
 #define JW_MLP1_DMC_DEVFREQ "/sys/devices/platform/dmc/devfreq/dmc"
 #define JW_MLP1_SOC_TEMP "/sys/class/thermal/thermal_zone0/temp"
 
-#define JW_MLP1_PACTL_GET_VOLUME "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null"
-#define JW_MLP1_PACTL_SET_VOLUME "pactl set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null"
+/* PulseAudio, 3 s at most: a stuck one would otherwise hold each call for
+   libpulse's 30 s (xylem 2026-12-20). KILL, since pactl takes a TERM like
+   Ctrl-C and exits 0 with nothing done. */
+#define JW_MLP1_PACTL "timeout -s KILL 3 pactl"
+#define JW_MLP1_PACTL_GET_VOLUME JW_MLP1_PACTL " get-sink-volume @DEFAULT_SINK@ 2>/dev/null"
+#define JW_MLP1_PACTL_SET_VOLUME JW_MLP1_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null"
 /* Suspend/resume the PulseAudio sink around a system suspend. Suspending the sink
    closes the ALSA device, which powers the codec output stage down through the
    driver's DAPM sequence (pop-free, unlike an amixer Playback Path switch) - the
    same quiescing that happens when audio idles, which is why an idle sleep never
    hisses. Resuming re-opens the device so a game/music stream continues (a raw
    `echo mem` otherwise leaves the sink and its ALSA device stale = silent). */
-#define JW_MLP1_PA_SUSPEND_SINK "pactl suspend-sink @DEFAULT_SINK@ 1 >/dev/null 2>&1"
-#define JW_MLP1_PA_RESUME_SINK  "pactl suspend-sink @DEFAULT_SINK@ 0 >/dev/null 2>&1"
+#define JW_MLP1_PA_SUSPEND_SINK JW_MLP1_PACTL " suspend-sink @DEFAULT_SINK@ 1 >/dev/null 2>&1"
+#define JW_MLP1_PA_RESUME_SINK  JW_MLP1_PACTL " suspend-sink @DEFAULT_SINK@ 0 >/dev/null 2>&1"
 #define JW_MLP1_SECONDARY_SOURCE_ID "secondary_sd"
 #define JW_MLP1_SECONDARY_LABEL "Secondary SD"
 #define JW_MLP1_LAUNCHER_SOURCE_ID "launcher_sd"

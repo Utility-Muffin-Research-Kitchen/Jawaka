@@ -17,7 +17,9 @@
 static const char fake_pactl[] =
     "#!/bin/sh\n"
     "[ \"$1\" = subscribe ] || echo \"$*\" >> $T/log\n"
-    "[ -f $T/stuck ] && sleep 30\n"
+    /* Stuck as pactl is with a PulseAudio that doesn't answer: a TERM ends it
+       with 0 and no output, as a real pactl's Ctrl-C handler does. */
+    "[ -f $T/stuck ] && { trap 'exit 0' TERM INT; sleep 30 >/dev/null 2>&1 & wait $!; exit 0; }\n"
     "[ -f $T/down ] && exit 1\n"
     "case \"$*\" in\n"
     "subscribe) echo \"Event 'change' on server #-1\"; exec cat $T/events ;;\n"
@@ -25,6 +27,18 @@ static const char fake_pactl[] =
     "'list short sink-inputs') cat $T/inputs ;;\n"
     "set-default-sink*) grep -q \"$2\" $T/sinks || exit 1; echo $2 > $T/default ;;\n"
     "esac\n";
+
+/* BusyBox's timeout, as xylem has it: the command's own status, also when the
+   signal ended it (coreutils' says 124, which would hide a pactl that exits 0
+   on TERM). */
+static const char fake_timeout[] =
+    "#!/bin/sh\n"
+    "sig=TERM; [ \"$1\" = -s ] && { sig=$2; shift 2; }; secs=$1; shift\n"
+    "\"$@\" & c=$!\n"
+    "( sleep \"$secs\"; kill -s \"$sig\" $c ) >/dev/null 2>&1 </dev/null & w=$!\n"
+    "wait $c; r=$?\n"
+    "kill $w 2>/dev/null\n"
+    "exit $r\n";
 
 static void sinks(const char *buds) {
     char text[512];
@@ -49,6 +63,7 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
     setenv("LEAF_XYLEM_RADIO", "/nonexistent/xylem-radio", 1);
     t_script("bin/pactl", fake_pactl);
+    t_script("bin/timeout", fake_timeout);
     t_script("bin/amixer", "#!/bin/sh\necho \"$*\" >> $T/amixer.log\n"
                            "case \"$*\" in *Jack*) echo \"  : values=$(cat $T/jack)\" ;; esac\n");
     t_write("jack", "off\n");
@@ -157,6 +172,20 @@ int main(void) {
     sinks(NULL);
     TICK_UNTIL(jw_xylem_bt_audio_fd() == -1);
     CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+
+    /* A stuck PulseAudio bounds the shell pactl calls too (route and sink probe). */
+    t_write("stuck", "");
+    started = t_ms();
+    CHECK(jw__xylem_route_sink(BOARD) == -1);
+    CHECK(t_ms() - started < 10000);
+    started = t_ms();
+    CHECK(!jw_mlp1_xylem_sink_open());
+    CHECK(t_ms() - started < 10000);
+    CHECK(unlink(t_path("stuck")) == 0);
+    t_write("default", "");
+    CHECK(jw__xylem_route_sink(BOARD) == 0);
+    CHECK(t_has("default", BOARD));
+    CHECK(jw_mlp1_xylem_sink_open());
 
     jw_mlp1_xylem_shutdown();
     printf("xylem-bt-audio-test: ok\n");
