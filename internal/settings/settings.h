@@ -141,22 +141,22 @@ typedef enum {
 #define JW_STATUSBAR_ROW_COUNT 6
 
 /* Display & Sound page */
-/* xylem has neither the panel's gamma nor HDMI yet, so their rows are left
-   off rather than shown "Unavailable". Guarded rather than given unused
-   indices, so code that still reaches for one stops compiling. The refresh
-   rate is the OS's (xylem_display.h): its row, and Black Frame Insertion
-   with it, read "Unavailable" on a board whose OS offers no choice. */
+/* xylem has no HDMI output yet, so its row is left off rather than shown
+   "Unavailable". Color Temperature, Refresh Rate and Black Frame Insertion
+   come from the OS (xylem_display.h), and read "Unavailable" on an image
+   that does not offer them. */
 #define JW_DISPLAY_BRIGHTNESS   0
-#define JW_DISPLAY_REFRESH_RATE 1
-#define JW_DISPLAY_BFI          2
-#define JW_DISPLAY_VOLUME       3
-#define JW_DISPLAY_OUTPUT       4
-#define JW_DISPLAY_TEST_SOUND   5
-#define JW_DISPLAY_ROW_COUNT    6
+#define JW_DISPLAY_COLOR_TEMP   1   /* grouped with Brightness: both retune the panel image */
+#define JW_DISPLAY_REFRESH_RATE 2
+#define JW_DISPLAY_BFI          3
+#define JW_DISPLAY_VOLUME       4
+#define JW_DISPLAY_OUTPUT       5
+#define JW_DISPLAY_TEST_SOUND   6
+#define JW_DISPLAY_ROW_COUNT    7
 /* One more row, after the rest, only on a device with a second panel the OS
    can run the display on too (the RG DS Plus): the rows above keep their
    numbers on every board, and a device with one screen never sees it. */
-#define JW_DISPLAY_BOTH_SCREENS 6
+#define JW_DISPLAY_BOTH_SCREENS 7
 
 /* Wi-Fi page. Bluetooth is its own top-level category rather than a row here:
    the two radios are what people look for by name, and a Bluetooth row sitting

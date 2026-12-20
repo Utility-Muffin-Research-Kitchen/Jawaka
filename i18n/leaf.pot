@@ -72,6 +72,10 @@ msgstr ""
 msgid "%d Hz"
 msgstr ""
 
+#: internal/settings/settings.c
+msgid "%d K"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "%d Pak Rat app"
 msgstr ""
@@ -1316,12 +1320,24 @@ msgstr ""
 msgid "Color Scheme"
 msgstr ""
 
+#: internal/settings/settings.c
+msgid "Color Temperature"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Color temperature change failed"
+msgstr ""
+
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
 msgid "Color temperature failed: daemon unavailable"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Color temperature unavailable on this platform"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
@@ -2778,6 +2794,10 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Network: %s"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Neutral"
 msgstr ""
 
 #: internal/settings/settings.c

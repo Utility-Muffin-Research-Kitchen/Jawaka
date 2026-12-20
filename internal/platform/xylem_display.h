@@ -1,27 +1,37 @@
-/* The panel's refresh rate on xylem.
+/* The panel's refresh rate, colour temperature and screen count on xylem.
  *
  * The OS owns the compositor, so the rate is Weston's output mode and the OS
  * sets it. Its one script, /usr/sbin/xylem-display, keeps the board's rates
  * and the rate chosen, and restarts Weston at a new one:
  *
- *   xylem-display rates      the rates offered, low to high, on one line
- *                            ("60 100 120"); nothing on a board with one
- *   xylem-display rate HZ    choose HZ (kept by the OS) and restart Weston at
- *                            it; Weston's clients lose their compositor
+ *   xylem-display rates          the rates offered, low to high, on one line
+ *                                ("60 100 120"); nothing on a board with one
+ *   xylem-display rate HZ        choose HZ (kept by the OS) and restart Weston
+ *                                at it; Weston's clients lose their compositor
  *
  * and writes the rate the running Weston was started at, one line, to
  * /run/xylem/display-rate. No script means an image without the choice.
  * Contract: umrk-workspace/plans/xylem/refresh-rate.md.
  *
+ * On images that support colour temperature, the same script keeps and applies
+ * it live without restarting Weston:
+ *
+ *   xylem-display info           key=value lines; includes "temperature=K"
+ *                                (chosen kelvin, 6500 when none) and
+ *                                "temperature-applied=K" when offered
+ *   xylem-display temperature    print the chosen value in kelvin, one line
+ *   xylem-display temperature K  choose K (4000..10000; 6500 = no correction),
+ *                                keep it across reboots and apply it live
+ *
  * A board with two panels to use (the RG DS Plus) can run the display on one
  * of them or on both, and the same script keeps that choice too:
  *
- *   xylem-display info       key=value lines; "screens=" is among them only
- *                            where there are two panels to use
- *   xylem-display screens N  choose 1 or 2 (kept by the OS); the display
- *                            takes it at its next start
- *   xylem-display restart    start the display again now, where Leaf's
- *                            start runs it; Weston's clients lose it
+ *   xylem-display info           "screens=" is among its lines only where
+ *                                there are two panels to use
+ *   xylem-display screens N      choose 1 or 2 (kept by the OS); the display
+ *                                takes it at its next start
+ *   xylem-display restart        start the display again now, where Leaf's
+ *                                start runs it; Weston's clients lose it
  *
  * and the number the running Weston was started with is one line in
  * /run/xylem/display-screens. Contract:
@@ -52,6 +62,19 @@ int  jw_xylem_display_rate(void);
  * itself). 0 when started; -1 when `hz` isn't offered or the child couldn't
  * start. */
 int  jw_xylem_display_set(int hz);
+
+/* The OS offers colour temperature control. Asks `info` the first time (at
+ * most 2 s), keeps the answer for the process's life and keeps the
+ * `temperature=` value from that same answer. */
+bool jw_xylem_display_temperature_offered(void);
+
+/* The chosen colour temperature in kelvin, from that `info` answer and updated
+ * by every successful set; -1 when not offered. Runs no script per call. */
+int  jw_xylem_display_temperature(void);
+
+/* Choose `kelvin` and wait for the script to apply it live (at most 2 s).
+ * 0 on exit 0 (updating the cached value); -1 otherwise, logging stderr. */
+int  jw_xylem_display_set_temperature(int kelvin);
 
 /* The OS has two panels to use here and offers the choice. Asks the script
  * the first time (at most 2 s) and keeps the answer for the process's life,

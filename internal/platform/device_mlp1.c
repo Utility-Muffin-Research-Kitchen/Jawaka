@@ -478,8 +478,9 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     jw_mlp1_xylem_init();
     ctx->capabilities.wifi = jw_xylem_radio_present();
     ctx->capabilities.bluetooth = jw_xylem_radio_present();
-    /* The panel's rates are the OS's (xylem_display.h). */
+    /* The panel's rates and colour temperature are the OS's (xylem_display.h). */
     ctx->capabilities.refresh_rate = jw_xylem_display_offered();
+    ctx->capabilities.color_temperature = jw_xylem_display_temperature_offered();
     /* One screen or two is the OS's too, and asked only on a board with a
        second panel: a board with one never pays for the question. */
     ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
@@ -1393,11 +1394,14 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (!out) {
         return;
     }
-    /* Supplies by type (rk817-battery, rk817-charger) and the active refresh
-       rate when the OS offers a choice. */
+    /* Supplies by type (rk817-battery, rk817-charger) and the display state
+       when the OS offers those choices. */
     jw_mlp1_xylem_get_power_status(out);
     if (ctx && ctx->capabilities.refresh_rate) {
         out->refresh_rate_hz = jw_xylem_display_rate();
+    }
+    if (ctx && ctx->capabilities.color_temperature) {
+        out->color_temp_kelvin = jw_xylem_display_temperature();
     }
     if (ctx && ctx->capabilities.two_screens) {
         out->screens = jw_xylem_display_screens();
@@ -1537,8 +1541,8 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
-    /* The boot splash, stock's auto-sleep, colour temperature and HDMI
-       output: device_mlp1_xylem.c has why each is refused. */
+    /* Stock's auto-sleep and HDMI output: device_mlp1_xylem.c has why each
+       is refused. */
     if (jw_mlp1_xylem_action_unsupported(action)) {
         jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
@@ -1684,6 +1688,29 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         char msg[32];
         snprintf(msg, sizeof(msg), "switching to %d Hz", value);
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, msg);
+        return;
+    }
+
+    if (action == JW_PLATFORM_ACTION_SET_COLOR_TEMP) {
+        if (!jw_xylem_display_temperature_offered()) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        int kelvin = jw_platform_clamp_color_temp_k(value);
+        if (jw_xylem_display_set_temperature(kelvin) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   "color temperature change failed");
+            return;
+        }
+        jw_log_info("display: color temperature -> %d K", kelvin);
+        char msg[32];
+        if (kelvin == JW_PLATFORM_COLOR_TEMP_NEUTRAL_K) {
+            snprintf(msg, sizeof(msg), "neutral");
+        } else {
+            snprintf(msg, sizeof(msg), "%d K", kelvin);
+        }
+        jw_platform_result_set_value(out, JW_PLATFORM_RESULT_OK, msg, kelvin);
         return;
     }
 
@@ -2132,9 +2159,9 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
         /* Base capabilities. Wi-Fi and Bluetooth depend on the image's radio
-           script, and refresh rate on its display script: init sets those.
-           Colour temperature and HDMI output are not implemented on xylem
-           (see jw_mlp1_xylem_action_unsupported). */
+           script, and refresh rate, colour temperature and two screens on its
+           display script: init sets those. HDMI output is not implemented on
+           xylem (see jw_mlp1_xylem_action_unsupported). */
         .capabilities = {
             .battery = true,
             .charging = true,
