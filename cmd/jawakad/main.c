@@ -6180,32 +6180,6 @@ static void jw__tick_advanced_shader(jw_daemon_state *state) {
     (void)jw_ra_resume_direct(&client);
 }
 
-static int jw__resolve_rom_path(const jw_daemon_state *state, const char *rom_path,
-                                char *out, size_t out_size) {
-    if (!state || !rom_path || !rom_path[0] || !out || out_size == 0) {
-        return -1;
-    }
-
-    char candidate[PATH_MAX];
-    if (rom_path[0] == '/') {
-        snprintf(candidate, sizeof(candidate), "%s", rom_path);
-    } else {
-        if (snprintf(candidate, sizeof(candidate), "%s/%s", state->sdcard_root, rom_path) >= (int)sizeof(candidate)) {
-            return -1;
-        }
-    }
-
-    char resolved[PATH_MAX];
-    if (!realpath(candidate, resolved)) {
-        return -1;
-    }
-
-    if (snprintf(out, out_size, "%s", resolved) >= (int)out_size) {
-        return -1;
-    }
-    return 0;
-}
-
 static int jw__storage_sources(const jw_daemon_state *state, jw_storage_source_list *out) {
     if (!state || !out) {
         return -1;
