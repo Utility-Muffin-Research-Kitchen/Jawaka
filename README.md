@@ -354,8 +354,8 @@ for the stock PortMaster, its name with a plain `<board>` platform.
 
 ### Package replacement barrier
 
-The daemon advertises `package-quiesce-v1` for PKG-1 callers such as Leaf's
-`make stage-app`. A caller sends
+The daemon advertises `package-quiesce-v1` for PKG-1 callers: tools that
+replace a package's files while the launcher runs. A caller sends
 `package-quiesce-begin` with a bounded `operation_id`; Jawaka snapshots every
 service, blocks new service generations and foreground app launches, and does
 not reply `ok` until every owned process group is verified absent. Stale or
