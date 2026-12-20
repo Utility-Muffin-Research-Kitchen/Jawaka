@@ -9,7 +9,7 @@ BUILD_REL="build/mlp1-service-fixture-device"
 BUILD_DIR="$ROOT_DIR/$BUILD_REL"
 REMOTE_DIR="${JAWAKA_MLP1_SERVICE_FIXTURE_REMOTE_DIR:-/tmp/jawaka-a2-service-fixtures}"
 REMOTE_ARCHIVE="${REMOTE_DIR}.tgz"
-TOOLCHAIN_IMAGE="${MLP1_TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local}"
+TOOLCHAIN_IMAGE="${MLP1_TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local}"
 
 if [[ ! "$REMOTE_DIR" =~ ^/tmp/jawaka-a2-[A-Za-z0-9._/-]+$ ]] ||
    [[ "$REMOTE_DIR" == *".."* ]]; then
