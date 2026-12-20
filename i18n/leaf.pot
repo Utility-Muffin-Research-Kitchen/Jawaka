@@ -5177,7 +5177,7 @@ msgid "Turn off your device and check the card on a computer."
 msgstr ""
 
 #: internal/settings/settings.c
-msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nThe USB connection drops for a moment."
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
 msgstr ""
 
 #: internal/settings/settings.c

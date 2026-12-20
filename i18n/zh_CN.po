@@ -4890,8 +4890,8 @@ msgid "Turn On"
 msgstr "开启"
 
 #: internal/settings/settings.c
-msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nThe USB connection drops for a moment."
-msgstr "开启 ADB？\n\nADB 没有密码。任何将此设备连接到电脑的人都能完全控制它。\n\nUSB 连接会暂时中断片刻。"
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "开启 ADB？\n\nADB 没有密码。任何将此设备连接到电脑的人都能完全控制它。\n\n将此设备连接到不信任的电脑或充电器之前，请先关闭 ADB。\n\nUSB 连接会暂时中断片刻。"
 
 msgid "Adds %s%s"
 msgstr "添加 %s%s"

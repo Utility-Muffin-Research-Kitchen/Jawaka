@@ -605,8 +605,8 @@ msgid "Turn On"
 msgstr "Inschakelen"
 
 #: internal/settings/settings.c
-msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nThe USB connection drops for a moment."
-msgstr "ADB inschakelen?\n\nADB heeft geen wachtwoord. Iedereen die dit toestel op een computer aansluit, krijgt er volledige controle over.\n\nDe USB-verbinding valt heel even weg."
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "ADB inschakelen?\n\nADB heeft geen wachtwoord. Iedereen die dit toestel op een computer aansluit, krijgt er volledige controle over.\n\nSchakel het uit voor u dit toestel aansluit op een computer of lader die u niet vertrouwt.\n\nDe USB-verbinding valt heel even weg."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

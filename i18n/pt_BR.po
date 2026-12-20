@@ -610,8 +610,8 @@ msgid "Turn On"
 msgstr "Ativar"
 
 #: internal/settings/settings.c
-msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nThe USB connection drops for a moment."
-msgstr "Ativar ADB?\n\nO ADB não tem senha. Qualquer pessoa que conectar este dispositivo ao computador terá controle total sobre ele.\n\nA conexão USB será interrompida por um momento."
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "Ativar ADB?\n\nO ADB não tem senha. Qualquer pessoa que conectar este dispositivo ao computador terá controle total sobre ele.\n\nDesative-o antes de conectar a um computador ou carregador não confiável.\n\nA conexão USB será interrompida por um momento."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

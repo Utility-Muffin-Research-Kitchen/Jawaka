@@ -6669,6 +6669,8 @@ static bool jw__confirm_adb_on(void) {
         .message = "Turn on ADB?\n\n"
                    "ADB has no password. Anyone who connects this device to "
                    "their computer gets full control of it.\n\n"
+                   "Turn it off before you plug this device into a computer "
+                   "or charger you don't trust.\n\n"
                    "The USB connection drops for a moment.",
         .footer = footer,
         .footer_count = 2,
