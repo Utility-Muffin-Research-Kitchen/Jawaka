@@ -19,6 +19,7 @@
 #include "cJSON.h"
 
 #include <ctype.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -769,6 +770,8 @@ static void jw__refresh_rumble(jw_settings_ui *ui) {
     ui->rumble_strength = rs.strength;
 }
 
+static bool jw__color_temp_sending(void);
+
 /* Refresh Rate, Color Temperature and HDMI Output all come from platform-status,
    which costs jawakad several process spawns to answer, so fetch it once for the
    three rows rather than once per row on every page open. */
@@ -811,8 +814,9 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
     }
 
     ui->color_temp_supported = status.color_temp_supported;
-    /* Adopt the OS's chosen value when offered; negative means unavailable. */
-    if (status.color_temp_kelvin > 0) {
+    /* Adopt the OS's chosen value when offered (negative means unavailable),
+       unless a change from this page is still on its way there. */
+    if (status.color_temp_kelvin > 0 && !jw__color_temp_sending()) {
         ui->color_temp_kelvin = jw_platform_clamp_color_temp_k(status.color_temp_kelvin);
     }
 
@@ -7244,6 +7248,54 @@ static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
     jw__persist_int(ui, "refresh_rate_hz", hz);
 }
 
+/* Colour temperature goes to jawakad from a thread of its own: each change
+   waits for the OS to put a new gamma table on the panel (a frame or two),
+   and nothing on the render thread may wait on IPC. The row moves at once on
+   every press, repeats included; the sender takes the newest value each time
+   it is free, so the panel follows as fast as the OS can take it and ends on
+   the last value, with no queue behind it. */
+static pthread_mutex_t s_ct_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_ct_cond = PTHREAD_COND_INITIALIZER;
+static bool s_ct_started;
+static int s_ct_pending;            /* K waiting to be sent; 0 when none */
+static bool s_ct_busy;              /* a send is under way */
+static bool s_ct_failed;            /* the last send failed, not yet reported */
+static char s_ct_socket[sizeof(((jw_settings_ui *)0)->socket_path)];
+
+static void *jw__color_temp_sender(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_ct_lock);
+    for (;;) {
+        while (s_ct_pending == 0) {
+            pthread_cond_wait(&s_ct_cond, &s_ct_lock);
+        }
+        int kelvin = s_ct_pending;
+        char socket_path[sizeof(s_ct_socket)];
+        memcpy(socket_path, s_ct_socket, sizeof(socket_path));
+        s_ct_pending = 0;
+        s_ct_busy = true;
+        pthread_mutex_unlock(&s_ct_lock);
+
+        char status[128] = "";
+        int rc = jw_ipc_set_color_temp(socket_path, kelvin, status, (int)sizeof(status));
+
+        pthread_mutex_lock(&s_ct_lock);
+        s_ct_busy = false;
+        if (rc != 0) {
+            s_ct_failed = true;
+        }
+    }
+    return NULL;
+}
+
+/* A value is waiting or being sent: the OS's answer may be older than the row. */
+static bool jw__color_temp_sending(void) {
+    pthread_mutex_lock(&s_ct_lock);
+    bool sending = s_ct_pending != 0 || s_ct_busy;
+    pthread_mutex_unlock(&s_ct_lock);
+    return sending;
+}
+
 static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
                                char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7257,10 +7309,33 @@ static void jw__set_color_temp(jw_settings_ui *ui, int kelvin,
 
     kelvin = jw_platform_clamp_color_temp_k(kelvin);
     status_buf[0] = '\0';
-    if (jw_ipc_set_color_temp(ui->socket_path, kelvin, status_buf, (int)status_size) != 0) {
-        if (!status_buf[0]) {
-            snprintf(status_buf, status_size, "%s", T("Color temperature change failed"));
+    if (kelvin == ui->color_temp_kelvin) {
+        return;   /* at an end of the range */
+    }
+    pthread_mutex_lock(&s_ct_lock);
+    bool failed = s_ct_failed || !ui->socket_path[0];
+    s_ct_failed = false;
+    if (ui->socket_path[0]) {
+        snprintf(s_ct_socket, sizeof(s_ct_socket), "%s", ui->socket_path);
+        if (!s_ct_started) {
+            pthread_t thread;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            s_ct_started = pthread_create(&thread, &attr, jw__color_temp_sender, NULL) == 0;
+            pthread_attr_destroy(&attr);
         }
+        if (s_ct_started) {
+            s_ct_pending = kelvin;
+            pthread_cond_signal(&s_ct_cond);
+        } else {
+            failed = true;
+        }
+    }
+    pthread_mutex_unlock(&s_ct_lock);
+
+    if (failed) {
+        snprintf(status_buf, status_size, "%s", T("Color temperature change failed"));
         return;
     }
     /* Applied live and kept across reboots by the OS, so there is nothing to
