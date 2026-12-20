@@ -1576,6 +1576,27 @@ xylem-info-test: | $(BUILD)/bin
 		internal/platform/platform_id_xylem_test.c internal/platform/platform_id_mlp1.c
 	$(BUILD)/bin/platform-id-xylem-test
 
+# The in-app updater's parts that need no network: which Leaf and xylem go
+# together (update_plan.c), what the OS's updater says of itself
+# (xylem_update.c, against a fake script), and handing the files over on a
+# scratch card (update_stage.c). Any host.
+.PHONY: update-plan-test update-stage-test
+update-plan-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/update-plan-test \
+		internal/update/update_plan_test.c internal/update/update_plan.c \
+		third_party/cjson/cJSON.c
+	$(BUILD)/bin/update-plan-test
+
+update-stage-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-update-test \
+		internal/platform/xylem_update_test.c internal/platform/xylem_update.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-update-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/update-stage-test \
+		internal/update/update_stage_test.c internal/update/update_stage.c \
+		internal/core/log.c third_party/cjson/cJSON.c
+	$(BUILD)/bin/update-stage-test
+
 # Card identity and health as xylem builds them: no udev, so volume UUIDs come
 # from boot sectors, and the recovery state lives on the data partition. The
 # fixtures are sectors made by xylem's own tools, with the UUIDs udev's blkid
