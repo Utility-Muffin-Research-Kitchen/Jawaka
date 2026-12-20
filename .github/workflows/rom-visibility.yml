@@ -29,3 +29,5 @@ jobs:
         run: make -C Jawaka delete-ui-test visibility-ui-test settings-status-test game-switcher-test
       - name: Deletion preview and delete IPC
         run: make -C Jawaka delete-client-test rom-delete-ipc-smoke
+      - name: Start on a library from before Leaf 1.0
+        run: make -C Jawaka old-library-ipc-smoke

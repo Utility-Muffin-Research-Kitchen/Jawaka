@@ -873,6 +873,10 @@ game-meta-test: | $(BUILD)/bin
 library-metadata-ipc-smoke:
 	scripts/library-metadata-ipc-smoke.sh
 
+.PHONY: old-library-ipc-smoke
+old-library-ipc-smoke:
+	scripts/old-library-ipc-smoke.sh
+
 .PHONY: title-order-test
 title-order-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/title-order-test \
