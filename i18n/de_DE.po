@@ -2275,14 +2275,6 @@ msgstr "Info"
 msgid "Install"
 msgstr "Installieren"
 
-#: internal/settings/settings.c
-msgid "Install Again"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Install Leaf %s?"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %.120s"
 msgstr ""
@@ -2290,10 +2282,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %s"
 msgstr "Installation abgebrochen: %s"
-
-#: internal/settings/settings.c
-msgid "Install in progress"
-msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Install the matching Leaf system update before checking this card on your device."
@@ -2342,10 +2330,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Installed version: %s"
 msgstr "Installierte Version: %s"
-
-#: internal/settings/settings.c
-msgid "Installing"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Installing Pak Rat app"
@@ -2474,10 +2458,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "Letzte Aktualisierung: %s"
-
-#: internal/settings/settings.c
-msgid "Last: %s"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Later"
@@ -3320,10 +3300,6 @@ msgid "Pick at least one game"
 msgstr ""
 
 #: internal/settings/settings.c
-msgid "Pick installed Leaf %s again?"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "Pick older Leaf %s?"
 msgstr ""
 
@@ -3450,10 +3426,6 @@ msgstr "Menu erneut drücken"
 #: cmd/jawaka-launcher/main.c
 msgid "Previous page"
 msgstr "Vorherige Seite"
-
-#: internal/settings/settings.c
-msgid "Primary Slot"
-msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "Profile"
@@ -5355,10 +5327,6 @@ msgstr ""
 msgid "Unsafe stock update trigger: %s"
 msgstr ""
 
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "Nicht unterstützt"
-
 #: internal/update/update.c
 msgid "Unsupported stock update method for %s"
 msgstr ""
@@ -5532,6 +5500,158 @@ msgid "Update status unavailable"
 msgstr "Update-Status nicht verfügbar"
 
 #: internal/update/update.c
+msgid "xylem %s is available"
+msgstr "xylem %s ist verfügbar"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s und xylem %s sind verfügbar"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s ist verfügbar. Prüfen Sie danach erneut auf Leaf %s."
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf und xylem sind auf dem neuesten Stand"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "Noch keine Versionen für dieses Gerät verfügbar"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "Leaf %s ausgewählt, mit xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s benötigt ein neueres xylem"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s benötigt ein neueres Leaf"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s ist zu alt für dieses xylem"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "Diese Karte kann keine xylem-Updates aufnehmen. Flashen Sie sie erneut, um sie zu erhalten."
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "Ein xylem-Update befindet sich noch im Testlauf. Starten Sie neu und prüfen Sie danach erneut."
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "Aktualisieren Sie zuerst xylem, um Leaf neu zu installieren oder zu einer älteren Version zurückzukehren"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "Update wird heruntergeladen"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "Update heruntergeladen und geprüft"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "xylem %s installiert"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Leaf %s und xylem %s installiert"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "xylem %s wurde abgelehnt. In xylem.log auf der Karte steht der Grund."
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s konnte nicht gestartet werden; die vorherige Version wurde wiederhergestellt"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s ist noch nicht installiert. Starten Sie neu, um es erneut zu versuchen."
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "xylem %s wurde nicht installiert"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "Leaf %s wurde nicht installiert: die Datei war beschädigt"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "Leaf %s wurde nicht installiert. In xylem.log auf der Karte steht der Grund."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s installieren?\n\nDas Gerät wird für die Installation neu gestartet. Dies dauert einige Minuten. Lassen Sie es eingeschaltet."
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "xylem %s installieren?\n\nDas Gerät wird für die Installation neu gestartet. Dies dauert einige Minuten. Lassen Sie es eingeschaltet."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s und xylem %s installieren?\n\nDas Gerät wird für die Installation neu gestartet. Dies dauert einige Minuten. Lassen Sie es eingeschaltet."
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "Die Update-Anfrage ist nicht gültig"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "Dieses xylem kann nicht zu einem älteren Leaf zurückkehren. Aktualisieren Sie zuerst xylem."
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "Ein Update wartet bereits auf einen Neustart"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "Der Update-Pfad ist zu lang"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "Das LEAF-Laufwerk konnte nicht erreicht werden"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "Die heruntergeladene Update-Datei fehlt"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "Die Update-Datei konnte nicht auf dem LEAF-Laufwerk gespeichert werden"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "Das Update konnte nicht auf dem LEAF-Laufwerk vermerkt werden"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "Ältere Update-Dateien konnten nicht verschoben werden"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "Die Installationsanfrage konnte nicht geschrieben werden"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "Das Update konnte nicht auf das LEAF-Laufwerk verschoben werden"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "Das Speichern des Updates auf dem LEAF-Laufwerk konnte nicht abgeschlossen werden"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf konnte das Gerät nicht neu starten, daher wurde nichts installiert"
+
+#: internal/update/update.c
 msgid "Update temporary path is too long"
 msgstr ""
 
@@ -5620,12 +5740,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "Die Version %s benötigt Leaf %s oder neuer."
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr ""
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "Version %s benötigt Leaf v%s. Sie erhalten es unter Systemaktualisierung."
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"

@@ -2331,24 +2331,12 @@ msgstr "情報"
 msgid "Install"
 msgstr "インストール"
 
-#: internal/settings/settings.c
-msgid "Install Again"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Install Leaf %s?"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %.120s"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %s"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Install in progress"
 msgstr ""
 
 #: internal/settings/storage_ui.c
@@ -2399,10 +2387,6 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Installed version: %s"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Installing"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -2538,10 +2522,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "最終更新: %s"
-
-#: internal/settings/settings.c
-msgid "Last: %s"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Later"
@@ -3390,10 +3370,6 @@ msgid "Pick at least one game"
 msgstr ""
 
 #: internal/settings/settings.c
-msgid "Pick installed Leaf %s again?"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "Pick older Leaf %s?"
 msgstr ""
 
@@ -3520,10 +3496,6 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Previous page"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Primary Slot"
 msgstr ""
 
 #: cmd/jawaka-menu/main.c
@@ -5467,10 +5439,6 @@ msgstr ""
 msgid "Unsafe stock update trigger: %s"
 msgstr ""
 
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "未対応"
-
 #: internal/update/update.c
 msgid "Unsupported stock update method for %s"
 msgstr ""
@@ -5644,6 +5612,158 @@ msgid "Update status unavailable"
 msgstr "更新状態を取得できません"
 
 #: internal/update/update.c
+msgid "xylem %s is available"
+msgstr "xylem %s が利用可能です"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s と xylem %s が利用可能です"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s が利用可能です。更新後に Leaf %s をもう一度確認してください。"
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf と xylem は最新です"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "このデバイス向けのリリースはまだありません"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "Leaf %s を選択しました（xylem %s を含む）"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s には新しい xylem が必要です"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s には新しい Leaf が必要です"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s はこの xylem には古すぎます"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "このカードは xylem の更新に対応していません。対応させるにはカードを書き直してください。"
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "xylem の更新はまだ試験運用中です。再起動してからもう一度確認してください。"
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "Leaf の再インストールや以前のバージョンへ戻すには、先に xylem を更新してください"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "更新をダウンロードしています"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "更新のダウンロードと検証が完了しました"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "xylem %s をインストールしました"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Leaf %s と xylem %s をインストールしました"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "xylem %s は拒否されました。理由はカード上の xylem.log を確認してください。"
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s を起動できなかったため、以前のバージョンに戻りました"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s はまだインストールされていません。再起動してもう一度試してください。"
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "xylem %s はインストールされませんでした"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "Leaf %s はインストールされませんでした: ファイルが破損しています"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "Leaf %s はインストールされませんでした。理由はカード上の xylem.log を確認してください。"
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s をインストールしますか？\n\nインストールのためデバイスが再起動します。数分かかります。電源を切らないでください。"
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "xylem %s をインストールしますか？\n\nインストールのためデバイスが再起動します。数分かかります。電源を切らないでください。"
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s と xylem %s をインストールしますか？\n\nインストールのためデバイスが再起動します。数分かかります。電源を切らないでください。"
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "更新リクエストが無効です"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "この xylem では以前の Leaf に戻せません。先に xylem を更新してください。"
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "すでに再起動待ちの更新があります"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "更新パスが長すぎます"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "LEAF ドライブにアクセスできませんでした"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "ダウンロードした更新ファイルが見つかりません"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "更新ファイルを LEAF ドライブに保存できませんでした"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "LEAF ドライブに更新を記録できませんでした"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "以前の更新ファイルを退避できませんでした"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "インストール要求を書き込めませんでした"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "更新を LEAF ドライブへ移動できませんでした"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "LEAF ドライブへの更新の保存を完了できませんでした"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf がデバイスを再起動できなかったため、何もインストールされませんでした"
+
+#: internal/update/update.c
 msgid "Update temporary path is too long"
 msgstr ""
 
@@ -5732,12 +5852,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr ""
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "バージョン %s には Leaf v%s が必要です。システム更新から入手してください。"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"

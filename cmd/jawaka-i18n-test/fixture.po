@@ -32,6 +32,15 @@ msgstr ""
 msgid "Leaf %s is already installed"
 msgstr "Leaf %s 已安装"
 
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s 和 xylem %s 可用"
+
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s 可用。之后请再次检查 Leaf %s。"
+
+msgid "Update to xylem %s."
+msgstr "更新到 xylem %s。"
+
 msgid "Daily quota exhausted (%d/%d)"
 msgstr "每日配额已用尽（%d/%d）"
 

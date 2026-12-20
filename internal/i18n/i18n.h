@@ -87,12 +87,15 @@ const char *jw_i18n_exact(const char *text);
 
 /* Translate a message composed at runtime, typically by a process with no
  * table of its own (jawakad, the ScreenScraper client). Tries the whole
- * message as a key; then each of `values` that appears in it exactly once,
- * turned back into "%s"; then its digit runs, up to three, turned back into
- * "%d". The first template with a translation is filled in again; otherwise
- * `out` gets the message unchanged. A message holding '|' is passed through,
- * since a lookup would treat what precedes it as a context prefix. The
- * sources mark such messages with JW_UI() so they reach leaf.pot. */
+ * message as a key; then each of `values` that appears in it exactly once as
+ * a whole word, turned back into "%s"; then each pair of two different values
+ * that both appear once as whole words without overlapping, in sentence order,
+ * turned into two "%s"; then its digit runs, up to three, turned back into
+ * "%d". The engine's "%s" slots are positional by order only, so a translation
+ * cannot swap the two values. The first template with a translation is filled
+ * in again; otherwise `out` gets the message unchanged. A message holding '|'
+ * is passed through, since a lookup would treat what precedes it as a context
+ * prefix. The sources mark such messages with JW_UI() so they reach leaf.pot. */
 void jw_i18n_message(const char *msg, const char *const *values, size_t value_count,
                      char *out, size_t out_size);
 

@@ -76,52 +76,139 @@ static long long ipc__json_ll(const cJSON *obj, const char *name) {
     return cJSON_IsNumber(item) ? (long long)item->valuedouble : 0;
 }
 
-static void ipc__parse_update_status(const cJSON *resp,
+/* Text for the screen: a long one is cut, and never fails the call. */
+static void jw__set_status(char *status, int status_len, const char *text) {
+    if (status && status_len > 0) {
+        ipc__copy_string(status, (size_t)status_len, text);
+    }
+}
+
+/* A string, or "" for null. False when it is something else. */
+static bool jw__json_copy_str(const cJSON *obj, const char *key,
+                              char *dst, size_t dst_size) {
+    if (!dst || dst_size == 0) {
+        return false;
+    }
+    dst[0] = '\0';
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!v || cJSON_IsNull(v)) {
+        return true;
+    }
+    if (!cJSON_IsString(v) || !v->valuestring) {
+        return false;
+    }
+    ipc__copy_string(dst, dst_size, v->valuestring);
+    return true;
+}
+
+static long long jw__json_ll_or_neg1(const cJSON *obj, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return cJSON_IsNumber(v) ? (long long)v->valuedouble : -1;
+}
+
+static int jw__json_int_or_neg1(const cJSON *obj, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return cJSON_IsNumber(v) ? v->valueint : -1;
+}
+
+static bool jw__parse_update_what(const cJSON *obj, const char *key,
+                                  jw_ipc_update_what *out) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!cJSON_IsString(v) || !v->valuestring) {
+        return false;
+    }
+    if (strcmp(v->valuestring, "none") == 0) {
+        *out = JW_IPC_UPDATE_WHAT_NONE;
+    } else if (strcmp(v->valuestring, "leaf") == 0) {
+        *out = JW_IPC_UPDATE_WHAT_LEAF;
+    } else if (strcmp(v->valuestring, "os") == 0) {
+        *out = JW_IPC_UPDATE_WHAT_OS;
+    } else if (strcmp(v->valuestring, "both") == 0) {
+        *out = JW_IPC_UPDATE_WHAT_BOTH;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool jw__parse_update_relation(const cJSON *obj, const char *key,
+                                      jw_ipc_update_relation *out) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!cJSON_IsString(v) || !v->valuestring) {
+        return false;
+    }
+    if (strcmp(v->valuestring, "newer") == 0) {
+        *out = JW_IPC_UPDATE_RELATION_NEWER;
+    } else if (strcmp(v->valuestring, "installed") == 0) {
+        *out = JW_IPC_UPDATE_RELATION_INSTALLED;
+    } else if (strcmp(v->valuestring, "older") == 0) {
+        *out = JW_IPC_UPDATE_RELATION_OLDER;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool ipc__parse_update_status(const cJSON *resp,
                                      jw_ipc_update_status_info *out) {
-    if (!out) {
-        return;
+    if (!resp || !out) {
+        return false;
     }
 
     memset(out, 0, sizeof(*out));
+    out->checked_at = -1;
+    out->size = -1;
+    out->selected_option = -1;
+    out->download_received = -1;
+    out->download_total = -1;
     out->download_percent = -1;
     out->install_battery_percent = -1;
     out->install_charging = -1;
+    out->install_required_free = -1;
     out->install_available_free = -1;
-    out->selected_option = -1;
-    const cJSON *v = NULL;
-    v = cJSON_GetObjectItemCaseSensitive(resp, "state");
-    if (cJSON_IsString(v)) ipc__copy_string(out->state, sizeof(out->state), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "platform_id");
-    if (cJSON_IsString(v)) ipc__copy_string(out->platform_id, sizeof(out->platform_id), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "message");
-    if (cJSON_IsString(v)) ipc__copy_string(out->message, sizeof(out->message), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "source_manifest");
-    if (cJSON_IsString(v)) ipc__copy_string(out->source_manifest, sizeof(out->source_manifest), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "manifest_url");
-    if (cJSON_IsString(v)) ipc__copy_string(out->manifest_url, sizeof(out->manifest_url), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "artifact_url");
-    if (cJSON_IsString(v)) ipc__copy_string(out->artifact_url, sizeof(out->artifact_url), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "recovery_name");
-    if (cJSON_IsString(v)) ipc__copy_string(out->recovery_name, sizeof(out->recovery_name), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "recovery_url");
-    if (cJSON_IsString(v)) ipc__copy_string(out->recovery_url, sizeof(out->recovery_url), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(resp, "download_path");
-    if (cJSON_IsString(v)) ipc__copy_string(out->download_path, sizeof(out->download_path), v->valuestring);
 
-    out->compatible = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "compatible"));
+    if (!jw__json_copy_str(resp, "state", out->state, sizeof(out->state)) ||
+        !jw__json_copy_str(resp, "platform_id", out->platform_id, sizeof(out->platform_id)) ||
+        !jw__json_copy_str(resp, "message", out->message, sizeof(out->message))) {
+        goto fail;
+    }
+    out->checked_at = jw__json_ll_or_neg1(resp, "checked_at");
     out->has_update = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "has_update"));
-    out->downloaded = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "downloaded"));
-    out->download_active = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "download_active"));
-    out->download_received = ipc__json_ll(resp, "download_received");
-    out->download_total = ipc__json_ll(resp, "download_total");
-    v = cJSON_GetObjectItemCaseSensitive(resp, "download_percent");
-    out->download_percent = cJSON_IsNumber(v) ? v->valueint : -1;
-    out->managed_apps_count = (int)ipc__json_ll(resp, "managed_apps_count");
-    out->migrations_count = (int)ipc__json_ll(resp, "migrations_count");
-    v = cJSON_GetObjectItemCaseSensitive(resp, "selected_option");
-    if (cJSON_IsNumber(v)) out->selected_option = v->valueint;
+    out->selected_option = jw__json_int_or_neg1(resp, "selected_option");
     out->options_complete = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "options_complete"));
     out->options_loading = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "options_loading"));
+
+    const cJSON *current = cJSON_GetObjectItemCaseSensitive(resp, "current");
+    if (!cJSON_IsObject(current) ||
+        !jw__json_copy_str(current, "leaf_version",
+                           out->current_leaf_version, sizeof(out->current_leaf_version)) ||
+        !jw__json_copy_str(current, "os_version",
+                           out->current_os_version, sizeof(out->current_os_version)) ||
+        !jw__json_copy_str(current, "os_build",
+                           out->current_os_build, sizeof(out->current_os_build))) {
+        goto fail;
+    }
+    out->current_os_takes_files =
+        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(current, "os_takes_files"));
+
+    const cJSON *candidate = cJSON_GetObjectItemCaseSensitive(resp, "candidate");
+    if (!cJSON_IsObject(candidate) ||
+        !jw__parse_update_what(candidate, "what", &out->candidate_what) ||
+        !jw__json_copy_str(candidate, "leaf_version",
+                           out->leaf_version, sizeof(out->leaf_version)) ||
+        !jw__json_copy_str(candidate, "os_version",
+                           out->os_version, sizeof(out->os_version)) ||
+        !jw__json_copy_str(candidate, "os_name",
+                           out->os_name, sizeof(out->os_name)) ||
+        !jw__parse_update_relation(candidate, "relation", &out->relation) ||
+        !jw__json_copy_str(candidate, "notes_url",
+                           out->notes_url, sizeof(out->notes_url)) ||
+        !jw__json_copy_str(candidate, "published_at",
+                           out->published_at, sizeof(out->published_at))) {
+        goto fail;
+    }
+    out->leaf_later = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(candidate, "leaf_later"));
+    out->size = jw__json_ll_or_neg1(candidate, "size");
 
     const cJSON *options = cJSON_GetObjectItemCaseSensitive(resp, "options");
     if (cJSON_IsArray(options)) {
@@ -133,94 +220,67 @@ static void ipc__parse_update_status(const cJSON *resp,
         for (int i = 0; i < count; i++) {
             const cJSON *item = cJSON_GetArrayItem(options, i);
             jw_ipc_update_option_info *option = &out->options[i];
-            option->index = i;
-            v = cJSON_GetObjectItemCaseSensitive(item, "index");
-            if (cJSON_IsNumber(v)) option->index = v->valueint;
+            if (!cJSON_IsObject(item) ||
+                !jw__parse_update_relation(item, "relation", &option->relation) ||
+                !jw__json_copy_str(item, "version",
+                                   option->version, sizeof(option->version)) ||
+                !jw__json_copy_str(item, "published_at",
+                                   option->published_at, sizeof(option->published_at)) ||
+                !jw__json_copy_str(item, "notes_url",
+                                   option->notes_url, sizeof(option->notes_url))) {
+                goto fail;
+            }
+            const cJSON *idx = cJSON_GetObjectItemCaseSensitive(item, "index");
+            option->index = cJSON_IsNumber(idx) ? idx->valueint : i;
             option->selected = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "selected"));
-            option->installed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "installed"));
-            v = cJSON_GetObjectItemCaseSensitive(item, "release_id");
-            if (cJSON_IsString(v)) ipc__copy_string(option->release_id, sizeof(option->release_id), v->valuestring);
-            v = cJSON_GetObjectItemCaseSensitive(item, "version");
-            if (cJSON_IsString(v)) ipc__copy_string(option->version, sizeof(option->version), v->valuestring);
-            v = cJSON_GetObjectItemCaseSensitive(item, "published_at");
-            if (cJSON_IsString(v)) ipc__copy_string(option->published_at, sizeof(option->published_at), v->valuestring);
-            v = cJSON_GetObjectItemCaseSensitive(item, "notes_url");
-            if (cJSON_IsString(v)) ipc__copy_string(option->notes_url, sizeof(option->notes_url), v->valuestring);
-            v = cJSON_GetObjectItemCaseSensitive(item, "artifact_kind");
-            if (cJSON_IsString(v)) ipc__copy_string(option->artifact_kind, sizeof(option->artifact_kind), v->valuestring);
-            v = cJSON_GetObjectItemCaseSensitive(item, "artifact_name");
-            if (cJSON_IsString(v)) ipc__copy_string(option->artifact_name, sizeof(option->artifact_name), v->valuestring);
-            option->artifact_size = ipc__json_ll(item, "artifact_size");
-            option->installed_size = ipc__json_ll(item, "installed_size");
+            option->size = jw__json_ll_or_neg1(item, "size");
         }
     }
 
-    const cJSON *current = cJSON_GetObjectItemCaseSensitive(resp, "current");
-    out->current_unknown = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(current, "unknown"));
-    out->installed_schema = (int)ipc__json_ll(current, "schema");
-    v = cJSON_GetObjectItemCaseSensitive(current, "release_id");
-    if (cJSON_IsString(v)) ipc__copy_string(out->current_release_id, sizeof(out->current_release_id), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(current, "version");
-    if (cJSON_IsString(v)) ipc__copy_string(out->current_version, sizeof(out->current_version), v->valuestring);
-
-    const cJSON *candidate = cJSON_GetObjectItemCaseSensitive(resp, "candidate");
-    v = cJSON_GetObjectItemCaseSensitive(candidate, "release_id");
-    if (cJSON_IsString(v)) ipc__copy_string(out->release_id, sizeof(out->release_id), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(candidate, "version");
-    if (cJSON_IsString(v)) ipc__copy_string(out->version, sizeof(out->version), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(candidate, "published_at");
-    if (cJSON_IsString(v)) ipc__copy_string(out->published_at, sizeof(out->published_at), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(candidate, "notes_url");
-    if (cJSON_IsString(v)) ipc__copy_string(out->notes_url, sizeof(out->notes_url), v->valuestring);
-
-    const cJSON *artifact = cJSON_GetObjectItemCaseSensitive(resp, "artifact");
-    v = cJSON_GetObjectItemCaseSensitive(artifact, "kind");
-    if (cJSON_IsString(v)) ipc__copy_string(out->artifact_kind, sizeof(out->artifact_kind), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(artifact, "name");
-    if (cJSON_IsString(v)) ipc__copy_string(out->artifact_name, sizeof(out->artifact_name), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(artifact, "sha256");
-    if (cJSON_IsString(v)) ipc__copy_string(out->artifact_sha256, sizeof(out->artifact_sha256), v->valuestring);
-    out->artifact_size = ipc__json_ll(artifact, "size");
-    out->installed_size = ipc__json_ll(artifact, "installed_size");
-
-    const cJSON *handoff = cJSON_GetObjectItemCaseSensitive(resp, "handoff");
-    v = cJSON_GetObjectItemCaseSensitive(handoff, "type");
-    if (cJSON_IsString(v)) ipc__copy_string(out->handoff_type, sizeof(out->handoff_type), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(handoff, "completion");
-    if (cJSON_IsString(v)) ipc__copy_string(out->handoff_completion, sizeof(out->handoff_completion), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(handoff, "trigger_file");
-    if (cJSON_IsString(v)) ipc__copy_string(out->handoff_trigger_file, sizeof(out->handoff_trigger_file), v->valuestring);
+    const cJSON *download = cJSON_GetObjectItemCaseSensitive(resp, "download");
+    if (!cJSON_IsObject(download)) {
+        goto fail;
+    }
+    out->download_done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(download, "done"));
+    out->download_active = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(download, "active"));
+    out->download_received = jw__json_ll_or_neg1(download, "received");
+    out->download_total = jw__json_ll_or_neg1(download, "total");
+    out->download_percent = jw__json_int_or_neg1(download, "percent");
 
     const cJSON *install = cJSON_GetObjectItemCaseSensitive(resp, "install");
+    if (!cJSON_IsObject(install) ||
+        !jw__json_copy_str(install, "reason",
+                           out->install_reason, sizeof(out->install_reason)) ||
+        !jw__json_copy_str(install, "message",
+                           out->install_message, sizeof(out->install_message))) {
+        goto fail;
+    }
     out->install_ready = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "ready"));
     out->install_blocked = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "blocked"));
     out->install_needs_confirmation =
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "needs_confirmation"));
-    out->install_active = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "active"));
     out->install_armed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "armed"));
-    out->install_idle = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(install, "idle"));
-    v = cJSON_GetObjectItemCaseSensitive(install, "battery_percent");
-    if (cJSON_IsNumber(v)) out->install_battery_percent = v->valueint;
-    v = cJSON_GetObjectItemCaseSensitive(install, "charging");
-    if (cJSON_IsNumber(v)) out->install_charging = v->valueint;
-    v = cJSON_GetObjectItemCaseSensitive(install, "required_free");
-    if (cJSON_IsNumber(v)) out->install_required_free = (long long)v->valuedouble;
-    v = cJSON_GetObjectItemCaseSensitive(install, "available_free");
-    if (cJSON_IsNumber(v)) out->install_available_free = (long long)v->valuedouble;
-    v = cJSON_GetObjectItemCaseSensitive(install, "result_state");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_result_state, sizeof(out->install_result_state), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "result_release_id");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_result_release_id, sizeof(out->install_result_release_id), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "result_message");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_result_message, sizeof(out->install_result_message), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "request_path");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_request_path, sizeof(out->install_request_path), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "result_path");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_result_path, sizeof(out->install_result_path), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "reason");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_reason, sizeof(out->install_reason), v->valuestring);
-    v = cJSON_GetObjectItemCaseSensitive(install, "message");
-    if (cJSON_IsString(v)) ipc__copy_string(out->install_message, sizeof(out->install_message), v->valuestring);
+    out->install_battery_percent = jw__json_int_or_neg1(install, "battery_percent");
+    out->install_charging = jw__json_int_or_neg1(install, "charging");
+    out->install_required_free = jw__json_ll_or_neg1(install, "required_free");
+    out->install_available_free = jw__json_ll_or_neg1(install, "available_free");
+
+    const cJSON *last = cJSON_GetObjectItemCaseSensitive(resp, "last");
+    if (!cJSON_IsObject(last) ||
+        !jw__json_copy_str(last, "state", out->last_state, sizeof(out->last_state)) ||
+        !jw__json_copy_str(last, "leaf_version",
+                           out->last_leaf_version, sizeof(out->last_leaf_version)) ||
+        !jw__json_copy_str(last, "os_version",
+                           out->last_os_version, sizeof(out->last_os_version)) ||
+        !jw__json_copy_str(last, "message",
+                           out->last_message, sizeof(out->last_message))) {
+        goto fail;
+    }
+    return true;
+
+fail:
+    memset(out, 0, sizeof(*out));
+    return false;
 }
 
 static int ipc__hello(const char *socket_path, const char *role, bool levels_signal) {
@@ -2162,29 +2222,23 @@ static int ipc__update_request(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update status unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update status unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update status failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update status failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    if (status && status_len > 0) {
-        const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update status ready"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.message[0] ? parsed.message : JW_UI("update status ready");
+    jw__set_status(status, status_len, msg);
 
     cJSON_Delete(resp);
     return 0;
@@ -2216,27 +2270,23 @@ int jw_ipc_update_releases(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update releases unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update releases unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update releases failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update releases failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    if (status && status_len > 0) {
-        const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-        snprintf(status, (size_t)status_len, "%s",
-                 cJSON_IsString(message) && message->valuestring
-                     ? message->valuestring : "update releases ready");
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.message[0] ? parsed.message : "update releases ready";
+    jw__set_status(status, status_len, msg);
     cJSON_Delete(resp);
     return 0;
 }
@@ -2252,31 +2302,29 @@ int jw_ipc_update_select(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update selection unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update selection unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update selection failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update selection failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    if (status && status_len > 0) {
-        const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update selected"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.message[0] ? parsed.message : JW_UI("update selected");
+    jw__set_status(status, status_len, msg);
 
-    bool ok = out && out->compatible && out->artifact_name[0];
+    /* Not by selected_option: a Leaf that needs the xylem update first makes
+       that update the candidate, which is no option of the list. */
+    bool ok = parsed.candidate_what != JW_IPC_UPDATE_WHAT_NONE &&
+              strcmp(parsed.state, "incompatible") != 0 &&
+              strcmp(parsed.state, "error") != 0;
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }
@@ -2290,37 +2338,26 @@ int jw_ipc_update_download(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update download unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update download unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update download failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update download failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-    if (status && status_len > 0) {
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update download finished"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.message[0] ? parsed.message : JW_UI("update download finished");
+    jw__set_status(status, status_len, msg);
 
-    bool ok = false;
-    const cJSON *state = cJSON_GetObjectItemCaseSensitive(resp, "state");
-    if (cJSON_IsString(state) && state->valuestring &&
-        (strcmp(state->valuestring, "downloaded") == 0 ||
-         strcmp(state->valuestring, "downloading") == 0)) {
-        ok = true;
-    }
+    bool ok = (strcmp(parsed.state, "downloaded") == 0 ||
+               strcmp(parsed.state, "downloading") == 0);
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }
@@ -2334,33 +2371,25 @@ int jw_ipc_update_cancel(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update cancel unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update cancel unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update cancel failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update cancel failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    const cJSON *message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-    if (status && status_len > 0) {
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update download cancelled"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.message[0] ? parsed.message : JW_UI("update download cancelled");
+    jw__set_status(status, status_len, msg);
 
-    const cJSON *state = cJSON_GetObjectItemCaseSensitive(resp, "state");
-    bool ok = cJSON_IsString(state) && state->valuestring &&
-              strcmp(state->valuestring, "cancelled") == 0;
+    bool ok = strcmp(parsed.state, "cancelled") == 0;
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }
@@ -2378,34 +2407,30 @@ int jw_ipc_update_install_preflight(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update ready check unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update ready check unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update ready check failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update ready check failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    if (status && status_len > 0) {
-        const cJSON *install = cJSON_GetObjectItemCaseSensitive(resp, "install");
-        const cJSON *message = cJSON_GetObjectItemCaseSensitive(install, "message");
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update ready check complete"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.install_message[0]
+        ? parsed.install_message
+        : (parsed.message[0] ? parsed.message : JW_UI("update ready check complete"));
+    jw__set_status(status, status_len, msg);
 
-    bool ok = out && (out->install_ready ||
-                      out->install_blocked ||
-                      out->install_needs_confirmation);
+    bool ok = (parsed.install_ready ||
+               parsed.install_blocked ||
+               parsed.install_needs_confirmation ||
+               parsed.install_armed);
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }
@@ -2423,38 +2448,30 @@ int jw_ipc_update_install(const char *socket_path,
 
     cJSON *resp = NULL;
     if (ipc__request(socket_path, req, &resp) != 0) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update install unavailable"));
-        }
+        jw__set_status(status, status_len, JW_UI("update install unavailable"));
         return -1;
     }
 
-    if (!ipc__type_is(resp, "update-status")) {
-        if (status && status_len > 0) {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update install failed"));
-        }
+    jw_ipc_update_status_info parsed;
+    if (!ipc__type_is(resp, "update-status") ||
+        !ipc__parse_update_status(resp, &parsed)) {
+        jw__set_status(status, status_len, JW_UI("update install failed"));
         cJSON_Delete(resp);
         return -1;
     }
 
-    ipc__parse_update_status(resp, out);
-    if (status && status_len > 0) {
-        const cJSON *install = cJSON_GetObjectItemCaseSensitive(resp, "install");
-        const cJSON *message = cJSON_GetObjectItemCaseSensitive(install, "message");
-        const cJSON *top_message = cJSON_GetObjectItemCaseSensitive(resp, "message");
-        if (cJSON_IsString(message) && message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", message->valuestring);
-        } else if (cJSON_IsString(top_message) && top_message->valuestring) {
-            snprintf(status, (size_t)status_len, "%s", top_message->valuestring);
-        } else {
-            snprintf(status, (size_t)status_len, "%s", JW_UI("update install started"));
-        }
+    if (out) {
+        *out = parsed;
     }
+    const char *msg = parsed.install_message[0]
+        ? parsed.install_message
+        : (parsed.message[0] ? parsed.message : JW_UI("update install started"));
+    jw__set_status(status, status_len, msg);
 
-    bool ok = out && (out->install_active ||
-                      out->install_armed ||
-                      out->install_blocked ||
-                      out->install_needs_confirmation);
+    bool ok = (parsed.install_armed ||
+               strcmp(parsed.state, "armed") == 0 ||
+               parsed.install_blocked ||
+               parsed.install_needs_confirmation);
     cJSON_Delete(resp);
     return ok ? 0 : -1;
 }

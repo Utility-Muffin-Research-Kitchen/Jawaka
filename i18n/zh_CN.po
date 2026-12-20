@@ -3241,10 +3241,6 @@ msgstr "取消置顶"
 msgid "Unpinned."
 msgstr "已取消置顶。"
 
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "不支持"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Up one level"
 msgstr "返回上一级"
@@ -3318,8 +3314,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "版本 %s 需要 Leaf %s 或更高版本。"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "版本 %s 需要 Leaf v%s。请在系统更新中获取。"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"
@@ -4242,24 +4238,8 @@ msgid "Incompatible"
 msgstr "不兼容"
 
 #: internal/settings/settings.c
-msgid "Install Again"
-msgstr "请重新安装"
-
-#: internal/settings/settings.c
-msgid "Install in progress"
-msgstr "正在安装"
-
-#: internal/settings/settings.c
 msgid "Install update even though checks are incomplete?"
 msgstr "检查尚未完成，仍要安装更新吗？"
-
-#: internal/settings/settings.c
-msgid "Installing"
-msgstr "安装中"
-
-#: internal/settings/settings.c
-msgid "Last: %s"
-msgstr "上次：%s"
 
 #: internal/settings/settings.c
 msgid "Leaf update"
@@ -4308,10 +4288,6 @@ msgstr "未检查"
 #: internal/settings/settings.c
 msgid "Older"
 msgstr "较早"
-
-#: internal/settings/settings.c
-msgid "Primary Slot"
-msgstr "主卡槽"
 
 #: internal/settings/settings.c
 msgid "Queue full: queued %d of %d"
@@ -4752,6 +4728,158 @@ msgstr "更新临时路径过长"
 #: internal/update/update.c
 msgid "Update was prepared on the other SD slot; install again"
 msgstr "更新已在另一张 SD 卡上准备好；请再次安装"
+
+#: internal/update/update.c
+msgid "xylem %s is available"
+msgstr "xylem %s 可用"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s 和 xylem %s 可用"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s 可用。更新后请再次检查以获取 Leaf %s。"
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf 和 xylem 均已是最新"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "此设备暂无可用版本"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "已选择 Leaf %s，并包含 xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s 需要更新的 xylem"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s 需要更新的 Leaf"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s 对当前 xylem 而言过旧"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "此卡无法接收 xylem 更新。请重新刷写此卡以获取。"
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "一项 xylem 更新仍在试用中。请重启后再检查。"
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "请先更新 xylem，才能重新安装 Leaf 或回退到旧版本"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "正在下载更新"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "更新已下载并校验"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "xylem %s 已安装"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Leaf %s 和 xylem %s 已安装"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "xylem %s 被拒绝。请查看卡上的 xylem.log 了解原因。"
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s 未能启动，已恢复之前的版本"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s 尚未安装。请重启重试。"
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "xylem %s 未安装"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "Leaf %s 未安装：文件已损坏"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "Leaf %s 未安装。请查看卡上的 xylem.log 了解原因。"
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "安装 Leaf %s？\n\n设备将重启以进行安装，这需要几分钟。请保持设备开机。"
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "安装 xylem %s？\n\n设备将重启以进行安装，这需要几分钟。请保持设备开机。"
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "安装 Leaf %s 和 xylem %s？\n\n设备将重启以进行安装，这需要几分钟。请保持设备开机。"
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "更新请求无效"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "此 xylem 无法回退到旧版 Leaf。请先更新 xylem。"
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "已有更新正在等待重启"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "更新路径过长"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "无法访问 LEAF 驱动器"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "已下载的更新文件缺失"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "无法将更新文件保存到 LEAF 驱动器"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "无法在 LEAF 驱动器上记录更新"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "无法移走旧的更新文件"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "无法写入安装请求"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "无法将更新移动到 LEAF 驱动器"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "无法完成将更新保存到 LEAF 驱动器"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf 无法重启设备，因此未安装任何内容"
 
 msgid "  saved"
 msgstr "  已保存"
@@ -5290,9 +5418,6 @@ msgstr "HDMI 输出失败：守护进程不可达"
 msgid "Image decode failed (stb_image)"
 msgstr "图像解码失败（stb_image）"
 
-msgid "Install Leaf %s?"
-msgstr "安装 Leaf %s？"
-
 msgid "Installed package metadata cannot be cached: %s"
 msgstr "无法缓存已安装包元数据：%s"
 
@@ -5463,9 +5588,6 @@ msgstr "性能：%.160s"
 
 msgid "Pick at least one game"
 msgstr "请至少选择一个游戏"
-
-msgid "Pick installed Leaf %s again?"
-msgstr "再次选择已安装的 Leaf %s？"
 
 msgid "Pick older Leaf %s?"
 msgstr "选择较旧的 Leaf %s？"
@@ -5889,9 +6011,6 @@ msgstr "正在校验下载的更新"
 
 msgid "Version %s"
 msgstr "版本 %s"
-
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr "版本 %s 需要 Leaf v%s —— 请到设置中更新 Leaf 以获取。"
 
 msgid "Wait for ROM deletion before repairing storage"
 msgstr "修复存储前请等待 ROM 删除完成"
