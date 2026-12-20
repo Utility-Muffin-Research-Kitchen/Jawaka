@@ -2435,7 +2435,7 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
-msgstr "Обновлено: %s"
+msgstr "Последнее обновление: %s"
 
 #: internal/settings/settings.c
 msgid "Later"

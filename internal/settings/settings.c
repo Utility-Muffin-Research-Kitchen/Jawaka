@@ -2498,9 +2498,15 @@ static void jw__render_list_row_impl(const cat_list_state *list, int x, int y,
             cat_draw_triangle(rx + tri_w + gap + vw + gap, tri_y, tri_w, tri_h,
                               CAT_DIR_RIGHT, value_c);
         } else {
-            int vx = x + w - vw - cat_scale(16);
-            if (vx < x + w / 2) vx = x + w / 2;
-            cat_draw_text(body, value, vx, ty, value_c);
+            /* A long value may use what the label leaves of the row, and is
+               cut there, not at the page's edge. */
+            int right = x + w - cat_scale(16);
+            int label_w = cat_measure_text(body, label);
+            if (label_w > label_max) label_w = label_max;
+            int min_vx = x + cat_scale(12) + label_w + cat_scale(12);
+            int vx = right - vw;
+            if (vx < min_vx) vx = min_vx;
+            cat_draw_text_ellipsized(body, value, vx, ty, value_c, right - vx);
         }
     }
 }
@@ -5854,6 +5860,23 @@ static void jw__update_text(const jw_ipc_update_status_info *u, const char *msg,
     jw_i18n_message(msg, versions, 6, out, out_size);
 }
 
+/* The page's message line, on as many lines as it needs: cut short, "xylem 0.4
+   didn't start, so the one before it is ba..." loses its point. Chinese,
+   Japanese and Korean have no spaces to break at and stay on one. Returns the
+   height it took. */
+static int jw__draw_update_message(TTF_Font *font, const char *text,
+                                   int x, int y, int w, ap_color color) {
+    int line_h = jw__subheader_line_h(font);
+    int wrapped_h = jw_i18n_language_is_cjk(jw_i18n_language())
+                        ? 0 : cat_measure_wrapped_text_height(font, text, w);
+    if (wrapped_h <= TTF_FontLineSkip(font)) {
+        cat_draw_text_ellipsized(font, text, x, y, color, w);
+        return line_h;
+    }
+    cat_draw_text_wrapped(font, text, x, y, w, color, CAT_ALIGN_LEFT);
+    return wrapped_h + line_h - TTF_FontLineSkip(font);
+}
+
 static const char *jw__update_state_label(const jw_ipc_update_status_info *u) {
     if (!u || !u->state[0]) {
         return T("Idle");
@@ -6101,7 +6124,6 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
     jw__draw_header("System Update", x, y, w);
     ap_theme *theme = cat_get_theme();
     TTF_Font *small = cat_get_font(CAT_FONT_SMALL);
-    int line_h = jw__subheader_line_h(small);
     /* Hybrid page: a runtime-variable status block (message + optional progress
        bar) then fixed rows, so it keeps its own dy flow below the content origin
        rather than carving a fixed sub-header strip. */
@@ -6134,9 +6156,8 @@ static void jw__render_update(const jw_settings_ui *ui, int x, int y, int w, int
         snprintf(message, sizeof(message), "%s", T("Update status unavailable"));
     }
 
-    cat_draw_text_ellipsized(small, message, x + cat_scale(12), dy,
-                             theme->hint, w - cat_scale(24));
-    dy += line_h;
+    dy += jw__draw_update_message(small, message, x + cat_scale(12), dy,
+                                  w - cat_scale(24), theme->hint);
 
     if (ui->update.download_active) {
         jw__draw_update_progress(ui, x + cat_scale(12), dy + cat_scale(2),
@@ -6213,9 +6234,9 @@ typedef struct {
 static void jw__draw_update_option_focus(int x, int y, int w, int h, void *user) {
     (void)user;
     ap_theme *theme = cat_get_theme();
-    int pill_h = h - cat_scale(4);
-    cat_draw_pill(x, y + cat_scale(2), w - cat_scale(4), pill_h,
-                  theme->highlight);
+    /* Two lines high: a whole pill's corners would reach into the text. */
+    cat_draw_rounded_rect(x, y + cat_scale(2), w - cat_scale(4), h - cat_scale(4),
+                          cat_scale(14), theme->highlight);
 }
 
 static const char *jw__update_option_badge(const jw_ipc_update_option_info *option,
@@ -6272,13 +6293,14 @@ static void jw__draw_update_option_item(int idx, int ix, int iy, int iw, int ih,
         detail[0] = '\0';
     }
 
-    int badge_w = cat_scale(92);
+    const char *badge = jw__update_option_badge(option, idx);
+    int badge_w = badge[0] ? cat_measure_text(small, badge) + cat_scale(4) : 0;
     cat_draw_text_ellipsized(body, label, ix + pad, iy + cat_scale(5),
                              main_color, iw - pad * 2 - badge_w);
     cat_draw_text_ellipsized(small, detail, ix + pad,
                              iy + cat_scale(5) + TTF_FontHeight(body),
                              hint_color, iw - pad * 2 - badge_w);
-    cat_draw_text_ellipsized(small, jw__update_option_badge(option, idx),
+    cat_draw_text_ellipsized(small, badge,
                              ix + iw - badge_w - pad, iy + cat_scale(8),
                              hint_color, badge_w);
 }
@@ -6309,9 +6331,9 @@ static void jw__render_update_picker(const jw_settings_ui *ui,
         jw__update_text(&ui->update, ui->update.message, failed, sizeof(failed));
         message = failed;
     }
-    cat_draw_text_ellipsized(small, message, x + cat_scale(12), dy,
-                             theme->hint, w - cat_scale(24));
-    dy += TTF_FontHeight(small) + cat_scale(8);
+    dy += jw__draw_update_message(small, message, x + cat_scale(12), dy,
+                                  w - cat_scale(24), theme->hint) -
+          jw__subheader_line_h(small) + TTF_FontHeight(small) + cat_scale(8);
 
     if (loading) {
         jw__draw_update_activity(ui, x + cat_scale(12), dy,
