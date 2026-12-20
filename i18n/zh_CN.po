@@ -390,6 +390,10 @@ msgstr ""
 "更轻柔的掌机 LCD 网格，像素\n"
 "边缘更柔和。"
 
+#: cmd/jawakad/main.c
+msgid "A restart or power off is already in progress"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid ""
 "A theme folder named %s is already on your SD card.\n"
@@ -852,6 +856,14 @@ msgstr "取消"
 #: internal/settings/settings.c
 msgid "Cancelled"
 msgstr "已取消"
+
+#: internal/update/update.c
+msgid "Cannot fetch xylem releases"
+msgstr ""
+
+#: internal/update/update.c
+msgid "Cannot move update download into place"
+msgstr ""
 
 #: internal/settings/timezones.c
 msgid "Cape Verde"
@@ -3083,10 +3095,6 @@ msgstr "时区"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "要修复此卡，请关闭设备并在电脑上检查此卡。"
 
-#: cmd/jawakad/main.c
-msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
-msgstr ""
-
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr ""
@@ -3635,6 +3643,10 @@ msgstr "未保存 · %s · %d / %d"
 msgid "volume failed"
 msgstr "音量调节失败"
 
+#: internal/update/update.c
+msgid "xylem releases response was not a JSON array"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "—"
 msgstr ""
@@ -4093,10 +4105,6 @@ msgstr "游戏"
 msgid "scope|system"
 msgstr "平台"
 
-#: cmd/jawakad/main.c
-msgid "Service supervisor unavailable; update not started"
-msgstr "服务监管器不可用；更新未启动"
-
 #: internal/scrape/scrape_worker.c
 msgid "Artwork saved"
 msgstr "封面已保存"
@@ -4510,10 +4518,6 @@ msgid "Battery status is unknown; confirmation required"
 msgstr "无法获知电池状态；需要确认"
 
 #: internal/update/update.c
-msgid "Cannot download update artifact"
-msgstr "无法下载更新文件"
-
-#: internal/update/update.c
 msgid "Cannot fetch Leaf releases"
 msgstr "无法获取 Leaf 版本列表"
 
@@ -4526,20 +4530,12 @@ msgid "Cannot prepare update state directory"
 msgstr "无法准备更新状态目录"
 
 #: internal/update/update.c
-msgid "Cannot read update manifest"
-msgstr "无法读取更新清单"
-
-#: internal/update/update.c
 msgid "Cannot start update download"
 msgstr "无法启动更新下载"
 
 #: internal/update/update.c
 msgid "Cannot verify update artifact"
 msgstr "无法校验更新文件"
-
-#: internal/update/update.c
-msgid "Cannot write update install request"
-msgstr "无法写入更新安装请求"
 
 #: internal/update/update.c
 msgid "Checking for updates"
@@ -4566,10 +4562,6 @@ msgid "Free space could not be checked; confirmation required"
 msgstr "无法检查可用空间；需要确认"
 
 #: internal/update/update.c
-msgid "Leaf %s downloaded and verified"
-msgstr "Leaf %s 已下载并验证"
-
-#: internal/update/update.c
 msgid "Leaf %s installed"
 msgstr "Leaf %s 已安装"
 
@@ -4582,20 +4574,12 @@ msgid "Leaf %s is available"
 msgstr "Leaf %s 可用"
 
 #: internal/update/update.c
-msgid "Leaf %s is available; installed release is unknown"
-msgstr "Leaf %s 可用；已安装的版本未知"
-
-#: internal/update/update.c
 msgid "Leaf %s selected"
 msgstr "已选择 Leaf %s"
 
 #: internal/update/update.c
 msgid "Leaf releases response was not a JSON array"
 msgstr "Leaf 版本列表的响应不是 JSON 数组"
-
-#: internal/update/update.c
-msgid "Local manifest artifact URL must use HTTPS"
-msgstr "本地清单中的文件 URL 必须使用 HTTPS"
 
 #: internal/update/update.c
 msgid "No downloadable update artifact is selected"
@@ -4610,28 +4594,12 @@ msgid "No update download is active"
 msgstr "没有正在进行的更新下载"
 
 #: internal/update/update.c
-msgid "No update manifest path was provided"
-msgstr "未提供更新清单路径"
-
-#: internal/update/update.c
 msgid "Not enough free space for update download"
 msgstr "可用空间不足，无法下载更新"
 
 #: internal/update/update.c
 msgid "Not enough free space to install update"
 msgstr "可用空间不足，无法安装更新"
-
-#: internal/update/update.c
-msgid "Platform artifact metadata is incomplete"
-msgstr "平台文件元数据不完整"
-
-#: internal/update/update.c
-msgid "Preparing update install"
-msgstr "正在准备安装更新"
-
-#: internal/update/update.c
-msgid "Release %s requires a newer updater"
-msgstr "版本 %s 需要更高版本的更新程序"
 
 #: internal/update/update.c
 msgid "Restart to finish installing"
@@ -4666,68 +4634,16 @@ msgid "Update download path is too long"
 msgstr "更新下载路径过长"
 
 #: internal/update/update.c
-msgid "Update download process disappeared"
-msgstr "更新下载进程已消失"
-
-#: internal/update/update.c
 msgid "Update install could not be prepared"
 msgstr "无法准备安装更新"
-
-#: internal/update/update.c
-msgid "Update install is already in progress"
-msgstr "更新安装已在进行中"
-
-#: internal/update/update.c
-msgid "Update install state path is too long"
-msgstr "更新安装状态路径过长"
 
 #: internal/update/update.c
 msgid "Update is ready to install"
 msgstr "更新已准备好安装"
 
 #: internal/update/update.c
-msgid "Update manifest is missing platforms"
-msgstr "更新清单缺少 platforms"
-
-#: internal/update/update.c
-msgid "Update manifest is missing release_id"
-msgstr "更新清单缺少 release_id"
-
-#: internal/update/update.c
-msgid "Update manifest is missing schema"
-msgstr "更新清单缺少 schema"
-
-#: internal/update/update.c
-msgid "Update manifest is not valid JSON"
-msgstr "更新清单不是有效的 JSON"
-
-#: internal/update/update.c
-msgid "Update manifest product is not leaf"
-msgstr "更新清单的 product 不是 leaf"
-
-#: internal/update/update.c
-msgid "Update runner did not write a result file"
-msgstr "更新运行器未写入结果文件"
-
-#: internal/update/update.c
-msgid "Update runner is not available"
-msgstr "更新运行器不可用"
-
-#: internal/update/update.c
-msgid "Update runner process disappeared"
-msgstr "更新运行器进程已消失"
-
-#: internal/update/update.c
-msgid "Update runner result was not valid JSON"
-msgstr "更新运行器的结果不是有效的 JSON"
-
-#: internal/update/update.c
 msgid "Update temporary path is too long"
 msgstr "更新临时路径过长"
-
-#: internal/update/update.c
-msgid "Update was prepared on the other SD slot; install again"
-msgstr "更新已在另一张 SD 卡上准备好；请再次安装"
 
 #: internal/update/update.c
 msgid "xylem %s is available"
@@ -5094,12 +5010,6 @@ msgstr "取消失败：守护进程不可达"
 msgid "Cancelled before it started"
 msgstr "启动前已取消"
 
-msgid "Cannot copy update runner to runtime storage"
-msgstr "无法将更新执行器复制到运行时存储"
-
-msgid "Cannot extract update artifact"
-msgstr "无法解压更新包"
-
 msgid "Cannot fetch release manifest"
 msgstr "无法获取发行清单"
 
@@ -5109,15 +5019,6 @@ msgstr "无法获取发行清单"
 #~ msgid "Cannot inspect ROM source %s: %s"
 #~ msgstr "无法检查 ROM 来源 %s：%s"
 
-msgid "Cannot move update download into place: %s"
-msgstr "无法将更新下载移动到目标位置：%s"
-
-msgid "Cannot prepare update for restart"
-msgstr "无法为重启准备更新"
-
-msgid "Cannot promote update payload"
-msgstr "无法提升更新载荷"
-
 #~ msgid "Cannot read descriptor %.160s: %s"
 #~ msgstr "无法读取描述符 %.160s：%s"
 
@@ -5126,12 +5027,6 @@ msgstr "无法提升更新载荷"
 
 #~ msgid "Cannot resolve %.160s: %s"
 #~ msgstr "无法解析 %.160s：%s"
-
-msgid "Cannot start update runner"
-msgstr "无法启动更新执行器"
-
-msgid "Cannot start update runner: %s"
-msgstr "无法启动更新执行器：%s"
 
 #~ msgid "Cannot traverse missing directory: %.160s"
 #~ msgstr "无法遍历缺失的目录：%.160s"
@@ -5210,9 +5105,6 @@ msgstr "内容使用的目录过多"
 
 msgid "Contribution refused — %s"
 msgstr "投稿被拒绝 —— %s"
-
-msgid "Copying update to SD card"
-msgstr "正在把更新复制到 SD 卡"
 
 msgid "Core metadata unavailable: %.180s"
 msgstr "核心元数据不可用：%.180s"
@@ -5346,12 +5238,6 @@ msgstr "显示名称重置失败"
 msgid "Display name update failed"
 msgstr "显示名称更新失败"
 
-msgid "Downloaded artifact failed final verification"
-msgstr "下载的产物未通过最终校验"
-
-msgid "Downloading %s"
-msgstr "正在下载 %s"
-
 msgid "Empty or oversized content reference"
 msgstr "内容引用为空或过大"
 
@@ -5360,9 +5246,6 @@ msgstr "已启用"
 
 msgid "Excluded entries cannot be reordered"
 msgstr "排除的条目无法重新排序"
-
-msgid "Extracting update files"
-msgstr "正在解压更新文件"
 
 msgid "Fan art"
 msgstr "同人图"
@@ -5480,9 +5363,6 @@ msgstr "没有活动会话"
 
 msgid "No app selected"
 msgstr "未选择应用"
-
-msgid "No compatible Leaf update metadata found"
-msgstr "未找到兼容的 Leaf 更新元数据"
 
 msgid "No game selected"
 msgstr "未选择游戏"
@@ -5604,17 +5484,8 @@ msgstr "播放列表中有未闭合的引号"
 msgid "Power off failed"
 msgstr "关机失败"
 
-msgid "Preparing restart step"
-msgstr "正在准备重启步骤"
-
 msgid "Press L1 then R1 to keep"
 msgstr "按 L1 再按 R1 保留"
-
-msgid "Promoting launcher update"
-msgstr "正在提升启动器更新"
-
-msgid "Promoting managed apps"
-msgstr "正在提升托管应用"
 
 #~ msgid "Queued %d artwork job%s"
 #~ msgstr "%d 个封面任务%s已排队"
@@ -5651,12 +5522,6 @@ msgstr "重新安装 %.180s？\n\n应用包会被替换，用户数据会保留�
 
 msgid "Rejected - wrong username or password"
 msgstr "被拒绝 —— 用户名或密码错误"
-
-msgid "Release %s does not support %s"
-msgstr "发行版 %s 不支持 %s"
-
-msgid "Release is missing an update asset"
-msgstr "发行版缺少更新资源"
 
 msgid "Removed from favorites"
 msgstr "已从收藏中移除"
@@ -5904,9 +5769,6 @@ msgstr "存储暂停，"
 msgid "Sync needs attention.\n\nSyncthing could not be verified stopped. Play anyway will retry the safe stop; Leaf will not launch until Syncthing is stopped."
 msgstr "同步需要注意。\n\n无法确认 Syncthing 已停止。仍然游玩会重试安全停止；在 Syncthing 停止前 Leaf 不会启动。"
 
-msgid "Syncing update files"
-msgstr "正在同步更新文件"
-
 msgid "Syncthing card setup needs attention.\n\nLeaf could not match this game's card to its Saves and States folders. Review Cards and Folders in Syncthing."
 msgstr "Syncthing 卡配置需要注意。\n\nLeaf 无法把此游戏的卡与它的存档和即时存档文件夹对应起来。请检查 Syncthing 中的卡和文件夹。"
 
@@ -5979,35 +5841,11 @@ msgstr "取消配对失败"
 msgid "Unpaired %s"
 msgstr "已取消配对 %s"
 
-msgid "Unsafe stock update trigger: %s"
-msgstr "不安全的官方更新触发器：%s"
-
-msgid "Unsupported stock update method for %s"
-msgstr "%s 的官方更新方式不受支持"
-
-msgid "Unsupported update artifact kind: %s"
-msgstr "不支持的更新产物类型：%s"
-
-msgid "Unsupported update install method"
-msgstr "不支持的更新安装方式"
-
-msgid "Unsupported update install method: %s"
-msgstr "不支持的更新安装方式：%s"
-
 #~ msgid "Update finished but service restore failed: %s"
 #~ msgstr "更新已完成，但服务恢复失败：%s"
 
-msgid "Update installed"
-msgstr "更新已安装"
-
-msgid "Update runner path is too long"
-msgstr "更新执行器路径过长"
-
 msgid "Use a separate connection for ROM deletion."
 msgstr "请为 ROM 删除使用单独的连接。"
-
-msgid "Verifying downloaded update"
-msgstr "正在校验下载的更新"
 
 msgid "Version %s"
 msgstr "版本 %s"
@@ -6041,9 +5879,6 @@ msgstr "此平台不支持 Wi-Fi"
 
 msgid "World"
 msgstr "世界"
-
-msgid "Writing installed release marker"
-msgstr "正在写入已安装发行标记"
 
 msgid "Wrong password"
 msgstr "密码错误"
@@ -6648,9 +6483,6 @@ msgstr "同步检查无法安全进行"
 #~ msgid "system_extensions names %s, which no system provides after merge; extension dropped"
 #~ msgstr "system_extensions 指定了 %s，但合并后没有系统提供它；扩展被丢弃"
 
-msgid "this platform"
-msgstr "此平台"
-
 msgid "today"
 msgstr "今天"
 
@@ -6695,9 +6527,6 @@ msgstr "不支持的系统"
 
 msgid "unsupported-platform"
 msgstr "平台不支持"
-
-msgid "update"
-msgstr "更新"
 
 msgid "update cancel failed"
 msgstr "取消更新失败"

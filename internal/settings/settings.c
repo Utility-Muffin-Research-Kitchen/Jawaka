@@ -6014,6 +6014,9 @@ static void jw__update_install_label(const jw_settings_ui *ui,
                  jw__update_blocked_label(u->install_reason));
     } else if (u->download_done) {
         snprintf(out, out_size, "%s", T("Ready Check"));
+    } else if (jw__update_can_download(u)) {
+        /* Not how the last update went: that is about another one. */
+        snprintf(out, out_size, "%s", T("Download First"));
     } else if (u->last_state[0] && strcmp(u->last_state, "none") != 0) {
         if (strcmp(u->last_state, "installed") == 0) {
             snprintf(out, out_size, "%s", T("Installed"));

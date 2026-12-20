@@ -565,6 +565,10 @@ msgstr "게임을 삭제 중입니다. 완료된 후 다시 시도하세요."
 msgid "A lighter handheld LCD grid with softer cell edges."
 msgstr "픽셀 가장자리가 부드러운 가벼운 휴대용 LCD 격자입니다."
 
+#: cmd/jawakad/main.c
+msgid "A restart or power off is already in progress"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "A theme folder named %s is already on your SD card.\n\nReplace it with %s from Pak Rat so it can be updated? The files in that folder will be replaced."
 msgstr "SD 카드에 %s이라는 테마 폴더가 이미 있습니다.\n\n업데이트를 위해 Pak Rat의 %s으로 교체할까요? 해당 폴더의 파일이 교체됩니다."
@@ -1161,18 +1165,6 @@ msgstr "취소됨"
 msgid "Cancelled before it started"
 msgstr "시작 전에 취소됨"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot copy update runner to runtime storage"
-msgstr "업데이트 실행기를 런타임 저장소로 복사할 수 없습니다."
-
-#: internal/update/update.c
-msgid "Cannot download update artifact"
-msgstr "업데이트 파일을 다운로드할 수 없습니다"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot extract update artifact"
-msgstr "업데이트 파일을 압축 해제할 수 없습니다."
-
 #: internal/update/update.c
 msgid "Cannot fetch Leaf releases"
 msgstr "Leaf 릴리스를 가져올 수 없습니다"
@@ -1181,53 +1173,33 @@ msgstr "Leaf 릴리스를 가져올 수 없습니다"
 msgid "Cannot fetch release manifest"
 msgstr "릴리스 매니페스트를 가져올 수 없습니다."
 
+#: internal/update/update.c
+msgid "Cannot fetch xylem releases"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Cannot load releases"
 msgstr "릴리스를 불러올 수 없습니다"
 
 #: internal/update/update.c
-msgid "Cannot move update download into place: %s"
-msgstr "다운로드한 업데이트를 지정 위치로 이동할 수 없습니다: %s"
+msgid "Cannot move update download into place"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Cannot prepare update download directory"
 msgstr "업데이트 다운로드 폴더를 준비할 수 없습니다"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot prepare update for restart"
-msgstr "재시작을 위한 업데이트를 준비할 수 없습니다."
-
 #: internal/update/update.c
 msgid "Cannot prepare update state directory"
 msgstr "업데이트 상태 폴더를 준비할 수 없습니다"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot promote update payload"
-msgstr "업데이트 페이로드를 적용할 수 없습니다."
-
-#: internal/update/update.c
-msgid "Cannot read update manifest"
-msgstr "업데이트 매니페스트를 읽을 수 없습니다"
 
 #: internal/update/update.c
 msgid "Cannot start update download"
 msgstr "업데이트 다운로드를 시작할 수 없습니다"
 
 #: internal/update/update.c
-msgid "Cannot start update runner"
-msgstr "업데이트 실행기를 시작할 수 없습니다."
-
-#: internal/update/update.c
-msgid "Cannot start update runner: %s"
-msgstr "업데이트 실행기를 시작할 수 없습니다: %s"
-
-#: internal/update/update.c
 msgid "Cannot verify update artifact"
 msgstr "업데이트 파일을 검증할 수 없습니다"
-
-#: internal/update/update.c
-msgid "Cannot write update install request"
-msgstr "업데이트 설치 요청을 기록할 수 없습니다"
 
 #: internal/settings/timezones.c
 msgid "Cape Verde"
@@ -1464,10 +1436,6 @@ msgstr "기여 거부됨 — %s"
 #: cmd/jawaka-launcher/main.c
 msgid "Controller setup failed. Restart Leaf and try again."
 msgstr "컨트롤러 설정에 실패했습니다. Leaf를 재시작한 후 다시 시도하세요."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Copying update to SD card"
-msgstr "업데이트를 SD 카드로 복사 중"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Core"
@@ -1821,10 +1789,6 @@ msgstr "먼저 업데이트를 다운로드하세요"
 msgid "Downloaded"
 msgstr "다운로드됨"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Downloaded artifact failed final verification"
-msgstr "다운로드한 파일의 최종 검증에 실패했습니다."
-
 #: internal/update/update.c
 msgid "Downloaded update SHA-256 does not match metadata"
 msgstr "다운로드한 업데이트의 SHA-256이 메타데이터와 일치하지 않습니다"
@@ -1840,10 +1804,6 @@ msgstr "다운로드한 업데이트의 크기가 메타데이터와 일치하�
 #: internal/settings/settings.c
 msgid "Downloading"
 msgstr "다운로드 중"
-
-#: internal/update/update.c
-msgid "Downloading %s"
-msgstr "%s 다운로드 중"
 
 #: internal/launcher/system_names.c
 msgid "Dreamcast"
@@ -1908,10 +1868,6 @@ msgstr "5-게임 모드를 종료하시겠습니까?"
 #: internal/settings/settings.c
 msgid "Extra Large"
 msgstr "매우 크게"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Extracting update files"
-msgstr "업데이트 파일 압축 해제 중"
 
 #: internal/settings/settings.c
 msgid "Failed"
@@ -2494,10 +2450,6 @@ msgid "Leaf"
 msgstr "Leaf"
 
 #: internal/update/update.c
-msgid "Leaf %s downloaded and verified"
-msgstr "Leaf %s 다운로드 및 검증 완료"
-
-#: internal/update/update.c
 msgid "Leaf %s installed"
 msgstr "Leaf %s 설치됨"
 
@@ -2508,10 +2460,6 @@ msgstr "Leaf %s이(가) 이미 설치되어 있습니다"
 #: internal/update/update.c
 msgid "Leaf %s is available"
 msgstr "Leaf %s 사용 가능"
-
-#: internal/update/update.c
-msgid "Leaf %s is available; installed release is unknown"
-msgstr "Leaf %s 사용 가능, 설치된 릴리스는 알수없음"
 
 #: internal/update/update.c
 msgid "Leaf %s selected"
@@ -2628,10 +2576,6 @@ msgstr "미리보기 로딩 중"
 #: internal/settings/settings.c
 msgid "Loading releases..."
 msgstr "릴리스 불러오는 중..."
-
-#: internal/update/update.c
-msgid "Local manifest artifact URL must use HTTPS"
-msgstr "로컬 매니페스트의 파일 URL은 HTTPS를 사용해야 합니다"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Lock"
@@ -2841,10 +2785,6 @@ msgstr "선택한 앱이 없습니다."
 msgid "No apps found"
 msgstr "앱을 찾을 수 없음"
 
-#: internal/update/update.c
-msgid "No compatible Leaf update metadata found"
-msgstr "호환되는 Leaf 업데이트 메타데이터를 찾을 수 없습니다."
-
 #: internal/discovery/delete.c
 msgid "No deletion plan"
 msgstr "삭제 계획이 없습니다."
@@ -2980,10 +2920,6 @@ msgstr "아직 업데이트를 확인하지 않았습니다"
 #: internal/update/update.c
 msgid "No update download is active"
 msgstr "진행 중인 업데이트 다운로드가 없습니다"
-
-#: internal/update/update.c
-msgid "No update manifest path was provided"
-msgstr "업데이트 매니페스트 경로가 지정되지 않았습니다"
 
 #: internal/settings/settings.c
 msgid "No update release selected"
@@ -3317,10 +3253,6 @@ msgstr "맨 위에 고정"
 msgid "Pinned to the top of this list."
 msgstr "이 목록의 맨 위에 고정했습니다."
 
-#: internal/update/update.c
-msgid "Platform artifact metadata is incomplete"
-msgstr "플랫폼 파일 메타데이터가 불완전합니다"
-
 #: internal/settings/settings.c
 msgid "Play"
 msgstr "재생"
@@ -3405,17 +3337,9 @@ msgstr "전원 끄는 중"
 msgid "Prefer this over Sharp Pixels when non-integer scrolling visibly shimmers."
 msgstr "비정수 배율 스크롤 시 화면 떨림이 눈에 띌 경우 선명한 픽셀 대신 이 설정을 권장합니다."
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Preparing restart step"
-msgstr "재시작 단계 준비 중"
-
 #: cmd/jawaka-osd/game_launch.c
 msgid "Preparing to save"
 msgstr "저장 준비 중"
-
-#: internal/update/update.c
-msgid "Preparing update install"
-msgstr "업데이트 설치 준비 중"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Press L1 then R1 to keep"
@@ -3440,14 +3364,6 @@ msgstr "프로필"
 #: cmd/jawaka-launcher/main.c
 msgid "Progress stored inside a writable game image is erased with that image."
 msgstr "쓰기 가능한 게임 이미지 안에 저장된 진행 상황은 해당 이미지와 함께 삭제됩니다."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting launcher update"
-msgstr "런처 업데이트 적용 중"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting managed apps"
-msgstr "관리 앱 적용 중"
 
 #: internal/settings/settings.c
 msgid "Queue full: queued %d of %d"
@@ -3604,18 +3520,6 @@ msgstr "거부됨 — 사용자 이름 또는 비밀번호가 잘못되었습니
 #: internal/settings/settings.c
 msgid "Release"
 msgstr "출시 버전"
-
-#: internal/update/update.c
-msgid "Release %s does not support %s"
-msgstr "릴리스 %s은(는) %s을(를) 지원하지 않습니다."
-
-#: internal/update/update.c
-msgid "Release %s requires a newer updater"
-msgstr "릴리스 %s에는 더 새로운 업데이트 프로그램이 필요합니다"
-
-#: internal/update/update.c
-msgid "Release is missing an update asset"
-msgstr "릴리스에 업데이트 파일이 없습니다."
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Release the power button"
@@ -4413,10 +4317,6 @@ msgstr "서비스가 아직 중지 중입니다."
 msgid "Service status unavailable"
 msgstr "서비스 상태를 사용할 수 없습니다."
 
-#: cmd/jawakad/main.c
-msgid "Service supervisor unavailable; update not started"
-msgstr "서비스 관리자를 사용할 수 없어 업데이트를 시작하지 않았습니다"
-
 #: internal/settings/settings.c
 msgid "Service unavailable"
 msgstr "서비스를 사용할 수 없습니다."
@@ -4769,10 +4669,6 @@ msgstr "동기화 확인이 필요합니다.\n\n대기 시간이 끝났지만 �
 msgid "Sync needs attention.\n\nSyncthing could not be verified stopped. Play anyway will retry the safe stop; Leaf will not launch until Syncthing is stopped."
 msgstr "동기화 확인이 필요합니다.\n\nSyncthing이 중지되었는지 확인할 수 없습니다. 계속 플레이를 선택하면 안전한 중지를 다시 시도합니다. Syncthing이 중지될 때까지 Leaf는 게임을 실행하지 않습니다."
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Syncing update files"
-msgstr "업데이트 파일 동기화 중"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Syncthing card setup needs attention.\n\nLeaf could not match this game's card to its Saves and States folders. Review Cards and Folders in Syncthing."
 msgstr "Syncthing 카드 설정을 확인해야 합니다.\n\nLeaf가 이 게임의 카드를 세이브 및 상태 저장 폴더와 연결하지 못했습니다. Syncthing의 카드 및 폴더 설정을 확인하세요."
@@ -5089,10 +4985,6 @@ msgstr "시간대: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "복구하려면 기기 전원을 끄고 컴퓨터에서 카드를 검사하세요."
 
-#: cmd/jawakad/main.c
-msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
-msgstr ""
-
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "통가"
@@ -5329,26 +5221,6 @@ msgstr "고정 해제"
 msgid "Unpinned."
 msgstr "고정을 해제했습니다."
 
-#: internal/update/update.c
-msgid "Unsafe stock update trigger: %s"
-msgstr "안전하지 않은 기본 펌웨어 업데이트 트리거: %s"
-
-#: internal/update/update.c
-msgid "Unsupported stock update method for %s"
-msgstr "%s에 지원되지 않는 기본 펌웨어 업데이트 방식"
-
-#: internal/update/update.c
-msgid "Unsupported update artifact kind: %s"
-msgstr "지원되지 않는 업데이트 파일 유형: %s"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Unsupported update install method"
-msgstr "지원되지 않는 업데이트 설치 방식"
-
-#: internal/update/update.c
-msgid "Unsupported update install method: %s"
-msgstr "지원되지 않는 업데이트 설치 방식: %s"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Up one level"
 msgstr "상위 폴더로 이동"
@@ -5401,10 +5273,6 @@ msgstr "업데이트 다운로드가 아직 진행 중입니다"
 msgid "Update download path is too long"
 msgstr "업데이트 다운로드 경로가 너무 깁니다"
 
-#: internal/update/update.c
-msgid "Update download process disappeared"
-msgstr "업데이트 다운로드 프로세스가 사라졌습니다"
-
 #: internal/settings/settings.c
 msgid "Update install blocked"
 msgstr "업데이트 설치 차단됨"
@@ -5421,18 +5289,6 @@ msgstr "업데이트 설치를 준비할 수 없습니다"
 msgid "Update install failed"
 msgstr "업데이트 설치 실패"
 
-#: internal/update/update.c
-msgid "Update install is already in progress"
-msgstr "업데이트 설치가 이미 진행 중입니다"
-
-#: internal/update/update.c
-msgid "Update install state path is too long"
-msgstr "업데이트 설치 상태 경로가 너무 깁니다"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Update installed"
-msgstr "업데이트 설치됨"
-
 #: internal/settings/settings.c
 msgid "Update is not ready to install"
 msgstr "업데이트를 설치할 준비가 되지 않았습니다"
@@ -5441,49 +5297,9 @@ msgstr "업데이트를 설치할 준비가 되지 않았습니다"
 msgid "Update is ready to install"
 msgstr "업데이트를 설치할 준비가 되었습니다"
 
-#: internal/update/update.c
-msgid "Update manifest is missing platforms"
-msgstr "업데이트 매니페스트에 platforms가 없습니다"
-
-#: internal/update/update.c
-msgid "Update manifest is missing release_id"
-msgstr "업데이트 매니페스트에 release_id가 없습니다"
-
-#: internal/update/update.c
-msgid "Update manifest is missing schema"
-msgstr "업데이트 매니페스트에 schema가 없습니다"
-
-#: internal/update/update.c
-msgid "Update manifest is not valid JSON"
-msgstr "업데이트 매니페스트가 올바른 JSON이 아닙니다"
-
-#: internal/update/update.c
-msgid "Update manifest product is not leaf"
-msgstr "업데이트 매니페스트의 product가 leaf가 아닙니다"
-
 #: internal/settings/settings.c
 msgid "Update ready check failed"
 msgstr "업데이트 준비 확인 실패"
-
-#: internal/update/update.c
-msgid "Update runner did not write a result file"
-msgstr "업데이트 실행기가 결과 파일을 쓰지 않았습니다"
-
-#: internal/update/update.c
-msgid "Update runner is not available"
-msgstr "업데이트 실행기를 사용할 수 없습니다"
-
-#: cmd/jawakad/main.c
-msgid "Update runner path is too long"
-msgstr "업데이트 실행기 경로가 너무 깁니다."
-
-#: internal/update/update.c
-msgid "Update runner process disappeared"
-msgstr "업데이트 실행기 프로세스가 사라졌습니다"
-
-#: internal/update/update.c
-msgid "Update runner result was not valid JSON"
-msgstr "업데이트 실행기 결과가 올바른 JSON이 아닙니다"
 
 #: internal/settings/settings.c
 msgid "Update selection canceled"
@@ -5661,10 +5477,6 @@ msgstr "Leaf가 기기를 재시작할 수 없어 아무것도 설치되지 않�
 msgid "Update temporary path is too long"
 msgstr "업데이트 임시 경로가 너무 깁니다"
 
-#: internal/update/update.c
-msgid "Update was prepared on the other SD slot; install again"
-msgstr "다른 SD 슬롯에서 업데이트가 준비되었습니다. 다시 설치하세요"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Updated %s"
 msgstr "%s 업데이트됨"
@@ -5724,10 +5536,6 @@ msgstr "Vectrex"
 #: internal/settings/settings.c
 msgid "Verified"
 msgstr "확인됨"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Verifying downloaded update"
-msgstr "다운로드한 업데이트 검증 중"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %.40s is missing from catalog history"
@@ -5836,10 +5644,6 @@ msgstr "WonderSwan Color"
 #: internal/scrape/scrape_catalog.c
 msgid "World"
 msgstr "세계"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Writing installed release marker"
-msgstr "설치된 릴리스 마커 기록 중"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Wrong PIN, try again"
@@ -6901,10 +6705,6 @@ msgstr "메타데이터에 시스템 정보가 없습니다."
 msgid "that scope"
 msgstr "해당 범위"
 
-#: internal/update/update.c
-msgid "this platform"
-msgstr "이 플랫폼"
-
 #: internal/settings/settings.c
 msgid "today"
 msgstr "오늘"
@@ -6972,10 +6772,6 @@ msgstr "지원되지 않는 시스템"
 #: cmd/jawakad/main.c
 msgid "unsupported-platform"
 msgstr "지원되지 않는 플랫폼"
-
-#: internal/update/update.c
-msgid "update"
-msgstr "업데이트"
 
 #: internal/ipc/ipc_client.c
 msgid "update cancel failed"
@@ -7080,6 +6876,10 @@ msgstr "볼륨 설정 실패: 데몬을 사용할 수 없음"
 #: internal/ipc/ipc_client.c
 msgid "volume: %d%%"
 msgstr "볼륨: %d%%"
+
+#: internal/update/update.c
+msgid "xylem releases response was not a JSON array"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "yesterday"

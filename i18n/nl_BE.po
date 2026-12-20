@@ -556,6 +556,10 @@ msgstr "Er wordt een game verwijderd. Probeer opnieuw wanneer dat klaar is."
 msgid "A lighter handheld LCD grid with softer cell edges."
 msgstr "Een lichter LCD-raster van een handheld, met zachtere celranden."
 
+#: cmd/jawakad/main.c
+msgid "A restart or power off is already in progress"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "A theme folder named %s is already on your SD card.\n\nReplace it with %s from Pak Rat so it can be updated? The files in that folder will be replaced."
 msgstr "Er staat al een themamap met de naam %s op uw SD-kaart.\n\nVervangen door %s uit Pak Rat zodat het kan worden bijgewerkt? De bestanden in die map worden vervangen."
@@ -1152,18 +1156,6 @@ msgstr "Geannuleerd"
 msgid "Cancelled before it started"
 msgstr "Geannuleerd voordat het begon"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot copy update runner to runtime storage"
-msgstr "Kan de update-runner niet naar de runtime-opslag kopiëren"
-
-#: internal/update/update.c
-msgid "Cannot download update artifact"
-msgstr "Kan het updatebestand niet downloaden"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot extract update artifact"
-msgstr "Kan het updatebestand niet uitpakken"
-
 #: internal/update/update.c
 msgid "Cannot fetch Leaf releases"
 msgstr "Kan de Leaf-releases niet ophalen"
@@ -1172,53 +1164,33 @@ msgstr "Kan de Leaf-releases niet ophalen"
 msgid "Cannot fetch release manifest"
 msgstr "Kan het releasemanifest niet ophalen"
 
+#: internal/update/update.c
+msgid "Cannot fetch xylem releases"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Cannot load releases"
 msgstr "Kan de releases niet laden"
 
 #: internal/update/update.c
-msgid "Cannot move update download into place: %s"
-msgstr "Kan de updatedownload niet op zijn plaats zetten: %s"
+msgid "Cannot move update download into place"
+msgstr ""
 
 #: internal/update/update.c
 msgid "Cannot prepare update download directory"
 msgstr "Kan de downloadmap voor de update niet voorbereiden"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot prepare update for restart"
-msgstr "Kan de update niet voorbereiden op de herstart"
-
 #: internal/update/update.c
 msgid "Cannot prepare update state directory"
 msgstr "Kan de statusmap voor de update niet voorbereiden"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Cannot promote update payload"
-msgstr "Kan de update-inhoud niet in gebruik nemen"
-
-#: internal/update/update.c
-msgid "Cannot read update manifest"
-msgstr "Kan het updatemanifest niet lezen"
 
 #: internal/update/update.c
 msgid "Cannot start update download"
 msgstr "Kan de updatedownload niet starten"
 
 #: internal/update/update.c
-msgid "Cannot start update runner"
-msgstr "Kan de update-runner niet starten"
-
-#: internal/update/update.c
-msgid "Cannot start update runner: %s"
-msgstr "Kan de update-runner niet starten: %s"
-
-#: internal/update/update.c
 msgid "Cannot verify update artifact"
 msgstr "Kan het updatebestand niet verifiëren"
-
-#: internal/update/update.c
-msgid "Cannot write update install request"
-msgstr "Kan de installatieaanvraag voor de update niet wegschrijven"
 
 #: internal/settings/timezones.c
 msgid "Cape Verde"
@@ -1455,10 +1427,6 @@ msgstr "Bijdrage geweigerd — %s"
 #: cmd/jawaka-launcher/main.c
 msgid "Controller setup failed. Restart Leaf and try again."
 msgstr "Controllers instellen mislukt. Start Leaf opnieuw en probeer het nog eens."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Copying update to SD card"
-msgstr "Update wordt naar de SD-kaart gekopieerd"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Core"
@@ -1812,10 +1780,6 @@ msgstr "Download eerst de update"
 msgid "Downloaded"
 msgstr "Gedownload"
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Downloaded artifact failed final verification"
-msgstr "Het gedownloade updatebestand kwam niet door de laatste verificatie"
-
 #: internal/update/update.c
 msgid "Downloaded update SHA-256 does not match metadata"
 msgstr "SHA-256 van de gedownloade update komt niet overeen met de metadata"
@@ -1831,10 +1795,6 @@ msgstr "Grootte van de gedownloade update komt niet overeen met de metadata"
 #: internal/settings/settings.c
 msgid "Downloading"
 msgstr "Bezig met downloaden"
-
-#: internal/update/update.c
-msgid "Downloading %s"
-msgstr "%s wordt gedownload"
 
 #: internal/launcher/system_names.c
 msgid "Dreamcast"
@@ -1899,10 +1859,6 @@ msgstr "5-gamesmodus verlaten?"
 #: internal/settings/settings.c
 msgid "Extra Large"
 msgstr "Extra groot"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Extracting update files"
-msgstr "Updatebestanden worden uitgepakt"
 
 #: internal/settings/settings.c
 msgid "Failed"
@@ -2485,10 +2441,6 @@ msgid "Leaf"
 msgstr "Leaf"
 
 #: internal/update/update.c
-msgid "Leaf %s downloaded and verified"
-msgstr "Leaf %s gedownload en geverifieerd"
-
-#: internal/update/update.c
 msgid "Leaf %s installed"
 msgstr "Leaf %s geïnstalleerd"
 
@@ -2499,10 +2451,6 @@ msgstr "Leaf %s is al geïnstalleerd"
 #: internal/update/update.c
 msgid "Leaf %s is available"
 msgstr "Leaf %s is beschikbaar"
-
-#: internal/update/update.c
-msgid "Leaf %s is available; installed release is unknown"
-msgstr "Leaf %s is beschikbaar; geïnstalleerde release is onbekend"
 
 #: internal/update/update.c
 msgid "Leaf %s selected"
@@ -2619,10 +2567,6 @@ msgstr "Voorbeeld laden"
 #: internal/settings/settings.c
 msgid "Loading releases..."
 msgstr "Releases laden..."
-
-#: internal/update/update.c
-msgid "Local manifest artifact URL must use HTTPS"
-msgstr "De bestands-URL in het lokale manifest moet HTTPS gebruiken"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Lock"
@@ -2832,10 +2776,6 @@ msgstr "Geen app gekozen"
 msgid "No apps found"
 msgstr "Geen apps gevonden"
 
-#: internal/update/update.c
-msgid "No compatible Leaf update metadata found"
-msgstr "Geen compatibele metadata voor een Leaf-update gevonden"
-
 #: internal/discovery/delete.c
 msgid "No deletion plan"
 msgstr "Geen verwijderplan"
@@ -2971,10 +2911,6 @@ msgstr "Er is nog niet op updates gecontroleerd"
 #: internal/update/update.c
 msgid "No update download is active"
 msgstr "Er is geen updatedownload bezig"
-
-#: internal/update/update.c
-msgid "No update manifest path was provided"
-msgstr "Er is geen pad naar een updatemanifest opgegeven"
 
 #: internal/settings/settings.c
 msgid "No update release selected"
@@ -3308,10 +3244,6 @@ msgstr "Bovenaan vastzetten"
 msgid "Pinned to the top of this list."
 msgstr "Bovenaan deze lijst vastgezet."
 
-#: internal/update/update.c
-msgid "Platform artifact metadata is incomplete"
-msgstr "De metadata van het platformbestand is onvolledig"
-
 #: internal/settings/settings.c
 msgid "Play"
 msgstr "Afspelen"
@@ -3396,17 +3328,9 @@ msgstr "Bezig met uitschakelen"
 msgid "Prefer this over Sharp Pixels when non-integer scrolling visibly shimmers."
 msgstr "Kies dit in plaats van “Scherpe pixels” als scrollen bij niet-gehele schaling zichtbaar flikkert."
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Preparing restart step"
-msgstr "Herstartstap wordt voorbereid"
-
 #: cmd/jawaka-osd/game_launch.c
 msgid "Preparing to save"
 msgstr "Opslaan voorbereiden"
-
-#: internal/update/update.c
-msgid "Preparing update install"
-msgstr "Installatie van de update voorbereiden"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Press L1 then R1 to keep"
@@ -3431,14 +3355,6 @@ msgstr "Profiel"
 #: cmd/jawaka-launcher/main.c
 msgid "Progress stored inside a writable game image is erased with that image."
 msgstr "Voortgang die in een beschrijfbare game-image staat, wordt samen met die image gewist."
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting launcher update"
-msgstr "Launcher-update wordt in gebruik genomen"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Promoting managed apps"
-msgstr "Beheerde apps worden in gebruik genomen"
 
 #: internal/settings/settings.c
 msgid "Queue full: queued %d of %d"
@@ -3595,18 +3511,6 @@ msgstr "Geweigerd - verkeerde gebruikersnaam of wachtwoord"
 #: internal/settings/settings.c
 msgid "Release"
 msgstr "Release"
-
-#: internal/update/update.c
-msgid "Release %s does not support %s"
-msgstr "Release %s ondersteunt %s niet"
-
-#: internal/update/update.c
-msgid "Release %s requires a newer updater"
-msgstr "Release %s vereist een nieuwere updater"
-
-#: internal/update/update.c
-msgid "Release is missing an update asset"
-msgstr "De release mist een updatebestand"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Release the power button"
@@ -4404,10 +4308,6 @@ msgstr "De dienst is nog aan het stoppen"
 msgid "Service status unavailable"
 msgstr "Status van de dienst niet beschikbaar"
 
-#: cmd/jawakad/main.c
-msgid "Service supervisor unavailable; update not started"
-msgstr "Dienstenbeheerder niet beschikbaar; update niet gestart"
-
 #: internal/settings/settings.c
 msgid "Service unavailable"
 msgstr "Dienst niet beschikbaar"
@@ -4760,10 +4660,6 @@ msgstr "Synchronisatie vraagt aandacht.\n\n%d items (%s) bleven over toen het wa
 msgid "Sync needs attention.\n\nSyncthing could not be verified stopped. Play anyway will retry the safe stop; Leaf will not launch until Syncthing is stopped."
 msgstr "Synchronisatie vraagt aandacht.\n\nKon niet bevestigen dat Syncthing gestopt is. Toch spelen probeert opnieuw veilig te stoppen; Leaf start pas als Syncthing gestopt is."
 
-#: cmd/jawaka-update-runner/main.c
-msgid "Syncing update files"
-msgstr "Updatebestanden worden gesynchroniseerd"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Syncthing card setup needs attention.\n\nLeaf could not match this game's card to its Saves and States folders. Review Cards and Folders in Syncthing."
 msgstr "De kaartinstellingen van Syncthing vragen aandacht.\n\nLeaf kon de kaart van deze game niet koppelen aan de mappen Saves en States. Controleer Cards and Folders in Syncthing."
@@ -5080,10 +4976,6 @@ msgstr "Tijdzone: %s"
 msgid "To repair it, turn off your device and check the card on a computer."
 msgstr "Schakel uw toestel uit en controleer de kaart op een computer om ze te repareren."
 
-#: cmd/jawakad/main.c
-msgid "To update Leaf, copy a newer Leaf zip to the LEAF drive"
-msgstr ""
-
 #: internal/settings/timezones.c
 msgid "Tonga"
 msgstr "Tonga"
@@ -5320,26 +5212,6 @@ msgstr "Losmaken"
 msgid "Unpinned."
 msgstr "Losgemaakt."
 
-#: internal/update/update.c
-msgid "Unsafe stock update trigger: %s"
-msgstr "Onveilige trigger voor een update van het standaardsysteem: %s"
-
-#: internal/update/update.c
-msgid "Unsupported stock update method for %s"
-msgstr "Niet-ondersteunde updatemethode van het standaardsysteem voor %s"
-
-#: internal/update/update.c
-msgid "Unsupported update artifact kind: %s"
-msgstr "Niet-ondersteund soort updatebestand: %s"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Unsupported update install method"
-msgstr "Niet-ondersteunde installatiemethode voor de update"
-
-#: internal/update/update.c
-msgid "Unsupported update install method: %s"
-msgstr "Niet-ondersteunde installatiemethode voor de update: %s"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Up one level"
 msgstr "Eén niveau omhoog"
@@ -5392,10 +5264,6 @@ msgstr "Updatedownload is nog bezig"
 msgid "Update download path is too long"
 msgstr "Downloadpad voor de update is te lang"
 
-#: internal/update/update.c
-msgid "Update download process disappeared"
-msgstr "Downloadproces van de update is verdwenen"
-
 #: internal/settings/settings.c
 msgid "Update install blocked"
 msgstr "Installatie van de update geblokkeerd"
@@ -5412,18 +5280,6 @@ msgstr "Installatie van de update kon niet worden voorbereid"
 msgid "Update install failed"
 msgstr "Installatie van de update mislukt"
 
-#: internal/update/update.c
-msgid "Update install is already in progress"
-msgstr "Installatie van de update is al bezig"
-
-#: internal/update/update.c
-msgid "Update install state path is too long"
-msgstr "Statuspad voor de installatie is te lang"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Update installed"
-msgstr "Update geïnstalleerd"
-
 #: internal/settings/settings.c
 msgid "Update is not ready to install"
 msgstr "Update is niet klaar om te installeren"
@@ -5432,49 +5288,9 @@ msgstr "Update is niet klaar om te installeren"
 msgid "Update is ready to install"
 msgstr "Update is klaar om te installeren"
 
-#: internal/update/update.c
-msgid "Update manifest is missing platforms"
-msgstr "Updatemanifest mist platformen"
-
-#: internal/update/update.c
-msgid "Update manifest is missing release_id"
-msgstr "Updatemanifest mist release_id"
-
-#: internal/update/update.c
-msgid "Update manifest is missing schema"
-msgstr "Updatemanifest mist het schema"
-
-#: internal/update/update.c
-msgid "Update manifest is not valid JSON"
-msgstr "Updatemanifest is geen geldige JSON"
-
-#: internal/update/update.c
-msgid "Update manifest product is not leaf"
-msgstr "Product in het updatemanifest is niet leaf"
-
 #: internal/settings/settings.c
 msgid "Update ready check failed"
 msgstr "Gereedheidscontrole van de update mislukt"
-
-#: internal/update/update.c
-msgid "Update runner did not write a result file"
-msgstr "Update-runner schreef geen resultaatbestand"
-
-#: internal/update/update.c
-msgid "Update runner is not available"
-msgstr "Update-runner is niet beschikbaar"
-
-#: cmd/jawakad/main.c
-msgid "Update runner path is too long"
-msgstr "Het pad van de update-runner is te lang"
-
-#: internal/update/update.c
-msgid "Update runner process disappeared"
-msgstr "Proces van de update-runner is verdwenen"
-
-#: internal/update/update.c
-msgid "Update runner result was not valid JSON"
-msgstr "Resultaat van de update-runner was geen geldige JSON"
 
 #: internal/settings/settings.c
 msgid "Update selection canceled"
@@ -5652,10 +5468,6 @@ msgstr "Leaf kon het toestel niet herstarten, dus er is niets geïnstalleerd"
 msgid "Update temporary path is too long"
 msgstr "Tijdelijk pad voor de update is te lang"
 
-#: internal/update/update.c
-msgid "Update was prepared on the other SD slot; install again"
-msgstr "De update is voorbereid op de andere SD-sleuf; installeer opnieuw"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Updated %s"
 msgstr "%s bijgewerkt"
@@ -5715,10 +5527,6 @@ msgstr "Vectrex"
 #: internal/settings/settings.c
 msgid "Verified"
 msgstr "Geverifieerd"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Verifying downloaded update"
-msgstr "Gedownloade update wordt geverifieerd"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version %.40s is missing from catalog history"
@@ -5827,10 +5635,6 @@ msgstr "WonderSwan Color"
 #: internal/scrape/scrape_catalog.c
 msgid "World"
 msgstr "Wereld"
-
-#: cmd/jawaka-update-runner/main.c
-msgid "Writing installed release marker"
-msgstr "Markering van de geïnstalleerde release wordt geschreven"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Wrong PIN, try again"
@@ -6892,10 +6696,6 @@ msgstr "systeem ontbreekt in de metadata"
 msgid "that scope"
 msgstr "dat bereik"
 
-#: internal/update/update.c
-msgid "this platform"
-msgstr "dit platform"
-
 #: internal/settings/settings.c
 msgid "today"
 msgstr "vandaag"
@@ -6963,10 +6763,6 @@ msgstr "niet-ondersteund systeem"
 #: cmd/jawakad/main.c
 msgid "unsupported-platform"
 msgstr "niet-ondersteund platform"
-
-#: internal/update/update.c
-msgid "update"
-msgstr "update"
 
 #: internal/ipc/ipc_client.c
 msgid "update cancel failed"
@@ -7071,6 +6867,10 @@ msgstr "volume mislukt: daemon niet beschikbaar"
 #: internal/ipc/ipc_client.c
 msgid "volume: %d%%"
 msgstr "volume: %d%%"
+
+#: internal/update/update.c
+msgid "xylem releases response was not a JSON array"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "yesterday"
