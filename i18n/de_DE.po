@@ -1052,10 +1052,6 @@ msgid "Board"
 msgstr "Board"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "Startbild"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "Beide"
 
@@ -2526,14 +2522,6 @@ msgstr "Die Shader-Dateien von Leaf sind unvollständig. Aktualisieren Sie Leaf 
 #: cmd/jawaka-launcher/main.c
 msgid "Left/Right"
 msgstr "Links/Rechts"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery failed; original files were retained"
-msgstr ""
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Library"
@@ -5870,26 +5858,6 @@ msgstr ""
 #: cmd/jawakad/main.c
 msgid "blocked game launch is not retryable"
 msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash disabled"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash enabled"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed: daemon unavailable"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "Startbild ist auf dieser Plattform nicht verfügbar"
 
 #: internal/settings/settings.c
 msgid "brightness failed"

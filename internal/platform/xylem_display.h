@@ -49,8 +49,8 @@ int  jw_xylem_display_rate(void);
 /* Choose `hz` and return at once: a detached child runs the script, which
  * restarts Weston, then kills jawaka-launcher, which has lost its compositor,
  * so jawakad starts a fresh one on the new one (the OSD starts again by
- * itself), as stock's set-refresh-rate does. 0 when started; -1 when `hz`
- * isn't offered or the child couldn't start. */
+ * itself). 0 when started; -1 when `hz` isn't offered or the child couldn't
+ * start. */
 int  jw_xylem_display_set(int hz);
 
 /* The OS has two panels to use here and offers the choice. Asks the script

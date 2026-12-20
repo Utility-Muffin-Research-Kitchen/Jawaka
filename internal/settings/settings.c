@@ -144,7 +144,6 @@ typedef enum {
     JW_SETTING_STARTUP_TAB_INDEX,
     JW_SETTING_AUTO_SLEEP_SECONDS,
     JW_SETTING_POWER_HARD_CUT_SECONDS,
-    JW_SETTING_BOOT_SPLASH_ENABLED,
     JW_SETTING_SAVE_STATE_ON_POWER_HOLD,
     JW_SETTING_RESUME_GAME_ON_BOOT,
     JW_SETTING_SHOW_FOLDERS,
@@ -206,7 +205,6 @@ static const char *const kSettingKeys[JW_SETTING_COUNT] = {
     [JW_SETTING_STARTUP_TAB_INDEX] = "startup_tab_index",
     [JW_SETTING_AUTO_SLEEP_SECONDS] = "auto_sleep_seconds",
     [JW_SETTING_POWER_HARD_CUT_SECONDS] = JW_POWER_HARD_CUT_SETTING_KEY,
-    [JW_SETTING_BOOT_SPLASH_ENABLED] = "boot_splash_enabled",
     [JW_SETTING_SAVE_STATE_ON_POWER_HOLD] = "save_state_on_power_hold",
     [JW_SETTING_RESUME_GAME_ON_BOOT] = JW_BOOT_RESUME_SETTING_KEY,
     [JW_SETTING_SHOW_FOLDERS] = JW_SHOW_FOLDERS_SETTING_KEY,
@@ -697,7 +695,7 @@ void jw_settings_ui_apply_av(jw_settings_ui *ui, int brightness_percent,
 }
 
 /* Pull the current LED config from jawakad's cached state (set once the user has
-   configured it; otherwise the defaults stand and stock rainbow keeps running). */
+   configured it; otherwise the defaults stand). */
 static void jw__refresh_led(jw_settings_ui *ui) {
     if (!ui || !ui->socket_path[0]) return;
     int enabled = ui->led_enabled ? 1 : 0;
@@ -769,25 +767,6 @@ static void jw__refresh_rumble(jw_settings_ui *ui) {
     ui->rumble_ui       = rs.ui != 0;
     ui->rumble_game     = rs.game != 0;
     ui->rumble_strength = rs.strength;
-}
-
-static void jw__refresh_boot_splash(jw_settings_ui *ui) {
-    if (!ui) {
-        return;
-    }
-    ui->boot_splash_supported = false;
-    if (!ui->socket_path[0]) {
-        return;
-    }
-
-    int enabled = -1;
-    bool supported = false;
-    if (jw_ipc_get_boot_splash(ui->socket_path, &enabled, &supported) == 0) {
-        ui->boot_splash_supported = supported;
-        if (enabled >= 0) {
-            ui->boot_splash_enabled = enabled != 0;
-        }
-    }
 }
 
 /* Refresh Rate, Color Temperature and HDMI Output all come from platform-status,
@@ -1772,8 +1751,6 @@ static void jw__settings_read_values(jw_settings_ui *ui, const char *db_path,
     if (jw__setting_has(values, found, JW_SETTING_POWER_HARD_CUT_SECONDS))
         ui->force_off_hold_index =
             jw__force_off_hold_index(values[JW_SETTING_POWER_HARD_CUT_SECONDS]);
-    if (jw__setting_has(values, found, JW_SETTING_BOOT_SPLASH_ENABLED))
-        ui->boot_splash_enabled = (strcmp(values[JW_SETTING_BOOT_SPLASH_ENABLED], "0") != 0);
     /* Opt-in: anything but "1" (missing, invalid) is Off, as in the daemon. */
     if (jw__setting_has(values, found, JW_SETTING_SAVE_STATE_ON_POWER_HOLD))
         ui->power_hold_save_enabled =
@@ -1923,8 +1900,6 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
     ui->home_tabs_grabbed = false;
     ui->auto_sleep_index  = JW_AUTO_SLEEP_DEFAULT;
     ui->force_off_hold_index = jw__force_off_hold_index(NULL);
-    ui->boot_splash_enabled = true;
-    ui->boot_splash_supported = false;
     ui->power_hold_save_enabled = false;   /* opt-in */
     ui->boot_resume_enabled = false;       /* opt-in */
     ui->show_folders = false;              /* opt-in */
@@ -5723,24 +5698,11 @@ static void jw__render_system(const jw_settings_ui *ui, int x, int y, int w, int
             jw__render_list_row(&ui->system_list, x, ly, w, row,
                                 "Force Off Hold", kForceOffHoldLabels[idx], true);
 #else
-            /* Only the MLP1's PMIC exposes the hold time; the row stays so the
-               page reads the same on every device, like Boot Splash. */
+            /* Only the device PMIC exposes the hold time; the row stays so the
+               page reads the same everywhere. */
             jw__render_list_row(&ui->system_list, x, ly, w, row,
                                 "Force Off Hold", "Unavailable", false);
 #endif
-            break;
-        }
-        case JW_SYSTEM_ROW_BOOT_SPLASH: {
-            const char *splash = ui->boot_splash_supported
-                                 ? (ui->boot_splash_enabled ? "On" : "Off")
-                                 : "Unavailable";
-            if (ui->boot_splash_supported) {
-                jw__render_toggle_row(&ui->system_list, x, ly, w, row,
-                                      "Boot Splash", splash);
-            } else {
-                jw__render_list_row(&ui->system_list, x, ly, w, row,
-                                    "Boot Splash", splash, false);
-            }
             break;
         }
         case JW_SYSTEM_ROW_SD_CARDS:
@@ -7238,28 +7200,6 @@ static void jw__update_install_or_reboot(jw_settings_ui *ui,
 }
 
 
-static void jw__set_boot_splash(jw_settings_ui *ui, bool enabled,
-                                char *status_buf, size_t status_size) {
-    if (!ui || !status_buf || status_size == 0) {
-        return;
-    }
-
-    if (!ui->boot_splash_supported) {
-        snprintf(status_buf, status_size, "%s", T("boot splash unavailable on this platform"));
-        return;
-    }
-
-    status_buf[0] = '\0';
-    if (jw_ipc_set_boot_splash(ui->socket_path, enabled ? 1 : 0,
-                               status_buf, (int)status_size) != 0 &&
-        !status_buf[0]) {
-        snprintf(status_buf, status_size, "%s",
-                 enabled ? "boot splash enable failed" : "boot splash disable failed");
-    }
-    jw__refresh_boot_splash(ui);
-    jw__persist_bool(ui, "boot_splash_enabled", ui->boot_splash_enabled);
-}
-
 static void jw__set_refresh_rate(jw_settings_ui *ui, int hz,
                                  char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7461,7 +7401,6 @@ static bool jw__enter_screen(jw_settings_ui *ui, jw_settings_screen screen,
     case JW_SETTINGS_SYSTEM:
         ui->system_list.cursor = 0;
         ui->system_list.scroll_offset = 0;
-        jw__refresh_boot_splash(ui);
         jw__refresh_secondary_sd_status(ui);
         /* Decides whether the Services row exists at all, so it has to run
            before the page is first drawn. */
@@ -9362,10 +9301,6 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
 #else
                     (void)dir;   /* Unavailable here: nothing to cycle or persist */
 #endif
-                } else if (kind == JW_SYSTEM_ROW_BOOT_SPLASH) {
-                    (void)dir;
-                    jw__set_boot_splash(ui, !ui->boot_splash_enabled,
-                                        status_buf, status_size);
                 } else if (kind == JW_SYSTEM_ROW_TIMEZONE) {
                     /* Open the picker (A / Right); a long list isn't a cycler. */
                     if (button == CAT_BTN_A || button == CAT_BTN_RIGHT) {

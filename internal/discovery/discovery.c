@@ -2352,20 +2352,13 @@ int jw_scan_library(sqlite3 *db, const char *sdcard_root, jw_scan_result *out) {
                 refresh_reason[0] ? refresh_reason : "compile-failed");
     }
 
-    const char *disable_v2 = getenv("JAWAKA_DISABLE_RETROARCH_V2");
-    bool compatibility = disable_v2 && strcmp(disable_v2, "1") == 0;
-    const jw_ra_catalog *catalog = NULL;
+    char error[256] = "";
+    const jw_ra_catalog *catalog = jw_ra_catalog_get(sdcard_root, error, sizeof(error));
+    bool compatibility = !catalog;
     if (compatibility) {
-        fprintf(stderr, "RetroArch discovery: metadata disabled, using compatibility scanner\n");
-    } else {
-        char error[256] = "";
-        catalog = jw_ra_catalog_get(sdcard_root, error, sizeof(error));
-        if (!catalog) {
-            compatibility = true;
-            fprintf(stderr,
-                    "RetroArch discovery: metadata unavailable (%s), using compatibility scanner\n",
-                    error[0] ? error : "unknown error");
-        }
+        fprintf(stderr,
+                "RetroArch discovery: metadata unavailable (%s), using compatibility scanner\n",
+                error[0] ? error : "unknown error");
     }
     /* Say which catalog this scan actually loaded, not merely which generation
        was published a moment ago. The two can disagree, and when they do every

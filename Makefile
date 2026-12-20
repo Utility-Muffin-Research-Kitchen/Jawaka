@@ -150,7 +150,7 @@ WIFI_SRC := internal/platform/wifi_mlp1.c internal/platform/wifi_ssid.c \
 XYLEM_BOARD_SRC := internal/platform/xylem_board.c
 PLATFORM_BACKEND_SRC += $(XYLEM_BOARD_SRC)
 # device_mlp1.c has the backlight, performance, the PMIC and storage;
-# device_mlp1_xylem.c the parts stock's vendor services did.
+# device_mlp1_xylem.c has power supplies, audio, suspend, cards, and USB storage.
 PLATFORM_BACKEND_SRC += internal/platform/device_mlp1_xylem.c \
 	internal/platform/xylem_bt_audio.c internal/platform/xylem_display.c
 # The input proxy presents the Leaf Gamepad, built from the board's pad.
@@ -282,7 +282,6 @@ DAEMON_SRCS := \
 	internal/retroarch/catalog.c \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	internal/retroarch/command.c \
-	internal/retroarch/legacy_migration.c \
 	internal/retroarch/states.c \
 	internal/storage/sources.c \
 	internal/store/catalog_source.c \
@@ -312,7 +311,6 @@ internal/discovery/discovery.c \
 	internal/services/dup_ids.c \
 	internal/services/unverified_stop.c \
 	internal/services/control_state.c \
-	internal/services/legacy_ssh_migration.c \
 	internal/services/log_redact.c \
 	internal/services/launch.c \
 	internal/services/supervisor.c \
@@ -597,7 +595,7 @@ else
 ALL_OUTPUTS := $(ALL_BINS)
 endif
 
-.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test mlp1-adb-chord-test xylem-display-test xylem-info-test xylem-power-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test catalog-merge-unit-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test legacy-ssh-migration-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test mlp1-device-timezone-test legacy-migration-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke mlp1-adb-smoke mlp1-adb-service-fixture-smoke mlp1-adb-pakrat-recovery-smoke mlp1-adb-service-mutation-smoke mlp1-adb-life1-smoke mlp1-adb-input-capture mlp1-adb-ra-command-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
+.PHONY: all jawakad jawaka-launcher jawaka-menu jawaka-osd jawaka-retroarchctl jawaka-retroarch-runner jawaka-platformctl jawaka-ledd jawaka-scan-smoke jawaka-scrape-smoke jawaka-pakrat-smoke jawaka-catalog-smoke jawaka-content-runtime-smoke jawaka-core-override-smoke jawaka-i18n-test i18n-test i18n-pot i18n-check i18n-tables jawaka-update-smoke jawaka-inhibitctl leaf-version-test wifi-ssid-test wifi-attempt-test input-shortcuts-test shortcut-dispatch-check shortcut-ipc-smoke jawaka-input-proxy-chord-test xylem-input-tests aw20036-test xylem-display-test xylem-info-test xylem-power-test pakrat-catalog-test pakrat-state-logic-test pakrat-txn-test theme-package-test user-themes-test storage-sources-test storage-health-test storage-repair-advice-test source-paths-v2-smoke service-manifest-test content-manifest-test catalog-merge-test catalog-merge-unit-test ownership-test lease-test stop-test reservation-test app-targets-test backoff-test dup-ids-test unverified-stop-test control-state-test log-redact-test log-heal-test launch-test supervisor-test service-fixtures service-fixture-test ctl1-test life1-test ipc-stream-test wire-fixture-test osd-game-launch-test osd-view-test osd-client-test osd-respawn-test osd-layout-test osd-banner-ui-test osd-screen-test life1-subscriber-ipc-smoke life1-game-ipc-smoke life1-game-wait-ipc-smoke life1-game-check-ipc-smoke launch-core-pin-ipc-smoke life1-game-fallback-ipc-smoke life1-game-unmanaged-ipc-smoke life1-game-override-ipc-smoke life1-app-noevent-ipc-smoke active-game-recovery-ipc-smoke active-game-test writer-group-test service-client-test focus-test schema-v6-test rumble-settings-test relocation-test relocation-ipc-smoke package-quiesce-ipc-smoke power-transition-ipc-smoke power-hold-save-ipc-smoke boot-resume-ipc-smoke retroarch-frontend-ipc-smoke imported-title-test pinyin-search-test imported-title-ipc-smoke ra-account-test ra-account-launch-test ra-account-retroarch-test ra-account-contract-test ra-account-env-ipc-smoke flycast-ra-route-ipc-smoke settings-account-test settings-status-test states-core-test appearance-env-test jawaka-timezone-probe timezone-test shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test retroarch-config-test retroarch-recording-path-test retroarch-runner-stop-smoke retroarch-app-shutdown-ipc-smoke catalog-effective-test catalog-generation-smoke content-catalog-smoke catalog-folder-test catalog-frontend-test standalone-policy-test core-selection-test launch-notice-test bios-test bios-launch-contract-check scrape-systems-test ss-client-test suspend-inhibit-test power-hold-save-test boot-resume-test suspend-inhibit-ipc-smoke update-github-check-smoke pakrat-state-smoke pakrat-history-smoke pakrat-history-xylem-smoke pakrat-rescan-busy-smoke pakrat-recovery-smoke pakrat-theme-smoke pakrat-service-mutation-smoke mockgen run-daemon run-daemon-interactive run-daemon-only run-launcher run-menu run-interactive clean help tg5040 tg5050 my355 mlp1 rgdsplus mlp1-pakrat-smoke mlp1-inhibit-smoke phase3-fixture-scan-smoke phase3-core-choice-smoke check-catastrophe check-sdl power-hard-cut-test playtime-test FORCE
 
 all: $(ALL_OUTPUTS)
 
@@ -1174,13 +1172,6 @@ control-state-test: | $(BUILD)/bin
 		-lsqlite3
 	$(BUILD)/bin/control-state-test
 
-legacy-ssh-migration-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/legacy-ssh-migration-test \
-		internal/services/legacy_ssh_migration_test.c \
-		internal/services/legacy_ssh_migration.c \
-		internal/services/control_state.c -lsqlite3
-	$(BUILD)/bin/legacy-ssh-migration-test
-
 log-heal-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/log-heal-test \
 		internal/core/log_heal_test.c internal/core/log.c
@@ -1205,7 +1196,6 @@ supervisor-test: | $(BUILD)/bin
 		internal/services/stop.c internal/services/reservation.c \
 		internal/services/backoff.c internal/services/dup_ids.c \
 		internal/services/control_state.c \
-		internal/services/legacy_ssh_migration.c \
 		internal/core/log.c \
 		third_party/cjson/cJSON.c -lsqlite3 -lpthread
 	$(BUILD)/bin/supervisor-test
@@ -1235,7 +1225,6 @@ $(BUILD)/bin/service-fixture-test: service-fixtures \
 		internal/services/ownership.c internal/services/stop.c \
 		internal/services/reservation.c internal/services/backoff.c \
 		internal/services/dup_ids.c internal/services/control_state.c \
-		internal/services/legacy_ssh_migration.c \
 		internal/core/log.c \
 		third_party/cjson/cJSON.c -lsqlite3 -lpthread
 
@@ -1405,9 +1394,7 @@ appearance-env-test: | $(BUILD)/bin
 		$(BLUETOOTH_SRC) $(LDLIBS_COMMON)
 	$(BUILD)/bin/appearance-env-test
 
-# The time-zone table against the C library that will convert it. Build only,
-# so the same rule serves the cross-build that `make mlp1-device-timezone-test`
-# ships to a device.
+# The time-zone table against the C library that will convert it.
 jawaka-timezone-probe: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -D_GNU_SOURCE -o $(BUILD)/bin/timezone-probe \
 		internal/settings/timezone_probe.c internal/settings/timezones.c \
@@ -1417,18 +1404,6 @@ jawaka-timezone-probe: | $(BUILD)/bin
 # the device's, and this table is only as good as the data under it.
 timezone-test: jawaka-timezone-probe
 	$(BUILD)/bin/timezone-probe
-
-# Cross-build the probe and run it on an MLP1. It converts fixed UTC instants
-# and never touches the system clock, so it is safe with the launcher up.
-mlp1-device-timezone-test:
-	docker run --rm \
-		-e MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \
-		-v "$(WORKSPACE_ROOT)":/workspace \
-		-v "$(CURDIR)":/workspace/Jawaka \
-		-w /workspace/Jawaka \
-		"$(MLP1_TOOLCHAIN_IMAGE)" \
-		make -f ports/mlp1/Makefile timezone-probe
-	scripts/mlp1-timezone-probe.sh
 
 imported-title-ipc-smoke:
 	scripts/imported-title-ipc-smoke.sh
@@ -1444,14 +1419,6 @@ states-core-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/states-core-test \
 		internal/retroarch/states_core_test.c internal/retroarch/states.c
 	$(BUILD)/bin/states-core-test
-
-legacy-migration-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/legacy-migration-test \
-		internal/retroarch/legacy_migration_test.c \
-		internal/retroarch/legacy_migration.c internal/retroarch/catalog.c \
-		$(EFFECTIVE_CATALOG_SRCS) \
-		internal/platform/platform_id_mock.c third_party/cjson/cJSON.c
-	$(BUILD)/bin/legacy-migration-test
 
 shader-catalog-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/shader-catalog-test \
@@ -1475,8 +1442,7 @@ retroarch-command-test: | $(BUILD)/bin
 
 # Chord state machine: it includes input_proxy_mlp1.c to reach the static
 # handler, and that needs <linux/input.h> and uinput, so Linux hosts only.
-# xylem-input-tests runs it; `make mlp1-adb-chord-test` cross-builds it and
-# runs it over adb.
+# xylem-input-tests runs it.
 jawaka-input-proxy-chord-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/input-proxy-chord-test \
 		internal/platform/input_proxy_chord_test.c \
@@ -1627,7 +1593,7 @@ RETROARCH_CONFIG_TEST_SRCS := \
 	$(EFFECTIVE_CATALOG_SRCS) \
 	internal/core/log.c third_party/cjson/cJSON.c
 
-# Every platform shape, because the hotkey ownership/migration matrix and the
+# Every platform shape, because the hotkey ownership matrix and the
 # rest of the protected-key policy only compile for a Leaf device, while this
 # Mac lane's default build is the one that covers the generic path.
 # The credential round trip parses with a vendored copy of RetroArch's config
@@ -2209,42 +2175,6 @@ mlp1-inhibit-smoke:
 		"$(MLP1_TOOLCHAIN_IMAGE)" \
 		make -f ports/mlp1/Makefile inhibit-smoke
 
-mlp1-adb-smoke:
-	scripts/adb-mlp1-smoke.sh
-
-mlp1-adb-pakrat-recovery-smoke:
-	scripts/adb-mlp1-pakrat-recovery-smoke.sh
-
-mlp1-adb-service-mutation-smoke:
-	scripts/adb-mlp1-service-mutation-smoke.sh
-
-mlp1-adb-service-fixture-smoke:
-	scripts/adb-mlp1-service-fixture-smoke.sh
-
-mlp1-adb-life1-smoke:
-	scripts/adb-mlp1-life1-smoke.sh
-
-mlp1-adb-inhibit-smoke:
-	scripts/adb-mlp1-suspend-inhibit-smoke.sh
-
-mlp1-adb-input-capture:
-	scripts/adb-mlp1-input-capture.sh
-
-# Cross-build the chord state-machine test and run it on the device. Touches no
-# real input device -- the proxy's fds are a temp file and -1 -- so it is safe
-# to run while the launcher is up.
-mlp1-adb-chord-test:
-	docker run --rm \
-		-e MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \
-		-v "$(WORKSPACE_ROOT)":/workspace \
-		-w /workspace/Jawaka \
-		"$(MLP1_TOOLCHAIN_IMAGE)" \
-		make -f ports/mlp1/Makefile chord-test
-	scripts/adb-mlp1-chord-test.sh
-
-mlp1-adb-ra-command-smoke:
-	scripts/adb-mlp1-retroarch-command-smoke.sh $(if $(CONTENT),"$(CONTENT)")
-
 help:
 	@echo ""
 	@echo "Jawaka build targets"
@@ -2300,14 +2230,6 @@ help:
 	@echo "  make mlp1          Cross-compile for the Miniloong Pocket 1"
 	@echo "  make rgdsplus      Cross-compile for the RG DS Plus"
 	@echo "  make mlp1-pakrat-smoke  Cross-compile local Pak Rat smoke helper for MLP1"
-	@echo "  make mlp1-adb-inhibit-smoke  Run the RTC-woken MLP1 suspend/reap smoke"
-	@echo "  make mlp1-adb-smoke  Build, push to /tmp, and run an ADB UI smoke"
-	@echo "  make mlp1-adb-pakrat-recovery-smoke  Run P1 recovery matrix on a real FAT card"
-	@echo "  make mlp1-adb-service-mutation-smoke Run B4a service mutation matrix on both FAT cards"
-	@echo "  make mlp1-adb-service-fixture-smoke  Run A2 service fixtures on an attached MLP1"
-	@echo "  make mlp1-adb-life1-smoke  Run A3b LIFE-1 coordination on an attached MLP1"
-	@echo "  make mlp1-adb-input-capture  Record Loong Gamepad evtest labels over ADB"
-	@echo "  make mlp1-adb-ra-command-smoke  Run RetroArch command feature smoke over ADB"
 	@echo "  make phase3-fixture-scan-smoke  Run metadata-aware scan fixture checks"
 	@echo "  make phase3-core-choice-smoke  Run core picker path-core fixture checks"
 	@echo ""

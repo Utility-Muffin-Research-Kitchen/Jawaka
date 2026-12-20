@@ -62,7 +62,6 @@
 #include "internal/retroarch/command.h"
 #include "internal/catalog/effective.h"
 #include "internal/retroarch/catalog.h"
-#include "internal/retroarch/legacy_migration.h"
 #include "internal/retroarch/states.h"
 #include "internal/scrape/scrape_worker.h"
 #include "internal/discovery/delete_job.h"
@@ -1925,10 +1924,6 @@ static void jw__publish_runtime_path_env(const jw_daemon_state *state) {
                             getenv("UMRK_LAUNCHER_PATH"));
     }
 
-    if (getenv("SYSTEM_PATH")) {
-        jw__setenvf_default("UMRK_MARKER_PATH", "%s/enabled",
-                            getenv("SYSTEM_PATH"));
-    }
     /* Durable data lives at the SD root, split by ownership, not under the
        release-managed .system payload (matches device/umrk-env.sh). */
     jw__setenvf_default("USERDATA_PATH", "%s/.userdata/%s",
@@ -2096,33 +2091,6 @@ static void jw__services_init(jw_daemon_state *state) {
         return;
     }
 
-    if (primary->userdata_path[0]) {
-        char legacy_ssh_config[PATH_MAX];
-        if (snprintf(legacy_ssh_config, sizeof(legacy_ssh_config),
-                     "%s/umrk-ssh-server/config.ini", primary->userdata_path) >=
-            (int)sizeof(legacy_ssh_config)) {
-            jw_log_warn("services: legacy SSH intent migration path is too long; "
-                        "leaving persistent intent disabled for this boot");
-        } else {
-            jw_svc_legacy_ssh_migration_report migration;
-            if (!jw_svc_supervisor_migrate_legacy_ssh_intent(
-                    sup, legacy_ssh_config, &migration,
-                    reason, sizeof(reason))) {
-                jw_log_warn("services: legacy SSH intent migration failed (%s); "
-                            "will retry next boot", reason);
-            } else if (migration.applied && migration.enabled) {
-                jw_log_info("services: migrated configured SSH install to "
-                            "Start with Leaf");
-            } else if (migration.applied && migration.config_present &&
-                       !migration.config_valid) {
-                jw_log_warn("services: legacy SSH config is invalid; "
-                            "completed one-time migration disabled");
-            } else if (migration.applied) {
-                jw_log_info("services: no legacy SSH config; completed "
-                            "one-time migration disabled");
-            }
-        }
-    }
     state->services = sup;
     jw_svc_supervisor_set_exit_notify(sup, state->reap_by_signal);
     if (state->active_game.active) {
@@ -2287,7 +2255,6 @@ static cJSON *jw__platform_capabilities_json(const jw_platform_capabilities *cap
     cJSON_AddBoolToObject(root, "volume", cap && cap->volume);
     cJSON_AddBoolToObject(root, "wifi", cap && cap->wifi);
     cJSON_AddBoolToObject(root, "bluetooth", cap && cap->bluetooth);
-    cJSON_AddBoolToObject(root, "boot_splash", cap && cap->boot_splash);
     cJSON_AddBoolToObject(root, "refresh_rate", cap && cap->refresh_rate);
     cJSON_AddBoolToObject(root, "color_temperature", cap && cap->color_temperature);
     cJSON_AddBoolToObject(root, "hdmi_output", cap && cap->hdmi_output);
@@ -2343,7 +2310,6 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "wifi_connected", status->wifi_connected);
     jw__json_add_int_or_null(root, "wifi_strength", status->wifi_strength);
     jw__json_add_int_or_null(root, "bluetooth_connected", status->bluetooth_connected);
-    jw__json_add_int_or_null(root, "boot_splash_enabled", status->boot_splash_enabled);
     jw__json_add_int_or_null(root, "refresh_rate_hz", status->refresh_rate_hz);
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
     jw__json_add_int_or_null(root, "hdmi_connected", status->hdmi_connected);
@@ -6214,32 +6180,6 @@ static void jw__tick_advanced_shader(jw_daemon_state *state) {
     (void)jw_ra_resume_direct(&client);
 }
 
-static int jw__resolve_rom_path(const jw_daemon_state *state, const char *rom_path,
-                                char *out, size_t out_size) {
-    if (!state || !rom_path || !rom_path[0] || !out || out_size == 0) {
-        return -1;
-    }
-
-    char candidate[PATH_MAX];
-    if (rom_path[0] == '/') {
-        snprintf(candidate, sizeof(candidate), "%s", rom_path);
-    } else {
-        if (snprintf(candidate, sizeof(candidate), "%s/%s", state->sdcard_root, rom_path) >= (int)sizeof(candidate)) {
-            return -1;
-        }
-    }
-
-    char resolved[PATH_MAX];
-    if (!realpath(candidate, resolved)) {
-        return -1;
-    }
-
-    if (snprintf(out, out_size, "%s", resolved) >= (int)out_size) {
-        return -1;
-    }
-    return 0;
-}
-
 static int jw__storage_sources(const jw_daemon_state *state, jw_storage_source_list *out) {
     if (!state || !out) {
         return -1;
@@ -7129,86 +7069,9 @@ static int jw__pending_launch_target(jw_daemon_state *state,
     return 0;
 }
 
-static void jw__rom_stem(const char *path, char *out, size_t out_size) {
-    const char *base = path ? strrchr(path, '/') : NULL;
-    base = base && base[1] ? base + 1 : (path ? path : "");
-    snprintf(out, out_size, "%s", base);
-    char *dot = strrchr(out, '.');
-    if (dot) *dot = '\0';
-}
-
-static const jw_ra_system *jw__legacy_system(const jw_ra_catalog *catalog,
-                                             const char *system_id) {
-    const jw_ra_system *system = jw_ra_catalog_find_system(catalog, system_id);
-    return system ? system : jw_ra_catalog_match_system_folder(catalog, system_id);
-}
-
-/* Flat files are keyed only by ROM stem. If this source contains another known
-   game with the same stem but a different declared historical owner, assigning
-   the file would be guesswork, so recovery fails closed. */
-static bool jw__legacy_flat_ambiguous(jw_daemon_state *state,
-                                      const jw_ra_catalog *catalog,
-                                      const char *source_root,
-                                      const char *rom_path,
-                                      const char *legacy_owner) {
-    if (!state || !state->db || !catalog || !source_root || !rom_path ||
-        !legacy_owner || !legacy_owner[0]) {
-        return false;
-    }
-    char wanted_stem[512];
-    jw__rom_stem(rom_path, wanted_stem, sizeof(wanted_stem));
-    if (!wanted_stem[0]) return false;
-
-    jw_storage_source_list sources;
-    if (jw__storage_sources(state, &sources) != 0) return false;
-
-    sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(state->db, "SELECT system, rom_path FROM games "
-                           "WHERE " JW_DB_NOT_PARKED("source_id") ";",
-                           -1, &stmt, NULL) != SQLITE_OK) {
-        return false;
-    }
-    bool ambiguous = false;
-    while (!ambiguous && sqlite3_step(stmt) == SQLITE_ROW) {
-        const char *candidate_system =
-            (const char *)sqlite3_column_text(stmt, 0);
-        const char *candidate_path =
-            (const char *)sqlite3_column_text(stmt, 1);
-        char candidate_stem[512];
-        jw__rom_stem(candidate_path, candidate_stem, sizeof(candidate_stem));
-        if (!candidate_system || !candidate_path ||
-            strcasecmp(candidate_stem, wanted_stem) != 0) {
-            continue;
-        }
-
-        char candidate_abs[PATH_MAX];
-        if (jw__resolve_rom_path(state, candidate_path,
-                                 candidate_abs, sizeof(candidate_abs)) != 0) {
-            continue;
-        }
-        const jw_storage_source *candidate_source =
-            jw_storage_sources_find_for_path(&sources, candidate_abs);
-        if (!candidate_source || strcmp(candidate_source->root, source_root) != 0) {
-            continue;
-        }
-        const jw_ra_system *system = jw__legacy_system(catalog, candidate_system);
-        const char *candidate_owner = system ? system->legacy_flat_core : NULL;
-        if (!candidate_owner || !candidate_owner[0] ||
-            strcmp(candidate_owner, legacy_owner) != 0) {
-            ambiguous = true;
-        }
-    }
-    sqlite3_finalize(stmt);
-    return ambiguous;
-}
-
-static void jw__recover_legacy_flat(jw_daemon_state *state,
-                                    const char *system_id,
-                                    const char *rom_path,
-                                    const char *source_root,
-                                    const char *core_id,
-                                    const char *core_config_folder,
-                                    char *warning, size_t warning_size) {
+static void jw__check_core_config_folder(const char *core_id,
+                                         const char *core_config_folder,
+                                         char *warning, size_t warning_size) {
     if (warning && warning_size > 0) warning[0] = '\0';
     if (!core_config_folder || !core_config_folder[0]) {
         jw_log_warn("state features disabled: core=%s has no safe config_folder",
@@ -7217,66 +7080,6 @@ static void jw__recover_legacy_flat(jw_daemon_state *state,
             snprintf(warning, warning_size,
                      JW_UI("Save-state features disabled: core metadata is unavailable"));
         }
-        return;
-    }
-
-    char error[256];
-    const jw_ra_catalog *catalog =
-        jw_ra_catalog_get(state->sdcard_root, error, sizeof(error));
-    if (!catalog) {
-        /* The session folder is already authoritative. A transient catalog
-           failure must not disable an otherwise valid running namespace. */
-        jw_log_warn("legacy recovery metadata unavailable: %s",
-                    error[0] ? error : "unknown error");
-        return;
-    }
-
-    jw_game_entry game;
-    memset(&game, 0, sizeof(game));
-    bool have_game = jw__lookup_launch_game(state, rom_path, &game) == 0;
-    const char *system_key = jw__launch_system_key(system_id,
-                                                   have_game ? &game : NULL);
-    const jw_ra_system *system = jw__legacy_system(catalog, system_key);
-    const char *legacy_owner = system ? system->legacy_flat_core : NULL;
-    if (!legacy_owner || !legacy_owner[0] || !core_id ||
-        strcmp(core_id, legacy_owner) != 0 ||
-        !jw_ra_legacy_flat_files_need_recovery(source_root, rom_path,
-                                               core_config_folder)) {
-        return;
-    }
-    bool ambiguous = jw__legacy_flat_ambiguous(state, catalog, source_root,
-                                               rom_path, legacy_owner);
-    jw_ra_legacy_migration_report report;
-    jw_ra_legacy_migration_result result =
-        jw_ra_migrate_legacy_flat_files(source_root, rom_path, core_id,
-                                        core_config_folder, legacy_owner,
-                                        ambiguous, &report);
-    switch (result) {
-        case JW_RA_LEGACY_MIGRATION_COPIED:
-            jw_log_info("legacy save recovery: system=%s rom=%s core=%s folder=%s %s",
-                        system_key ? system_key : "(unknown)", rom_path,
-                        core_id, core_config_folder, report.detail);
-            break;
-        case JW_RA_LEGACY_MIGRATION_AMBIGUOUS:
-            jw_log_warn("legacy save recovery skipped as ambiguous: system=%s rom=%s core=%s detail=%s",
-                        system_key ? system_key : "(unknown)", rom_path,
-                        core_id, report.detail);
-            if (warning && warning_size > 0) {
-                snprintf(warning, warning_size,
-                         JW_UI("Legacy save recovery skipped: ambiguous ROM name"));
-            }
-            break;
-        case JW_RA_LEGACY_MIGRATION_FAILED:
-            jw_log_warn("legacy save recovery failed: system=%s rom=%s core=%s detail=%s",
-                        system_key ? system_key : "(unknown)", rom_path,
-                        core_id, report.detail);
-            if (warning && warning_size > 0) {
-                snprintf(warning, warning_size,
-                         JW_UI("Legacy save recovery failed; original files were retained"));
-            }
-            break;
-        default:
-            break;
     }
 }
 
@@ -7749,10 +7552,8 @@ static int jw__request_switch_game(jw_daemon_state *state, const char *system,
     }
 
     if (resident_eligible) {
-        jw__recover_legacy_flat(state, system, target_rom_abs,
-                                target_source_root, target_core_id,
-                                target_core_folder, target_warning,
-                                sizeof(target_warning));
+        jw__check_core_config_folder(target_core_id, target_core_folder,
+                                     target_warning, sizeof(target_warning));
         (void)jw__perf_apply_launch_game(state, system, rom_path, "resident-switch");
         long long resident_start_ms = jw__monotonic_ms();
         char load_reply[JW_RA_REPLY_MAX];
@@ -11065,9 +10866,8 @@ static int jw__spawn_retroarch(jw_daemon_state *state,
        BLOCKED result never reaches this function. */
     jw_retroarch_launch_snapshot rop_snapshot = state->pending_rop_snapshot;
 
-    jw__recover_legacy_flat(state, state->pending_launch_system, rom_abs,
-                            source_root, core_id, core_config_folder,
-                            launch_warning, sizeof(launch_warning));
+    jw__check_core_config_folder(core_id, core_config_folder,
+                                 launch_warning, sizeof(launch_warning));
 
     jw_platform_result ready_result;
     jw_platform_frontend_ready(&state->platform, "launcher", &ready_result);
@@ -16594,7 +16394,6 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
                      inhibited ? "sleep pending: suspend inhibited" : "sleep resumed");
         } else if (action == JW_PLATFORM_ACTION_POWEROFF ||
                    action == JW_PLATFORM_ACTION_REBOOT) {
-            /* The loong_power handoff shim sends reason=low-battery. */
             cJSON *reason_json = cJSON_GetObjectItemCaseSensitive(root, "reason");
             const char *reason = cJSON_IsString(reason_json) &&
                                          jw_power_request_reason_valid(reason_json->valuestring)
@@ -16610,8 +16409,7 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
                    action == JW_PLATFORM_ACTION_BLUETOOTH_OFF) {
             jw_platform_perform_action(&state->platform, action, value, &result);
             if (result.code == JW_PLATFORM_RESULT_OK && state->db_path[0]) {
-                /* Persist the choice in Leaf's DB so it survives a reboot; the
-                   stock BLUETOOTH_PARAM flag gets clobbered back to on at boot. */
+                /* Persist the choice in Leaf's DB so it survives a reboot. */
                 jw_db_set_setting(state->db_path, "platform.bluetooth_enabled",
                                   action == JW_PLATFORM_ACTION_BLUETOOTH_ON ? "1" : "0");
             }
@@ -19860,8 +19658,7 @@ int main(int argc, char *argv[]) {
        exiting. Per the contract's unverified-stop table, an MLP1 power
        transition with a stuck service does not report completion: the rootfs
        supervisor pauses, and continues on proven absence, a user override, or
-       its critical-battery rule. Exit-to-stock and other platforms continue
-       with the warning. */
+       its critical-battery rule. Other platforms continue with the warning. */
     if (state.services) {
         int stuck = jw_svc_supervisor_stop_all(state.services);
         if (stuck > 0) {

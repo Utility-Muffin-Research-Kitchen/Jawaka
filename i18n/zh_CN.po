@@ -765,10 +765,6 @@ msgid "Board"
 msgstr "主板"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "开机动画"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "图标和百分比"
 
@@ -3516,10 +3512,6 @@ msgid "audio output failed"
 msgstr "音频输出失败"
 
 #: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "此平台不支持开机动画"
-
-#: internal/settings/settings.c
 msgid "brightness failed"
 msgstr "亮度调整失败"
 
@@ -5356,12 +5348,6 @@ msgstr "启动文件越出了所选的 ROM 来源"
 msgid "Launching %.*s..."
 msgstr "正在启动 %.*s..."
 
-msgid "Legacy save recovery failed; original files were retained"
-msgstr "旧版存档恢复失败；原始文件已保留"
-
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr "旧版存档恢复已跳过：ROM 名称不明确"
-
 msgid "Library updating; another scan is queued"
 msgstr "媒体库正在更新；另一次扫描已排队"
 
@@ -5970,18 +5956,6 @@ msgstr "被拦截的游戏启动无法覆盖"
 
 msgid "blocked game launch is not retryable"
 msgstr "被拦截的游戏启动无法重试"
-
-msgid "boot splash disabled"
-msgstr "开机动画已禁用"
-
-msgid "boot splash enabled"
-msgstr "开机动画已启用"
-
-msgid "boot splash failed"
-msgstr "开机动画失败"
-
-msgid "boot splash failed: daemon unavailable"
-msgstr "开机动画失败：守护进程不可达"
 
 msgid "brightness failed: %s"
 msgstr "亮度设置失败：%s"

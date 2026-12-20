@@ -1049,10 +1049,6 @@ msgid "Board"
 msgstr "Board"
 
 #: internal/settings/settings.c
-msgid "Boot Splash"
-msgstr "Opstartscherm"
-
-#: internal/settings/settings.c
 msgid "Both"
 msgstr "Beide"
 
@@ -2523,14 +2519,6 @@ msgstr "De shaderbestanden van Leaf zijn onvolledig. Werk Leaf bij of installeer
 #: cmd/jawaka-launcher/main.c
 msgid "Left/Right"
 msgstr "Links/Rechts"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery failed; original files were retained"
-msgstr "Herstel van oude saves mislukt; de originele bestanden zijn behouden"
-
-#: cmd/jawakad/main.c
-msgid "Legacy save recovery skipped: ambiguous ROM name"
-msgstr "Herstel van oude saves overgeslagen: ROM-naam is niet eenduidig"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Library"
@@ -5867,26 +5855,6 @@ msgstr "geblokkeerde gamestart kan niet worden doorgezet"
 #: cmd/jawakad/main.c
 msgid "blocked game launch is not retryable"
 msgstr "geblokkeerde gamestart kan niet opnieuw worden geprobeerd"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash disabled"
-msgstr "opstartscherm uitgeschakeld"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash enabled"
-msgstr "opstartscherm ingeschakeld"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed"
-msgstr "opstartscherm mislukt"
-
-#: internal/ipc/ipc_client.c
-msgid "boot splash failed: daemon unavailable"
-msgstr "opstartscherm mislukt: daemon niet beschikbaar"
-
-#: internal/settings/settings.c
-msgid "boot splash unavailable on this platform"
-msgstr "opstartscherm is niet beschikbaar op dit platform"
 
 #: internal/settings/settings.c
 msgid "brightness failed"

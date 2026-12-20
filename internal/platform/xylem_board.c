@@ -34,17 +34,13 @@ const jw_xylem_board jw_xylem_boards[] = {
             },
             .right_stick = { .loaded = false },
         },
-        /* The usable range measured on stock (raw 56 to 135 of its table; see
-           device_mlp1.c) is PWM levels 55 to 123 of 220: the panel shows no
-           change above 123. Both tables drive the same PWM (25 us, scaled to
-           their top level, 220).
-           - Green Genes' tree (ROCKNIX's, xylem beta 1): 141 levels, 80 to
-             220, so max_brightness 140. Level 123 is raw 43; its lowest, 80,
-             is already stock's raw 86 (38% on stock), so the dark end isn't
-             reachable.
-             Stock's 56 to 135 here is levels 136 to 215, all past 123, and
-             every percent looked the same.
-           - Stock's tree: 256 levels, 0 to 220, max_brightness 255. */
+        /* The usable PWM range for this panel is levels 55 to 123 of 220 (the
+           panel shows no visible change above 123). Both brightness tables
+           drive the same 25 us PWM scaled to 220:
+           - 141-level table (levels 80..220, max_brightness 140): level 123 is
+             raw 43; raw 0..43 covers the visible range.
+           - 256-level table (levels 0..220, max_brightness 255): raw 56..135
+             covers the visible range above the flicker threshold. */
         .backlight = "/sys/class/backlight/backlight",
         .backlight_ranges = {
             { .max_brightness = 140, .raw_min = 0, .raw_max = 43, .gamma_x100 = 0 },

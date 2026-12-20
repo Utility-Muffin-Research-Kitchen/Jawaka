@@ -39,7 +39,7 @@
 #define JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED         (1u << 2)
 
 typedef enum {
-    /* Stock modes are driven by the active platform LED backend. */
+    /* Base LED modes. */
     JW_LED_MODE_STATIC = 0,   /* solid color */
     JW_LED_MODE_BREATH,       /* pulse the color */
     JW_LED_MODE_RAINBOW,      /* cycle hues (color ignored) */
@@ -54,7 +54,7 @@ typedef enum {
     JW_LED_MODE_COUNT
 } jw_led_mode;
 
-/* True for custom effects rather than stock platform LED modes. */
+/* True for animated or state-driven effects rather than base LED modes. */
 #define jw_led_mode_is_effect(m) ((m) >= JW_LED_MODE_COMET && (m) < JW_LED_MODE_COUNT)
 
 typedef enum {
@@ -88,7 +88,6 @@ typedef struct {
     bool volume;
     bool wifi;
     bool bluetooth;
-    bool boot_splash;
     bool refresh_rate;   /* runtime display refresh-rate switching (e.g. 60/100/120 Hz) */
     bool color_temperature; /* runtime display color-temperature correction (gamma LUT) */
     bool hdmi_output;    /* HDMI external output: 4:3 pillarbox / stretch / off */
@@ -120,7 +119,6 @@ typedef struct {
     int wifi_connected;        /* -1 unknown, 0 no, 1 yes */
     int wifi_strength;         /* -1 unknown, 0 off/disconnected, 1..3 strength */
     int bluetooth_connected;   /* -1 unknown, 0 no, 1 yes */
-    int boot_splash_enabled;   /* -1 unknown/unavailable, 0 no, 1 yes */
     int refresh_rate_hz;       /* current panel refresh in Hz; -1 unknown/unsupported */
     int color_temp_kelvin;     /* last panel color-temperature target applied, in K; -1 not applied yet/unsupported.
                                   Kept while HDMI is active, though the LUT is identity then. */
@@ -235,7 +233,6 @@ typedef enum {
     JW_PLATFORM_ACTION_SET_AUTO_SLEEP,
     JW_PLATFORM_ACTION_SCREEN_OFF,   /* blank the backlight (display stays composed) */
     JW_PLATFORM_ACTION_SCREEN_ON,    /* unblank the backlight */
-    JW_PLATFORM_ACTION_SET_BOOT_SPLASH,
     JW_PLATFORM_ACTION_PLAY_TEST_SOUND,  /* play a short clip on the current audio output */
     JW_PLATFORM_ACTION_SET_REFRESH_RATE, /* value = target panel refresh in Hz (60/90) */
     JW_PLATFORM_ACTION_SET_HDMI_OUTPUT,  /* value = 0 off / 1 4:3 pillarbox / 2 stretch */

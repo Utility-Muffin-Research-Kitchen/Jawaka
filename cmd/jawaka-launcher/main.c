@@ -15921,8 +15921,8 @@ int main(void) {
     cat_init_input();
     long long input_done_ms = jw__monotonic_ms();
 
-    /* jawakad owns any platform-specific readiness side effects such as
-     * dismissing the MLP1 stock boot transition. */
+    /* jawakad owns platform readiness side effects (such as signaling the OS
+     * that the launcher is up). */
     long long ready_start_ms = jw__monotonic_ms();
     if (jw_ipc_frontend_ready(socket_path, "launcher") != 0) {
         jw_log_warn("frontend-ready notification failed");

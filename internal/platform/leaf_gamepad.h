@@ -1,5 +1,4 @@
-/* The Leaf Gamepad: the virtual pad jawakad's input proxy presents on xylem
- * (it took over from stock's "Loong Gamepad" clone).
+/* The Leaf Gamepad: the virtual pad jawakad's input proxy presents on xylem.
  *
  * xylem is not tied to one device, so neither is its pad. Every board shows
  * the same name, ids and layout, built from that board's own input devices
@@ -15,7 +14,7 @@
  *   12 BTN_THUMBR, only on boards with an R3.
  * All of 0 to 11 are always declared, so no index moves from board to board.
  * Face buttons keep the codes the board reports: positions, not labels (the
- * MLP1's A is BTN_EAST, as on stock).
+ * MLP1's A is BTN_EAST).
  *
  * Axes: the left stick as ABS_X/ABS_Y over JW_LEAF_PAD_STICK_MIN..MAX after
  * calibration (raw axes 0 and 1); a right stick as ABS_RX/ABS_RY only on

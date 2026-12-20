@@ -7,7 +7,7 @@
  *
  *   | Caller                                   | Behavior |
  *   | ----------------------------------------- | -------- |
- *   | Shutdown, reboot, exit-to-stock           | Continue the platform transition; record the warning. |
+ *   | Shutdown or reboot                        | Continue the platform transition; record the warning. |
  *   | Suspend                                   | Continue; record the warning. |
  *   | Safe unmount (stop_on_storage_change)      | Fail the unmount and tell the user which service is stuck. |
  *   | Game launch (LIFE-1 fallback)             | Do not launch silently. Surface the stuck service and require an explicit user override. |
@@ -28,8 +28,8 @@
  */
 
 typedef enum {
-    /* Shutdown, reboot, or exit-to-stock: a platform transition that
-     * must not be blocked by a stuck service. */
+    /* Shutdown or reboot: a platform transition that must not be blocked by
+     * a stuck service. */
     JW_SVC_STOP_CALLER_SHUTDOWN = 0,
     /* Device suspend. */
     JW_SVC_STOP_CALLER_SUSPEND,

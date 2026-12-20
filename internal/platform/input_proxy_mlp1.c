@@ -1,6 +1,6 @@
 /* pipe2, for an atomically close-on-exec pipe. Plain pipe() plus fcntl would
    leave a window in which a fork on the daemon's main thread inherits the fds,
-   which is the race this is closing. Same pattern as legacy_migration.c. */
+   which is the race this is closing. */
 #define _GNU_SOURCE
 
 #include "internal/platform/input_proxy.h"
@@ -26,16 +26,10 @@
 #include <time.h>
 #include <unistd.h>
 
-/* The built-in devices, by evdev name, per target OS.
-     stock: the vendor "Loong Gamepad" module, which also carries the volume
-            keys, and the PMIC's power key. The virtual pad is a clone of
-            it, name, ids and all.
-     xylem: the board's devices, from the board table (xylem_board.h): the
-            pad, the PMIC's power key, and whatever else the board keeps on
-            devices of their own (the volume keys, the stick).
-            JAWAKA_XYLEM_PAD_NAME overrides the pad's name. The virtual pad
-            is the Leaf Gamepad, the same on every board, which the board's
-            devices are translated into. */
+/* Built-in input devices come from the board table (xylem_board.h): the pad,
+   the PMIC's power key, and any auxiliary sources such as separate volume keys
+   or stick devices. JAWAKA_XYLEM_PAD_NAME overrides the pad's name. All board
+   events are translated into the virtual Leaf Gamepad. */
 #define JW_MLP1_VIRTUAL_NAME JW_LEAF_PAD_NAME
 #define JW_MLP1_BRIGHTNESS_REPEAT_MS 120u
 #define JW_MLP1_MENU_TAP_MS 80u
@@ -76,7 +70,7 @@ typedef struct {
 
 /* A device beside the pad (xylem_board.h): its events join the pad's in kernel
    order, so a board that spreads its controls over several devices behaves as
-   one pad, and Volume and Menu+Volume behave as stock's in-pad keys do. */
+   one pad for Volume and Menu+Volume chords. */
 typedef struct {
     int  fd;        /* -1 when absent */
     jw_leaf_source_role role;
@@ -1634,10 +1628,8 @@ static void jw__handle_power(jw_input_proxy *proxy, const struct input_event *ev
     }
 }
 
-/* An event from the board's pad, in the Leaf Gamepad's shape, into the path
-   stock's pad events take. Everything past here (chords, the Menu tap and
-   escape, shortcuts, release and resync) sees a pad shaped like stock's:
-   the same button codes and a hat for the d-pad. */
+/* Translate an event from the board's pad into the Leaf Gamepad layout before
+   running chords, Menu tap/escape, shortcuts, release, and resync. */
 static void jw__xylem_handle_pad(jw_input_proxy *proxy, const struct input_event *ev) {
     jw_mlp1_input_proxy_data *data = proxy->backend_data;
     struct input_event out;
@@ -1684,10 +1676,9 @@ static void jw__xylem_handle_other_key(jw_input_proxy *proxy, const struct input
     }
 }
 
-/* A key from the volume device, into the path stock's in-pad volume keys take
-   (jw__handle_key: Volume, or Menu+Volume for brightness). Autorepeat is
-   dropped: the boards' volume keys repeat when held, stock's never do, and
-   every step runs pactl. */
+/* Route a key from the volume device through jw__handle_key (Volume, or
+   Menu+Volume for brightness). Autorepeat is dropped because board volume keys
+   repeat when held and each step runs pactl. */
 static void jw__xylem_handle_volume(jw_input_proxy *proxy, const struct input_event *ev) {
     jw_mlp1_input_proxy_data *data = proxy->backend_data;
     if (ev->type != EV_KEY || !jw__volume_key(ev->code) ||

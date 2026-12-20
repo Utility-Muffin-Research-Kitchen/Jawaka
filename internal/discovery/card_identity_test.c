@@ -1120,7 +1120,6 @@ int main(void) {
     char roots[700];
     snprintf(roots, sizeof(roots), "%s:%s", g_primary, g_slot);
     setenv("SDCARD_PATHS", roots, 1);
-    setenv("JAWAKA_DISABLE_RETROARCH_V2", "1", 1);
 
     test_swap_and_return_keeps_preferences();
     test_same_path_on_two_cards_stays_separate();

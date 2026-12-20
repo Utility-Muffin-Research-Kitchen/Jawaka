@@ -450,9 +450,13 @@ echo "case7 bypass-consumed ok"
 "$CTL" --socket "$SOCKET" request \
     "{\"v\":1,\"op\":\"disable\",\"id\":\"d8\",\"service_id\":\"$SERVICE_ID\"}" |
     grep -F '"ok":true' >/dev/null
-"$CTL" --socket "$SOCKET" request \
-    "{\"v\":1,\"op\":\"run\",\"id\":\"r8\",\"service_id\":\"$SERVICE_ID\"}" |
-    grep -F '"ok":true' >/dev/null
+# Disable answers before the service has gone, and Run is refused until it has.
+for _ in $(seq 1 500); do
+    "$CTL" --socket "$SOCKET" request \
+        "{\"v\":1,\"op\":\"run\",\"id\":\"r8\",\"service_id\":\"$SERVICE_ID\"}" |
+        grep -F '"ok":true' >/dev/null && break
+    sleep 0.02
+done
 for _ in $(seq 1 750); do
     status="$($CTL --socket "$SOCKET" request \
         "{\"v\":1,\"op\":\"status\",\"id\":\"st8\",\"service_id\":\"$SERVICE_ID\"}" 2>/dev/null || true)"

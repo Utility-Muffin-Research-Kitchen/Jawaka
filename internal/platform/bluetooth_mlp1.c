@@ -971,10 +971,8 @@ static int jw__bt_worker_start(jw_bt_operation_kind kind, int timeout_ms,
     if (pid == 0) {
         /* The parent reads this child's output as the operation message. Give the
            child a dedicated result channel (out_fd) and route its stdout/stderr to
-           /dev/null, so chatter that stock helpers and libraries scribble into the
-           forked child -- the Mali "arm_release_ver" banner, wifibt-init.sh, etc.
-           -- never reaches the status line. Children write only their status on
-           out_fd. */
+           /dev/null so chatter from helpers and libraries never reaches the status
+           line. Children write only their status on out_fd. */
         int out_fd = dup(pipefd[1]);
         int dn = open("/dev/null", O_WRONLY);
         if (dn >= 0) {
