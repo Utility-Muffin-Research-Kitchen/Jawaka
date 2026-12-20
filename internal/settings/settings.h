@@ -163,8 +163,8 @@ typedef enum {
    between the Wi-Fi toggle and the list of scanned Wi-Fi networks read as part
    of the Wi-Fi page rather than a way out of it. */
 #define JW_WIFI_ROW_RADIO  0
-/* No ADB on xylem: SSH over the cable is its way in. */
-#define JW_WIFI_FIXED_ROWS 1
+/* Shown only when the OS ships /usr/sbin/xylem-usb. */
+#define JW_WIFI_ROW_ADB    1
 
 /* Bluetooth page */
 #define JW_BLUETOOTH_ROW_POWER 0
@@ -504,9 +504,8 @@ typedef struct {
     bool               wifi_radio_on;       /* Wi-Fi on/off toggle state */
     int                wifi_strength_cached;/* 0..3 for the status-bar icon; polled on a throttle */
     int                bt_state_cached;     /* 0=off,1=on,2=connected for the status-bar icon; throttled */
-    bool               adb_supported;       /* platform advertises ADB control */
-    int                adb_enabled;         /* -1 unavailable, 0 disabled, 1 pinned */
-    int                adb_intent_enabled;  /* -1 unavailable, 0 no boot restore, 1 restore at boot */
+    bool               adb_available;       /* OS has /usr/sbin/xylem-usb */
+    int                adb_on;              /* 1, 0, -1 not known */
     jw_ipc_update_status_info update;
     bool               update_have_status;
     bool               update_checked_this_visit; /* a real release check ran since opening the page */

@@ -1412,7 +1412,7 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
         return;
     }
     /* Supplies by type (rk817-battery, rk817-charger). The refresh rate the
-       OS started Weston at, where it offers a choice. No ADB, boot splash,
+       OS started Weston at, where it offers a choice. No boot splash,
        colour-temperature or HDMI state: all unknown. */
     jw_mlp1_xylem_get_power_status(out);
     if (ctx && ctx->capabilities.refresh_rate) {
@@ -1557,7 +1557,7 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
-    /* ADB, the boot splash, stock's auto-sleep, colour temperature and HDMI
+    /* The boot splash, stock's auto-sleep, colour temperature and HDMI
        output: device_mlp1_xylem.c has why each is refused. */
     if (jw_mlp1_xylem_action_unsupported(action)) {
         jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
@@ -2162,8 +2162,8 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_name = JW_LEAF_DEVICE_NAME,
         /* What xylem has a backend for. Wi-Fi and Bluetooth depend on the
            image's radio script, the refresh rate on its display script: init
-           says. ADB, the boot splash, colour temperature and HDMI output
-           were stock-only (see jw_mlp1_xylem_action_unsupported). */
+           says. The boot splash, colour temperature and HDMI output were
+           stock-only (see jw_mlp1_xylem_action_unsupported). */
         .capabilities = {
             .battery = true,
             .charging = true,
@@ -2174,7 +2174,6 @@ const jw_platform_backend *jw_platform_get_backend(void) {
             .volume = true,
             .wifi = false,
             .bluetooth = false,
-            .adb = false,
             .boot_splash = false,
             .refresh_rate = false,
             .color_temperature = false,

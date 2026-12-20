@@ -581,13 +581,37 @@ msgstr "A: Escolher   B: Voltar"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Lig/Desl   X: Segure para reordenar"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB desativado"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB ativado"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB indisponível"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "Não foi possível desativar o ADB"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "Não foi possível ativar o ADB"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Ativar"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nThe USB connection drops for a moment."
+msgstr "Ativar ADB?\n\nO ADB não tem senha. Qualquer pessoa que conectar este dispositivo ao computador terá controle total sobre ele.\n\nA conexão USB será interrompida por um momento."
 
 #: internal/settings/settings.c
 msgid "AM/PM"
