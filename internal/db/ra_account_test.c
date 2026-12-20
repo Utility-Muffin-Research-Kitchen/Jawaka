@@ -1,11 +1,10 @@
 /* standalone-ra-account-v1 producer tests: the checked account/save/clear
-   transactions, the coherent resolver snapshot, legacy revision
-   initialization, malformed and oversized stored values, and the
-   credential-input validator. Runs entirely against temporary databases. */
+   transactions, the coherent resolver snapshot, malformed and oversized
+   stored values, and the credential-input validator. Runs entirely against
+   temporary databases. */
 
-/* Only this test calls the real SQLite entrypoints; db.c is compiled with
-   wrappers so a second writer can commit at deterministic read boundaries. */
-#undef sqlite3_close
+/* Only this test calls the real SQLite entrypoint; db.c is compiled with a
+   wrapper so a second writer can commit at deterministic read boundaries. */
 #undef sqlite3_step
 #include "internal/db/db.h"
 
@@ -26,7 +25,6 @@ static void expect(int ok, const char *what) {
 }
 
 static const char *race_db;
-static int race_close_count;
 static int race_step;
 static int race_sign_out;
 static int race_writes;
@@ -38,13 +36,6 @@ static void race_write(void) {
         ? jw_db_clear_ra_account(race_db, &revision)
         : jw_db_save_ra_account(race_db, "player-two", "two", &revision);
     expect(rc == 0, "interleaved writer commits");
-}
-
-int jw_test_sqlite3_close(sqlite3 *db) {
-    int rc = sqlite3_close(db);
-    if (rc == SQLITE_OK && race_close_count > 0 && --race_close_count == 0)
-        race_write();
-    return rc;
 }
 
 int jw_test_sqlite3_step(sqlite3_stmt *stmt) {
@@ -170,44 +161,20 @@ static void test_failed_save_preserves_prior(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Legacy pairs and malformed stored values                           */
+/* Malformed stored values                                            */
 /* ------------------------------------------------------------------ */
 
-static void test_legacy_pair_initialized_once(void) {
-    char db[64];
-    fresh_db(db, sizeof(db));
-
-    /* A pair saved before revisions existed (pre-contract launcher). */
-    set(db, "retroachievements_user", "player-one");
-    set(db, "retroachievements_pass", "correct horse");
-
-    jw_ra_account acc;
-    expect(jw_db_resolve_ra_account(db, &acc) == 0 &&
-           acc.state == JW_RA_ACCOUNT_CONFIGURED && acc.revision == 0,
-           "legacy pair resolves configured with revision 0");
-
-    long long rev = 0;
-    expect(jw_db_ensure_ra_account_revision(db, &rev) == 0 && rev == 1,
-           "legacy pair initialized at revision 1");
-    expect(jw_db_resolve_ra_account(db, &acc) == 0 &&
-           acc.state == JW_RA_ACCOUNT_CONFIGURED && acc.revision == 1,
-           "initialized legacy pair resolves revision 1");
-
-    /* The initialization happens exactly once: it never bumps afterwards. */
-    expect(jw_db_ensure_ra_account_revision(db, &rev) == 0 && rev == 1,
-           "second ensure is a no-op");
-    expect(jw_db_ensure_ra_account_revision(db, &rev) == 0 && rev == 1,
-           "third ensure is a no-op");
-
-    /* Nothing to initialize in a fresh database. */
-    char db2[64];
-    fresh_db(db2, sizeof(db2));
-    expect(jw_db_ensure_ra_account_revision(db2, &rev) == 1,
-           "fresh database has no legacy pair");
-}
-
 static void test_malformed_stored_values(void) {
-    /* Oversized legacy username: invalid, never a truncated login. */
+    /* Pair without a revision row is invalid. */
+    {
+        char db[64];
+        fresh_db(db, sizeof(db));
+        set(db, "retroachievements_user", "player-one");
+        set(db, "retroachievements_pass", "correct horse");
+        expect_state(db, JW_RA_ACCOUNT_INVALID, "pair without revision");
+        unlink(db);
+    }
+    /* Oversized username: invalid, never a truncated login. */
     {
         char db[64];
         fresh_db(db, sizeof(db));
@@ -221,8 +188,9 @@ static void test_malformed_stored_values(void) {
         expect(jw_db_resolve_ra_account(db, &acc) == 0 &&
                acc.state == JW_RA_ACCOUNT_INVALID,
                "oversized username is invalid");
+        unlink(db);
     }
-    /* Oversized legacy password. */
+    /* Oversized password. */
     {
         char db[64];
         fresh_db(db, sizeof(db));
@@ -236,6 +204,7 @@ static void test_malformed_stored_values(void) {
         expect(jw_db_resolve_ra_account(db, &acc) == 0 &&
                acc.state == JW_RA_ACCOUNT_INVALID,
                "oversized password is invalid");
+        unlink(db);
     }
     /* Embedded CR/LF. */
     {
@@ -245,6 +214,7 @@ static void test_malformed_stored_values(void) {
         set(db, "retroachievements_pass", "ok");
         set(db, "retroachievements_revision", "3");
         expect_state(db, JW_RA_ACCOUNT_INVALID, "embedded CR/LF");
+        unlink(db);
     }
     /* Incomplete pair, either direction. */
     {
@@ -252,12 +222,14 @@ static void test_malformed_stored_values(void) {
         fresh_db(db, sizeof(db));
         set(db, "retroachievements_user", "player-one");
         expect_state(db, JW_RA_ACCOUNT_INVALID, "user without pass");
+        unlink(db);
     }
     {
         char db[64];
         fresh_db(db, sizeof(db));
         set(db, "retroachievements_pass", "correct horse");
         expect_state(db, JW_RA_ACCOUNT_INVALID, "pass without user");
+        unlink(db);
     }
     /* Malformed revisions: zero, negative, text, overflow. */
     const char *bad_revs[] = {"0", "-3", "abc", "4611686018427387905", ""};
@@ -270,10 +242,7 @@ static void test_malformed_stored_values(void) {
         char name[96];
         snprintf(name, sizeof(name), "malformed revision '%s'", bad_revs[i]);
         expect_state(db, JW_RA_ACCOUNT_INVALID, name);
-        /* ensure must not guess a repair for a malformed revision. */
-        long long rev = 0;
-        expect(jw_db_ensure_ra_account_revision(db, &rev) == 1,
-               "malformed revision is not repaired by ensure");
+        unlink(db);
     }
     /* A malformed revision with empty credentials is also invalid: it cannot
        prove either sign-out or never-configured. */
@@ -282,6 +251,7 @@ static void test_malformed_stored_values(void) {
         fresh_db(db, sizeof(db));
         set(db, "retroachievements_revision", "xyz");
         expect_state(db, JW_RA_ACCOUNT_INVALID, "bad revision, no credentials");
+        unlink(db);
     }
     /* A present revision with empty credentials is a retained sign-out. */
     {
@@ -292,6 +262,7 @@ static void test_malformed_stored_values(void) {
         expect(jw_db_resolve_ra_account(db, &acc) == 0 &&
                acc.state == JW_RA_ACCOUNT_SIGNED_OUT && acc.revision == 7,
                "revision alone resolves signed-out");
+        unlink(db);
     }
 }
 
@@ -327,59 +298,46 @@ static void test_revision_overflow_fails(void) {
 /* Coherent snapshot reads                                            */
 /* ------------------------------------------------------------------ */
 
-/* A second connection saves after the first account key has been read.
-   WAL lets that writer commit while the reader still holds its snapshot. */
+/* A second connection saves or signs out after the first account key has been
+   read. WAL lets that writer commit while the reader still holds its snapshot. */
 static void test_coherent_snapshot(void) {
-    char db[64];
-    fresh_db(db, sizeof(db));
+    for (int sign_out = 0; sign_out <= 1; sign_out++) {
+        char db[64];
+        fresh_db(db, sizeof(db));
 
-    long long rev = 0;
-    expect(jw_db_save_ra_account(db, "player-one", "one", &rev) == 0 &&
-           rev == 1, "baseline save");
+        long long rev = 0;
+        expect(jw_db_save_ra_account(db, "player-one", "one", &rev) == 0 &&
+               rev == 1, "baseline save");
 
-    sqlite3 *connection = NULL;
-    expect(sqlite3_open(db, &connection) == SQLITE_OK, "open WAL fixture");
-    expect(sqlite3_exec(connection, "PRAGMA journal_mode=WAL", NULL, NULL, NULL)
-           == SQLITE_OK, "enable concurrent writer fixture");
-    sqlite3_close(connection);
-    race_db = db;
-    race_step = 1;
-    race_writes = 0;
-    jw_ra_account account;
-    jw_db_resolve_ra_account_handoff(db, &account);
-    expect(race_writes == 1, "writer ran between account key reads");
-    expect(account.state == JW_RA_ACCOUNT_CONFIGURED && account.revision == 1 &&
-           strcmp(account.user, "player-one") == 0 && strcmp(account.pass, "one") == 0,
-           "in-flight reader keeps the complete old snapshot");
-    jw_db_resolve_ra_account_handoff(db, &account);
-    expect(account.revision == 2 && strcmp(account.user, "player-two") == 0 &&
-           strcmp(account.pass, "two") == 0, "next reader gets the complete new snapshot");
-    unlink(db);
-}
-
-/* Save or sign out after either the initial legacy read or its revision
-   initialization. Neither gap may pair old credentials with a new revision. */
-static void test_legacy_handoff_race(void) {
-    for (int boundary = 1; boundary <= 2; boundary++) {
-        for (int sign_out = 0; sign_out <= 1; sign_out++) {
-            char db[64];
-            fresh_db(db, sizeof(db));
-            set(db, "retroachievements_user", "player-one");
-            set(db, "retroachievements_pass", "one");
-            race_db = db;
-            race_close_count = boundary;
-            race_sign_out = sign_out;
-            race_writes = 0;
-            jw_ra_account handed, stored;
-            jw_db_resolve_ra_account_handoff(db, &handed);
-            expect(race_writes == 1, "writer ran at the legacy transaction boundary");
-            jw_db_resolve_ra_account(db, &stored);
-            expect(handed.state == stored.state && handed.revision == stored.revision &&
-                   strcmp(handed.user, stored.user) == 0 &&
-                   strcmp(handed.pass, stored.pass) == 0,
-                   "legacy handoff re-reads the whole committed account");
-            unlink(db);
+        sqlite3 *connection = NULL;
+        expect(sqlite3_open(db, &connection) == SQLITE_OK, "open WAL fixture");
+        expect(sqlite3_exec(connection, "PRAGMA journal_mode=WAL", NULL, NULL, NULL)
+               == SQLITE_OK, "enable concurrent writer fixture");
+        sqlite3_close(connection);
+        race_db = db;
+        race_step = 1;
+        race_sign_out = sign_out;
+        race_writes = 0;
+        jw_ra_account account;
+        jw_db_resolve_ra_account_handoff(db, &account);
+        expect(race_writes == 1, "writer ran between account key reads");
+        expect(account.state == JW_RA_ACCOUNT_CONFIGURED && account.revision == 1 &&
+               strcmp(account.user, "player-one") == 0 && strcmp(account.pass, "one") == 0,
+               "in-flight reader keeps the complete old snapshot");
+        jw_db_resolve_ra_account_handoff(db, &account);
+        if (sign_out) {
+            expect(account.state == JW_RA_ACCOUNT_SIGNED_OUT &&
+                   account.revision == 2 &&
+                   account.user[0] == '\0' && account.pass[0] == '\0',
+                   "next reader gets the complete sign-out snapshot");
+        } else {
+            expect(account.state == JW_RA_ACCOUNT_CONFIGURED &&
+                   account.revision == 2 &&
+                   strcmp(account.user, "player-two") == 0 &&
+                   strcmp(account.pass, "two") == 0,
+                   "next reader gets the complete new snapshot");
         }
+        unlink(db);
     }
     race_sign_out = 0;
 }
@@ -432,17 +390,6 @@ static void test_credential_check(void) {
 /* The launch resolve never fabricates a revision                     */
 /* ------------------------------------------------------------------ */
 
-static void sql(const char *db_path, const char *statement) {
-    sqlite3 *db = NULL;
-    if (sqlite3_open(db_path, &db) != SQLITE_OK ||
-        sqlite3_exec(db, statement, NULL, NULL, NULL) != SQLITE_OK) {
-        fprintf(stderr, "ra-account-test: fixture SQL failed: %s\n",
-                db ? sqlite3_errmsg(db) : "open");
-        exit(1);
-    }
-    sqlite3_close(db);
-}
-
 static int credentials_wiped(const jw_ra_account *acc) {
     for (size_t i = 0; i < sizeof(acc->user); i++)
         if (acc->user[i]) return 0;
@@ -454,46 +401,24 @@ static int credentials_wiped(const jw_ra_account *acc) {
 static void test_handoff_never_fabricates_revision(void) {
     jw_ra_account acc;
 
-    /* A legacy pair gets its revision in a checked write first. */
+    /* A pair without a revision row is invalid, with no write to the store. */
     {
         char db[64];
         fresh_db(db, sizeof(db));
         set(db, "retroachievements_user", "player-one");
         set(db, "retroachievements_pass", "correct horse");
         jw_db_resolve_ra_account_handoff(db, &acc);
-        expect(acc.state == JW_RA_ACCOUNT_CONFIGURED && acc.revision == 1 &&
-               strcmp(acc.user, "player-one") == 0,
-               "handoff: legacy pair is initialized to revision 1");
+        expect(acc.state == JW_RA_ACCOUNT_INVALID && credentials_wiped(&acc),
+               "handoff: pair without revision is invalid");
+        char rev_buf[16] = "";
+        expect(jw_db_get_setting(db, "retroachievements_revision",
+                                 rev_buf, sizeof(rev_buf)) == 0 && !rev_buf[0],
+               "handoff: pair without revision does not write a revision");
         unlink(db);
     }
 
-    /* The initialization write fails (the store refuses the revision row,
-       as a full or failing card does): unreadable, never configured with
-       revision 0. */
-    {
-        char db[64];
-        fresh_db(db, sizeof(db));
-        set(db, "retroachievements_user", "player-one");
-        set(db, "retroachievements_pass", "correct horse");
-        sql(db,
-            "CREATE TRIGGER ra_revision_write_fails BEFORE INSERT ON settings "
-            "WHEN NEW.key = 'retroachievements_revision' "
-            "BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;");
-        jw_db_resolve_ra_account_handoff(db, &acc);
-        expect(acc.state == JW_RA_ACCOUNT_UNREADABLE,
-               "handoff: failed revision write is unreadable");
-        expect(credentials_wiped(&acc),
-               "handoff: failed revision write carries no credentials");
-        /* Nothing was committed: the pair is still legacy for the next try. */
-        jw_ra_account raw;
-        expect(jw_db_resolve_ra_account(db, &raw) == 0 &&
-               raw.state == JW_RA_ACCOUNT_CONFIGURED && raw.revision == 0,
-               "handoff: failed initialization committed nothing");
-        unlink(db);
-    }
-
-    /* A read-only store (card flipped read-only) cannot take the write
-       either. Root ignores file modes, so this case needs a normal user. */
+    /* A read-only store still resolves saved accounts and rejects pairs
+       without a revision. Root ignores file modes, so skip under root. */
     if (geteuid() != 0) {
         char dir[] = "/tmp/jawaka-ra-ro.XXXXXX";
         if (!mkdtemp(dir)) {
@@ -502,13 +427,27 @@ static void test_handoff_never_fabricates_revision(void) {
         }
         char db[128];
         snprintf(db, sizeof(db), "%s/library.db", dir);
+        long long rev = 0;
+        expect(jw_db_save_ra_account(db, "player-one", "correct horse", &rev) == 0,
+               "handoff: seed readonly saved store");
+        chmod(db, 0444);
+        chmod(dir, 0555);
+        jw_db_resolve_ra_account_handoff(db, &acc);
+        expect(acc.state == JW_RA_ACCOUNT_CONFIGURED && acc.revision == 1 &&
+               strcmp(acc.user, "player-one") == 0 &&
+               strcmp(acc.pass, "correct horse") == 0,
+               "handoff: read-only store resolves saved account");
+        chmod(dir, 0755);
+        chmod(db, 0644);
+        unlink(db);
+
         set(db, "retroachievements_user", "player-one");
         set(db, "retroachievements_pass", "correct horse");
         chmod(db, 0444);
         chmod(dir, 0555);
         jw_db_resolve_ra_account_handoff(db, &acc);
-        expect(acc.state == JW_RA_ACCOUNT_UNREADABLE && credentials_wiped(&acc),
-               "handoff: read-only store with a legacy pair is unreadable");
+        expect(acc.state == JW_RA_ACCOUNT_INVALID && credentials_wiped(&acc),
+               "handoff: read-only store without revision is invalid");
         chmod(dir, 0755);
         chmod(db, 0644);
         unlink(db);
@@ -553,11 +492,9 @@ static void test_handoff_never_fabricates_revision(void) {
 int main(void) {
     test_save_clear_cycle();
     test_failed_save_preserves_prior();
-    test_legacy_pair_initialized_once();
     test_malformed_stored_values();
     test_revision_overflow_fails();
     test_coherent_snapshot();
-    test_legacy_handoff_race();
     test_credential_check();
     test_handoff_never_fabricates_revision();
 

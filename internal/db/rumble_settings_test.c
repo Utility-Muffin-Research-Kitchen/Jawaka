@@ -33,9 +33,37 @@ static void set(const char *db, const char *key, const char *value) {
     }
 }
 
-static int stored_is(const char *db, const char *key, const char *want) {
+static int has_key(const char *db, const char *key) {
+    /* A missing key reads as an empty string, not as an error. */
     char v[16] = "";
-    return jw_db_get_setting(db, key, v, sizeof(v)) == 0 && strcmp(v, want) == 0;
+    return jw_db_get_setting(db, key, v, sizeof(v)) == 0 && v[0];
+}
+
+static unsigned char *read_all(const char *path, size_t *out_len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    long sz = ftell(f);
+    if (sz < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    unsigned char *buf = malloc((size_t)sz + 1u);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+    if (sz > 0 && fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
+    fclose(f);
+    *out_len = (size_t)sz;
+    return buf;
 }
 
 static void check(const char *db, int ui, int game, int strength, const char *name) {
@@ -54,44 +82,57 @@ static void check(const char *db, int ui, int game, int strength, const char *na
 int main(void) {
     char db[64];
 
-    /* A new card: UI rumble off, game rumble on, medium strength. */
+    expect(sqlite3_config(SQLITE_CONFIG_URI, 1) == SQLITE_OK, "enable URI mode");
+
+    /* A new card: UI rumble off, game rumble on, default strength, no write on load. */
     fresh_db(db, sizeof(db));
+    set(db, "theme_name", "default");
+    size_t before_len = 0, after_len = 0;
+    unsigned char *before = read_all(db, &before_len);
+    expect(before != NULL && before_len > 0, "fresh: read db before load");
     check(db, 0, 1, JW_RUMBLE_DEFAULT_STRENGTH, "fresh");
-    expect(stored_is(db, "rumble_ui", "0") && stored_is(db, "rumble_game", "1"),
-           "fresh: migration did not record both switches");
+    unsigned char *after = read_all(db, &after_len);
+    expect(after != NULL && before_len == after_len &&
+           memcmp(before, after, before_len) == 0,
+           "fresh: load did not write to database");
+    free(before);
+    free(after);
+    expect(!has_key(db, "rumble_ui") && !has_key(db, "rumble_game") &&
+           !has_key(db, "rumble_strength"),
+           "fresh: load did not store default keys");
+
+    /* Read-only database without rumble keys still loads defaults. */
+    char readonly[128];
+    snprintf(readonly, sizeof(readonly), "file:%s?mode=ro", db);
+    check(readonly, 0, 1, JW_RUMBLE_DEFAULT_STRENGTH, "readonly defaults");
     unlink(db);
 
-    /* Old master switch off: nothing may start rumbling after the update. */
-    fresh_db(db, sizeof(db));
-    set(db, "rumble_enabled", "0");
-    set(db, "rumble_nav", "1");
-    set(db, "rumble_game", "1");
-    check(db, 0, 0, JW_RUMBLE_DEFAULT_STRENGTH, "master off");
-    /* The old key is not consulted again: turning game rumble back on sticks. */
-    set(db, "rumble_game", "1");
-    check(db, 0, 1, JW_RUMBLE_DEFAULT_STRENGTH, "master off, then game on");
-    unlink(db);
-
-    /* Master on: UI rumble takes Cursor Movement, game rumble keeps its value. */
-    fresh_db(db, sizeof(db));
-    set(db, "rumble_enabled", "1");
-    set(db, "rumble_nav", "1");
-    set(db, "rumble_game", "0");
-    set(db, "rumble_strength", "40");
-    check(db, 1, 0, 40, "master on, cursor on, game off");
-    unlink(db);
-
-    /* Master left at its default with Cursor Movement off. */
-    fresh_db(db, sizeof(db));
-    set(db, "rumble_nav", "0");
-    check(db, 0, 1, JW_RUMBLE_DEFAULT_STRENGTH, "master default, cursor off");
-    unlink(db);
-
-    /* Already on the new keys: a stale master switch is ignored. */
+    /* Explicit keys are read as stored. */
     fresh_db(db, sizeof(db));
     set(db, "rumble_ui", "1");
+    set(db, "rumble_game", "0");
+    set(db, "rumble_strength", "40");
+    check(db, 1, 0, 40, "explicit keys");
+    unlink(db);
+
+    /* Partial keys fall back to defaults for missing ones. */
+    fresh_db(db, sizeof(db));
+    set(db, "rumble_ui", "1");
+    check(db, 1, 1, JW_RUMBLE_DEFAULT_STRENGTH, "only ui key");
+    unlink(db);
+
+    fresh_db(db, sizeof(db));
+    set(db, "rumble_game", "0");
+    check(db, 0, 0, JW_RUMBLE_DEFAULT_STRENGTH, "only game key");
+    unlink(db);
+
+    /* Unused old keys are ignored and not rewritten. */
+    fresh_db(db, sizeof(db));
     set(db, "rumble_enabled", "0");
-    check(db, 1, 1, JW_RUMBLE_DEFAULT_STRENGTH, "new keys win over stale master");
+    set(db, "rumble_nav", "1");
+    check(db, 0, 1, JW_RUMBLE_DEFAULT_STRENGTH, "unused old keys ignored");
+    expect(!has_key(db, "rumble_ui") && !has_key(db, "rumble_game"),
+           "unused old keys: load did not write new keys");
     unlink(db);
 
     /* Strength is clamped to 0-100. */
@@ -103,7 +144,7 @@ int main(void) {
     unlink(db);
 
     if (failures) return 1;
-    puts("PASS rumble-settings-test: defaults, master-off and master-on migration, "
-         "one-time rewrite, stale master ignored, strength clamp");
+    puts("PASS rumble-settings-test: defaults, no-write load, readonly, "
+         "explicit and partial keys, unused keys ignored, strength clamp");
     return 0;
 }

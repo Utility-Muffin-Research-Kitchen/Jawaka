@@ -5,8 +5,8 @@
 # fork/exec launch path (not a policy helper):
 #   1. an authorized bundled Flycast child receives the full configured
 #      snapshot, including the revision, over a cleared environment;
-#   2. legacy saved pairs are initialized with revision 1 through the real
-#      daemon resolve path;
+#   2. a stored pair without a revision row hands off the invalid verdict with
+#      no credentials;
 #   3. sign-out and never-configured states hand off without credentials;
 #   4. a second unauthorized standalone, a provider-bound spoof core, a .pak
 #      app child and a supervised service child receive no account fields at
@@ -234,8 +234,8 @@ stop_daemon() {
 
 start_daemon mac
 
-# Prime a LEGACY saved pair (no revision row), the shape the current device
-# ships. The first authorized launch must initialize revision 1.
+# Prime a pair without a revision row: it must hand off invalid with no
+# credentials and never fabricate a revision.
 db_sql "INSERT INTO settings(key,value) VALUES ('retroachievements_user','$USER_NAME');
         INSERT INTO settings(key,value) VALUES ('retroachievements_pass','$PASS_VALUE');"
 
@@ -259,7 +259,26 @@ wait_child_done() { # dump tag
     return 0
 }
 
-# 1-2. Configured legacy pair: full snapshot, revision 1, cleared channel.
+# 2. Pair without revision: invalid verdict, no credentials, no revision.
+launch_game DC "Roms/DC/Smoke Game.cdi"
+wait_env_dump flycast
+expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-flycast.txt"
+expect_var "UMRK_RA_ACCOUNT_STATE" "invalid" "$RUNTIME/env-flycast.txt"
+! has_var UMRK_RA_ACCOUNT_USERNAME "$RUNTIME/env-flycast.txt" ||
+    fail "pair without revision handed username to child"
+! has_var UMRK_RA_ACCOUNT_PASSWORD "$RUNTIME/env-flycast.txt" ||
+    fail "pair without revision handed password to child"
+! has_var UMRK_RA_ACCOUNT_REVISION "$RUNTIME/env-flycast.txt" ||
+    fail "pair without revision handed revision to child"
+! has_var JAWAKA_CHEEVOS_USERNAME "$RUNTIME/env-flycast.txt" ||
+    fail "RetroArch credential channel reached the standalone child"
+! grep -q "stale-inherited" "$RUNTIME/env-flycast.txt" ||
+    fail "inherited account values reached the child"
+wait_child_done flycast
+
+# 1. Configured pair with revision 1: full snapshot, cleared channel.
+db_sql "INSERT INTO settings(key,value) VALUES ('retroachievements_revision','1');"
+rm -f "$RUNTIME/env-flycast.txt" "$RUNTIME/argv-flycast.txt"
 launch_game DC "Roms/DC/Smoke Game.cdi"
 wait_env_dump flycast
 expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-flycast.txt"

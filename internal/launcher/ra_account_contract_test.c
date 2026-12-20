@@ -18,12 +18,9 @@
      an incomplete stored pair, a store that is not a database. Output must
      equal the fixture.
    - invalid handoff whose reason is a property of a stored value (missing
-     half, empty, oversized, control character, invalid UTF-8, malformed or
-     overflowing revision): those stored rows. The producer must answer with
-     the "invalid" verdict and no credentials, never the values. The one
-     exception is revision-missing on an otherwise valid pair: that is a
-     pre-contract store, and the contract gives it revision 1 in a checked
-     write, so the output is that configured snapshot at revision 1.
+     half, empty, oversized, control character, invalid UTF-8, missing,
+     malformed or overflowing revision): those stored rows. The producer must
+     answer with the "invalid" verdict and no credentials, never the values.
    - invalid handoff whose reason is a SHAPE a producer could only emit by
      mistake (no or wrong version, missing or unknown state, credentials or a
      revision on the wrong state, RetroArch credentials in a standalone
@@ -381,7 +378,7 @@ static void replay_case(const cJSON *c) {
         } else if (strcmp(state, "never-configured") == 0) {
             store_reset();
         } else if (strcmp(state, "invalid") == 0) {
-            store_reset();  /* an incomplete legacy pair */
+            store_reset();  /* an incomplete stored pair */
             store_raw("retroachievements_user", (const unsigned char *)"player-one", 10);
         } else if (strcmp(state, "unreadable") == 0) {
             store_not_a_database();
@@ -398,15 +395,8 @@ static void replay_case(const cJSON *c) {
         store_from_snapshot(&fixture);
         plant_env(&(env_set){0});
         run_producer(true, &got);
-        if (strcmp(reason, "revision-missing") == 0) {
-            /* A pre-contract pair: initialized to revision 1, then handed out. */
-            snapshot_only(&fixture, &want);
-            env_set_str(&want, "UMRK_RA_ACCOUNT_REVISION", "1");
-            check(name, "stored-rows-legacy-pair", "valid-handoff", &got, &want);
-        } else {
-            verdict(&want, "invalid");
-            check(name, "stored-rows-rejected", "valid-handoff", &got, &want);
-        }
+        verdict(&want, "invalid");
+        check(name, "stored-rows-rejected", "valid-handoff", &got, &want);
     } else if (strcmp(kind, "invalid-handoff") == 0 && reason &&
                in_list(reason, SHAPE_REASONS,
                        sizeof(SHAPE_REASONS) / sizeof(SHAPE_REASONS[0]))) {

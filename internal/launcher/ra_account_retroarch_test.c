@@ -4,20 +4,17 @@
    RetroArch config.
 
    A configured account reaches the config byte for byte. Every other verdict
-   (signed out, never configured, invalid, an oversized legacy value, a
-   revision that cannot be initialized, an unreadable store) writes no
-   credential keys at all; cheevos_* are protected keys, so none arrive from
-   the shared config either. An oversized legacy value is cleared, not
-   truncated: the pre-contract bridge copied 63/127 bytes and could sign
-   RetroArch in with a name the user never typed. All accounts here are
-   synthetic. */
+   (signed out, never configured, invalid, a pair without a revision, an
+   oversized stored value, an unreadable store) writes no credential keys at
+   all; cheevos_* are protected keys, so none arrive from the shared config
+   either. An oversized stored value is cleared, never truncated. All accounts
+   here are synthetic. */
 
 #include "internal/db/db.h"
 #include "internal/launcher/ra_account.h"
 #include "internal/platform/paths.h"
 
 #include <limits.h>
-#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -206,9 +203,9 @@ int main(void) {
     setenv("UMRK_RETROARCH_SHADERS_DIR", shaders, 1);
     setenv("UMRK_RETROARCH_USER_SHADERS_DIR", user_shaders, 1);
 
-    /* Configured: saved through the checked write, and a legacy pair. A
-       double quote plus a space has no retroarch.cfg spelling; that case is
-       covered by retroarch-config-test against RetroArch's own parser. */
+    /* Configured: saved through the checked write. A double quote plus a
+       space has no retroarch.cfg spelling; that case is covered by
+       retroarch-config-test against RetroArch's own parser. */
     long long revision = 0;
     unlink(db);
     if (jw_db_save_ra_account(db, "ra-player", "p@$$ w0rd; 'q' |&,",
@@ -217,8 +214,6 @@ int main(void) {
         return 1;
     }
     expect_signed_in(db, "configured", "ra-player", "p@$$ w0rd; 'q' |&,");
-    seed_db(db, "legacy-player", "legacy pass", NULL);
-    expect_signed_in(db, "legacy pair", "legacy-player", "legacy pass");
 
     /* The 63/127-byte ceilings are inclusive. */
     char user63[64], pass127[128];
@@ -237,7 +232,9 @@ int main(void) {
     seed_db(db, NULL, NULL, NULL);
     expect_cleared(db, "never configured");
 
-    /* Invalid: incomplete pair, malformed revision, CR/LF. */
+    /* Invalid: missing revision, incomplete pair, malformed revision, CR/LF. */
+    seed_db(db, "ra-player", "correct horse", NULL);
+    expect_cleared(db, "pair without revision");
     seed_db(db, "ra-player", NULL, "3");
     expect_cleared(db, "incomplete pair");
     seed_db(db, "ra-player", "correct horse", "+7");
@@ -245,31 +242,18 @@ int main(void) {
     seed_db(db, "ra\nplayer", "correct horse", "3");
     expect_cleared(db, "control character");
 
-    /* Oversized legacy values: cleared, never truncated to 63/127 bytes. */
+    /* Oversized stored values: cleared, never truncated to 63/127 bytes. */
     char user64[65], pass128[129];
     memset(user64, 'u', 64);
     user64[64] = '\0';
     memset(pass128, 'p', 128);
     pass128[128] = '\0';
-    seed_db(db, user64, "legacy pass", NULL);
-    expect_cleared(db, "oversized legacy username");
-    seed_db(db, "legacy-player", pass128, NULL);
-    expect_cleared(db, "oversized legacy password");
+    seed_db(db, user64, "correct horse", "4");
+    expect_cleared(db, "oversized username");
+    seed_db(db, "ra-player", pass128, "4");
+    expect_cleared(db, "oversized password");
 
-    /* Unreadable: a legacy pair whose revision cannot be written, and a store
-       that is not a database. */
-    seed_db(db, "legacy-player", "legacy pass", NULL);
-    sqlite3 *handle = NULL;
-    if (sqlite3_open(db, &handle) != SQLITE_OK ||
-        sqlite3_exec(handle,
-                     "CREATE TRIGGER ra_revision_write_fails BEFORE INSERT ON "
-                     "settings WHEN NEW.key = 'retroachievements_revision' "
-                     "BEGIN SELECT RAISE(ABORT, 'injected'); END;",
-                     NULL, NULL, NULL) != SQLITE_OK) {
-        return 1;
-    }
-    sqlite3_close(handle);
-    expect_cleared(db, "revision cannot be initialized");
+    /* Unreadable: a store that is not a database. */
     unlink(db);
     write_text(db, "not an SQLite database\n");
     expect_cleared(db, "unreadable store");

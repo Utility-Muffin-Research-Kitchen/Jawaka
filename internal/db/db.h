@@ -137,6 +137,14 @@ int  jw_db_open(const char *path, sqlite3 **out);
 int  jw_db_apply_schema(sqlite3 *db);
 void jw_db_close(sqlite3 *db);
 
+/* True when db_path is a readable pre-1.0 library (user_version 1..5, or 6
+   missing required columns). Opens read-only and never creates the file. */
+bool jw_db_is_old(const char *db_path);
+/* Move an old library and its -journal/-wal/-shm sidecars to <db_path>.pre-1.0
+   (or .pre-1.0.2..99, never replacing an existing file). Returns 1 if renamed,
+   0 if not old, -1 if old and rename failed. */
+int  jw_db_set_aside_old(const char *db_path, char *moved_to, size_t moved_to_size);
+
 int  jw_db_reset_library(sqlite3 *db);
 /* Non-destructive rescan helpers. scan_begin sets up per-scan "seen" tracking;
    stable game upserts preserve id and record (source_id,rom_relpath).
@@ -464,9 +472,7 @@ int  jw_db_read_setting_nowait(const char *db_path, const char *key,
 typedef enum {
     /* No credentials and no revision: the account was never saved. */
     JW_RA_ACCOUNT_NEVER_CONFIGURED = 0,
-    /* Complete, validated credentials. revision > 0, or 0 for a legacy pair
-       stored before revisions existed; the caller initializes that once with
-       jw_db_ensure_ra_account_revision() before handing the account out. */
+    /* Complete, validated credentials with a positive revision. */
     JW_RA_ACCOUNT_CONFIGURED,
     /* Credentials cleared; the retained revision proves the sign-out. */
     JW_RA_ACCOUNT_SIGNED_OUT,
@@ -501,23 +507,12 @@ int  jw_db_save_ra_account(const char *db_path, const char *user,
    write transaction. */
 int  jw_db_clear_ra_account(const char *db_path, long long *revision_out);
 
-/* One-time initialization of a legacy saved pair's missing revision, using
-   the same checked-transaction discipline as a save. Returns 0 and the
-   current (or newly assigned) revision; 1 when there is no legacy pair to
-   initialize; -1 on failure. A malformed stored revision is left alone and
-   reported as 1 (the resolver classifies the pair INVALID). */
-int  jw_db_ensure_ra_account_revision(const char *db_path,
-                                      long long *revision_out);
-
 /* The one resolve every launch handoff uses (the standalone-ra-account-v1
-   snapshot and the RetroArch per-launch config): jw_db_resolve_ra_account plus
-   the one-time legacy revision initialization. It never returns CONFIGURED
-   without a revision in 1..JW_RA_REVISION_MAX, because the contract forbids
-   fabricating one:
-     - the store cannot be read, or the initialization cannot read or write
-       it                                                    -> UNREADABLE
-     - the stored rows are malformed, including a revision row that is
-       present but not a canonical positive integer          -> INVALID
+   snapshot and the RetroArch per-launch config). It never returns CONFIGURED
+   without a revision in 1..JW_RA_REVISION_MAX:
+     - the store cannot be read                             -> UNREADABLE
+     - the stored rows are malformed, including a missing
+       or non-canonical revision row                        -> INVALID
    Any result other than CONFIGURED carries no credentials. Always fills
    *out; never fails. */
 void jw_db_resolve_ra_account_handoff(const char *db_path, jw_ra_account *out);
@@ -544,11 +539,7 @@ int  jw_db_get_theme_name(const char *db_path, char *out, size_t out_size);
    cursor ticks included; default off), game rumble (the motor handed to
    emulators; default on), and a 0-100 strength shared by both (default 65).
    Both the daemon and Settings read them here so they cannot disagree.
-
-   The first load after the old master-switch settings rewrites them once:
-   master off turns both switches off, otherwise UI rumble takes the old
-   Cursor Movement value and game rumble keeps its own. Returns 0 when the
-   database was read; *out holds defaults either way. */
+   Returns 0 when the database was read; *out holds defaults either way. */
 typedef struct {
     int ui;        /* 0/1 */
     int game;      /* 0/1 */
