@@ -531,8 +531,8 @@ static int32_t jw__xylem_stick_value(const jw_mlp1_input_proxy_data *data,
 /* The Leaf Gamepad (leaf_gamepad.h): its own identity and layout, whatever
    the board's pad declares. Each axis starts where the board's controls are
    now, on the pad's scale, so anything that reads the pad before the first
-   event sees the real state. Rumble is added here as on stock: the motor
-   hangs off a PWM channel jawakad owns, not the board's pad. */
+   event sees the real state. Rumble is added here because the motor is its own
+   force-feedback device jawakad owns, not part of the board's pad. */
 static int jw__create_virtual_gamepad(jw_mlp1_input_proxy_data *data) {
     jw_leaf_pad_descriptor desc;
     jw_leaf_pad_describe(data->board, &desc);
