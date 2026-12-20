@@ -932,8 +932,8 @@ static bool jw__standalone_session_is_ppsspp(const jw_daemon_state *state) {
     return jw__standalone_session_is(state, JW_STANDALONE_RELEASE_PPSSPP);
 }
 
-static bool jw__standalone_session_is_drastic(const jw_daemon_state *state) {
-    return jw__standalone_session_is(state, JW_STANDALONE_RELEASE_DRASTIC);
+static bool jw__standalone_session_is_dsperate(const jw_daemon_state *state) {
+    return jw__standalone_session_is(state, JW_STANDALONE_RELEASE_DSPERATE);
 }
 
 static bool jw__standalone_session_is_mupen64plus(const jw_daemon_state *state) {
@@ -8951,9 +8951,9 @@ static bool jw__input_menu_tap(void *userdata) {
     }
 
     /* Standalone emulators own the display, so Jawaka's overlay menu cannot
-       appear above them. PPSSPP has a patched SIGUSR2 pause-menu hook. DraStic,
-       Fun DraStic, Flycast, and YabaSanshiro have native menu bindings, so let
-       Menu reach the emulator.
+       appear above them. PPSSPP has a patched SIGUSR2 pause-menu hook.
+       DSperate, Fun DraStic, Flycast, and YabaSanshiro have native menu
+       bindings, so let Menu reach the emulator.
        Standalone emulators without a menu hook keep Menu as the exit key. */
     if (jw__has_standalone_session(state)) {
         pid_t pid = state->retroarch_session.pid;
@@ -8972,9 +8972,9 @@ static bool jw__input_menu_tap(void *userdata) {
             }
             return true;
         }
-        if (jw__standalone_session_is_drastic(state)) {
+        if (jw__standalone_session_is_dsperate(state)) {
             state->standalone_quit_request_ms = 0;
-            jw_log_info("menu tap: forwarding to DraStic native menu pid=%d", (int)pid);
+            jw_log_info("menu tap: forwarding to DSperate native menu pid=%d", (int)pid);
             return false;
         }
         if (jw__standalone_session_is_fun_drastic(state)) {
@@ -11223,23 +11223,6 @@ static int jw__spawn_retroarch(jw_daemon_state *state,
        (PS1 wants a DualShock, or nothing can rumble). Must happen before the
        fork: RetroArch reads the remap during startup. */
     jw_retroarch_pin_core_device(ra_home, core_id, core_config_folder, rom_abs);
-
-    /* Seed the tuned option profile for cores that ship one, before RetroArch
-       initializes the core. Failing here is deliberate: a launch without the
-       installed profile would silently run the new core on stock defaults, so
-       "the profile is not on disk" has to be a failure rather than a quiet
-       downgrade. Already-seeded installs (and every other core) return without
-       touching anything. */
-    {
-        char seed_error[256];
-        if (jw_retroarch_seed_core_options(ra_home, state->sdcard_root, core_id,
-                                           core_config_folder, seed_error,
-                                           sizeof(seed_error)) != 0) {
-            jw_log_error("could not install the core option profile for %s: %s",
-                         core_id, seed_error[0] ? seed_error : "unknown error");
-            goto fail;
-        }
-    }
 
     /* Stop any UI pulse before the handoff, then resolve the duty endpoints
        the game will drive the motor with (if game rumble is on). A bare

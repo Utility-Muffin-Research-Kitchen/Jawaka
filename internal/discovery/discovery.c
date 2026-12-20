@@ -1449,6 +1449,79 @@ static int jw__content_diagnostic(cJSON *entries, const char *provider,
     return 0;
 }
 
+static cJSON *jw__xylem_read_json(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        return NULL;
+    }
+    cJSON *root = NULL;
+    long size = fseek(fp, 0, SEEK_END) == 0 ? ftell(fp) : -1;
+    char *json = size > 0 && fseek(fp, 0, SEEK_SET) == 0
+                     ? (char *)malloc((size_t)size + 1u)
+                     : NULL;
+    if (json) {
+        json[fread(json, 1, (size_t)size, fp)] = '\0';
+        root = cJSON_Parse(json);
+        free(json);
+    }
+    fclose(fp);
+    return root;
+}
+
+static bool jw__xylem_json_names_left_out(const char *path, const char *key) {
+    cJSON *root = jw__xylem_read_json(path);
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+    bool left_out = cJSON_IsString(item) && item->valuestring &&
+                    jw_xylem_leaves_out(item->valuestring);
+    cJSON_Delete(root);
+    return left_out;
+}
+
+/* Flycastrophe-pak and Yabadabadoo-pak omit "id" in pak.json, so folder names
+   are needed as a third match alongside pak.json "id" and .pakrat-commit
+   "store_id" when a card is copied from 0.14 without commit metadata. */
+static bool jw__xylem_left_out_pak_dir_name(const char *entry_name) {
+    static const char *const names[] = {
+        "Flycastrophe.pak",
+        "DSperate.pak",
+        "Yabadabadoo.pak",
+    };
+    if (!entry_name) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcasecmp(entry_name, names[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Skip left-out paks before manifest validation or effective-catalog hashing so
+   dead binaries copied from 0.14 or Beta 1 are never SHA-hashed on scan. */
+static bool jw__xylem_content_pak_left_out(const char *pak_dir,
+                                           const char *entry_name,
+                                           const cJSON *manifest) {
+    const cJSON *platform = cJSON_GetObjectItemCaseSensitive(manifest, "platform");
+    /* As for apps: a pak made for xylem is never one of them. */
+    if (cJSON_IsString(platform) && platform->valuestring &&
+        jw_platform_xylem_target(platform->valuestring)) {
+        return false;
+    }
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(manifest, "id");
+    if (cJSON_IsString(id) && id->valuestring &&
+        jw_xylem_leaves_out(id->valuestring)) {
+        return true;
+    }
+    char commit_path[PATH_MAX];
+    if (jw__format_string(commit_path, sizeof(commit_path),
+                          "%s/.pakrat-commit", pak_dir) == 0 &&
+        jw__xylem_json_names_left_out(commit_path, "store_id")) {
+        return true;
+    }
+    return jw__xylem_left_out_pak_dir_name(entry_name);
+}
+
 static int jw__content_enumerate_dir(const jw_storage_source *source,
                                      const char *platform_dir,
                                      jw_content_install_lane lane,
@@ -1482,8 +1555,14 @@ static int jw__content_enumerate_dir(const jw_storage_source *source,
         cJSON *probe = cJSON_Parse(manifest_text);
         bool has_provides = cJSON_IsObject(probe) &&
             cJSON_GetObjectItemCaseSensitive(probe, "provides") != NULL;
+        bool left_out = has_provides &&
+            jw__xylem_content_pak_left_out(pak_dir, entry->d_name, probe);
         cJSON_Delete(probe);
-        if (!has_provides) {
+        if (!has_provides || left_out) {
+            if (left_out) {
+                fprintf(stderr, "Content catalog: skipping left-out pak %s\n",
+                        provider);
+            }
             free(manifest_text);
             continue;
         }
@@ -1773,40 +1852,13 @@ static bool jw__load_pak_manifest(const char *pak_abs,
     return ok;
 }
 
-static cJSON *jw__xylem_read_json(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        return NULL;
-    }
-    cJSON *root = NULL;
-    long size = fseek(fp, 0, SEEK_END) == 0 ? ftell(fp) : -1;
-    char *json = size > 0 && fseek(fp, 0, SEEK_SET) == 0
-                     ? (char *)malloc((size_t)size + 1u)
-                     : NULL;
-    if (json) {
-        json[fread(json, 1, (size_t)size, fp)] = '\0';
-        root = cJSON_Parse(json);
-        free(json);
-    }
-    fclose(fp);
-    return root;
-}
-
-static bool jw__xylem_json_names_left_out(const char *path, const char *key) {
-    cJSON *root = jw__xylem_read_json(path);
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
-    bool left_out = cJSON_IsString(item) && item->valuestring &&
-                    jw_xylem_leaves_out(item->valuestring);
-    cJSON_Delete(root);
-    return left_out;
-}
-
 /* A pak the store leaves out on xylem (pakrat_catalog.c) may already be on
-   the card from stock: the library does not show it, since it cannot run
-   here. It is known by its own id, by the store id Pak Rat installed it under
-   (its commit marker, or the install record), and the stock PortMaster
-   manager, whose older releases carry no id, by its name. A pak made for
-   xylem (<board>-xylem) is never one of them. */
+   the card from stock or Beta 1: the library does not show it, since it either
+   cannot run here or ships built into Leaf 1.0. It is known by its own id, by
+   the store id Pak Rat installed it under (its commit marker or install
+   record), by folder name for the built-in emulators whose paks omit an id,
+   and for older stock PortMaster releases by name. A pak made for xylem
+   (<board>-xylem) is never one of them. */
 static bool jw__xylem_pak_left_out(jw_scan_tx *tx,
                                    const jw_storage_source *source,
                                    const char *platform_dir,
@@ -1817,6 +1869,9 @@ static bool jw__xylem_pak_left_out(jw_scan_tx *tx,
                                    const char *expected_platform) {
     if (jw_platform_xylem_target(manifest_platform)) {
         return false;
+    }
+    if (jw__xylem_left_out_pak_dir_name(entry_name)) {
+        return true;
     }
     if (strcmp(name, "PortMaster") == 0 &&
         strcmp(manifest_platform, expected_platform) == 0 &&

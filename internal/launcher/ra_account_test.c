@@ -1,7 +1,8 @@
 /* standalone-ra-account-v1 launch authorization tests: the exact target and
    capability checks that decide whether a standalone child receives the
    account snapshot. Covers the bundled-Flycast launcher/marker pair, the
-   DSperate provider/core/path/manifest/record matrix (dsperate and
+   release-owned DSperate launcher/marker pair across mlp1 and rgdsplus, the
+   legacy DSperate pak provider/core/path/manifest/record matrix (dsperate and
    dsperate_tate, each with its own version floor), the separate Flycast
    proxy route record, the spoof cases that must every time fall to refusal,
    and the child environment the producer builds from a stored account
@@ -120,8 +121,11 @@ static const jw_standalone_policy FLYCAST_RELEASE = {
 static const jw_standalone_policy PROVIDER_BOUND = {
     .provider_bound = true, .release = JW_STANDALONE_RELEASE_NONE,
 };
-static const jw_standalone_policy DRASTIC_RELEASE = {
-    .provider_bound = false, .release = JW_STANDALONE_RELEASE_DRASTIC,
+static const jw_standalone_policy DSPERATE_RELEASE = {
+    .provider_bound = false, .release = JW_STANDALONE_RELEASE_DSPERATE,
+};
+static const jw_standalone_policy FUN_DRASTIC_RELEASE = {
+    .provider_bound = false, .release = JW_STANDALONE_RELEASE_FUN_DRASTIC,
 };
 
 /* Helpers naming the resolved pieces the way the daemon resolves them. */
@@ -203,9 +207,9 @@ static void test_flycast(void) {
                         "flycast ra-account-v1");
 
     /* Other release standalones never qualify for the Flycast branch. */
-    expect(!jw_ra_account_target_authorized(launcher, "drastic",
-                                            &DRASTIC_RELEASE, NULL, platform),
-           "drastic identity on the flycast path denied");
+    expect(!jw_ra_account_target_authorized(launcher, "fun_drastic",
+                                            &FUN_DRASTIC_RELEASE, NULL, platform),
+           "fun_drastic identity on the flycast path denied");
 }
 
 static void test_dsperate(void) {
@@ -462,6 +466,169 @@ static void test_dsperate_tate(void) {
     }
 }
 
+static bool dsperate_release_mlp1_authorized(void) {
+    char platform[PATH_MAX], launcher[PATH_MAX];
+    snprintf(platform, sizeof(platform), "%s/platforms/mlp1", root);
+    snprintf(launcher, sizeof(launcher),
+             "%s/platforms/mlp1/emulators/dsperate/launch.sh", root);
+    return jw_ra_account_target_authorized(launcher, "dsperate",
+                                           &DSPERATE_RELEASE, NULL, platform);
+}
+
+static void test_dsperate_release(void) {
+    static const char *const boards[] = { "mlp1", "rgdsplus" };
+    for (size_t i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        char rel_launch[128], rel_record[128], rel_route[128];
+        char platform[PATH_MAX], launcher[PATH_MAX], what[160];
+        snprintf(rel_launch, sizeof(rel_launch),
+                 "platforms/%s/emulators/dsperate/launch.sh", boards[i]);
+        snprintf(rel_record, sizeof(rel_record),
+                 "platforms/%s/emulators/dsperate/ra-account-v1", boards[i]);
+        snprintf(rel_route, sizeof(rel_route),
+                 "platforms/%s/emulators/dsperate/ra-route-v1", boards[i]);
+        snprintf(platform, sizeof(platform), "%s/platforms/%s", root, boards[i]);
+        snprintf(launcher, sizeof(launcher), "%s/%s", root, rel_launch);
+
+        write_file(rel_launch, "#!/bin/sh\n");
+        chmod(launcher, 0755);
+        write_file(rel_record, "standalone-ra-account-v1\n");
+
+        snprintf(what, sizeof(what),
+                 "release dsperate (%s): exact launcher + marker authorized",
+                 boards[i]);
+        expect(jw_ra_account_target_authorized(launcher, "dsperate",
+                                               &DSPERATE_RELEASE, NULL,
+                                               platform),
+               what);
+        snprintf(what, sizeof(what),
+                 "release dsperate_tate (%s): exact launcher + marker authorized",
+                 boards[i]);
+        expect(jw_ra_account_target_authorized(launcher, "dsperate_tate",
+                                               &DSPERATE_RELEASE, "",
+                                               platform),
+               what);
+
+        /* Flycast proxy route must never reach release DSperate, even with a
+           route marker sitting beside the launcher. */
+        write_file(rel_route, "umrk-flycast-ra-route-v1\n");
+        snprintf(what, sizeof(what),
+                 "release dsperate (%s): denied flycast route", boards[i]);
+        expect(!jw_flycast_ra_route_target_authorized(launcher, "dsperate",
+                                                      &DSPERATE_RELEASE, NULL,
+                                                      platform),
+               what);
+    }
+
+    char mlp1_plat[PATH_MAX], rgds_plat[PATH_MAX], mlp1_launch[PATH_MAX];
+    char mlp1_record[PATH_MAX];
+    snprintf(mlp1_plat, sizeof(mlp1_plat), "%s/platforms/mlp1", root);
+    snprintf(rgds_plat, sizeof(rgds_plat), "%s/platforms/rgdsplus", root);
+    snprintf(mlp1_launch, sizeof(mlp1_launch),
+             "%s/platforms/mlp1/emulators/dsperate/launch.sh", root);
+    snprintf(mlp1_record, sizeof(mlp1_record),
+             "%s/platforms/mlp1/emulators/dsperate/ra-account-v1", root);
+
+    check_record_shapes("platforms/mlp1/emulators/dsperate/ra-account-v1",
+                        "standalone-ra-account-v1",
+                        dsperate_release_mlp1_authorized,
+                        "release dsperate ra-account-v1");
+
+    /* Missing capability record. */
+    unlink(mlp1_record);
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: missing ra-account-v1 denied");
+    write_file("platforms/mlp1/emulators/dsperate/ra-account-v1",
+               "standalone-ra-account-v1\n");
+
+    /* Cross-board platform mismatch and alternate program name. */
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            rgds_plat),
+           "release dsperate: launcher under another platform dir denied");
+    char alt_launch[PATH_MAX];
+    snprintf(alt_launch, sizeof(alt_launch),
+             "%s/platforms/mlp1/emulators/dsperate/run.sh", root);
+    write_file("platforms/mlp1/emulators/dsperate/run.sh", "#!/bin/sh\n");
+    expect(!jw_ra_account_target_authorized(alt_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: non-launch.sh program denied");
+
+    /* Non-empty provider, provider-bound policy, wrong core id, wrong release. */
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &DSPERATE_RELEASE,
+                                            "mlp1/DSperate.pak", mlp1_plat),
+           "release dsperate: non-empty provider denied");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &PROVIDER_BOUND, NULL, mlp1_plat),
+           "release dsperate: provider-bound policy denied");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate_preview",
+                                            &DSPERATE_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: unknown core id denied");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &FLYCAST_RELEASE, NULL, mlp1_plat),
+           "release dsperate: wrong release identity denied");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &FUN_DRASTIC_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: fun_drastic release identity denied");
+
+    /* Symlink escapes: launch.sh, ra-account-v1, or the dsperate directory
+       itself resolving outside <platform_dir>/emulators/dsperate must fail. */
+    char outside_launch[PATH_MAX], outside_record[PATH_MAX];
+    snprintf(outside_launch, sizeof(outside_launch), "%s/outside/launch.sh",
+             root);
+    snprintf(outside_record, sizeof(outside_record),
+             "%s/outside/ra-account-v1", root);
+    write_file("outside/launch.sh", "#!/bin/sh\n");
+    chmod(outside_launch, 0755);
+    write_file("outside/ra-account-v1", "standalone-ra-account-v1\n");
+
+    unlink(mlp1_launch);
+    expect(symlink(outside_launch, mlp1_launch) == 0,
+           "release dsperate: symlink launch.sh fixture");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: symlinked launch.sh outside dir denied");
+    unlink(mlp1_launch);
+    write_file("platforms/mlp1/emulators/dsperate/launch.sh", "#!/bin/sh\n");
+    chmod(mlp1_launch, 0755);
+
+    unlink(mlp1_record);
+    expect(symlink(outside_record, mlp1_record) == 0,
+           "release dsperate: symlink ra-account-v1 fixture");
+    expect(!jw_ra_account_target_authorized(mlp1_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            mlp1_plat),
+           "release dsperate: symlinked ra-account-v1 outside dir denied");
+    unlink(mlp1_record);
+    write_file("platforms/mlp1/emulators/dsperate/ra-account-v1",
+               "standalone-ra-account-v1\n");
+
+    char symlink_plat[PATH_MAX], symlink_emu_dir[PATH_MAX];
+    char symlink_ds_dir[PATH_MAX], symlink_launch[PATH_MAX], outside_dir[PATH_MAX];
+    snprintf(symlink_plat, sizeof(symlink_plat), "%s/platforms/symlink-board",
+             root);
+    snprintf(symlink_emu_dir, sizeof(symlink_emu_dir), "%s/emulators",
+             symlink_plat);
+    snprintf(symlink_ds_dir, sizeof(symlink_ds_dir), "%s/dsperate",
+             symlink_emu_dir);
+    snprintf(symlink_launch, sizeof(symlink_launch), "%s/launch.sh",
+             symlink_ds_dir);
+    snprintf(outside_dir, sizeof(outside_dir), "%s/outside", root);
+    write_file("platforms/symlink-board/emulators/.keep", "");
+    expect(symlink(outside_dir, symlink_ds_dir) == 0,
+           "release dsperate: symlink dsperate dir fixture");
+    expect(!jw_ra_account_target_authorized(symlink_launch, "dsperate",
+                                            &DSPERATE_RELEASE, NULL,
+                                            symlink_plat),
+           "release dsperate: symlinked emulators/dsperate dir denied");
+}
+
 /* UMRK_FLYCAST_RA_ROUTE authorization (proxy plan P2): the bundled Flycast
    target only, and only when its payload carries both the account record and
    the separate route record. */
@@ -557,8 +724,8 @@ static void test_flycast_route(void) {
                                                   "mlp1/Flycast.pak",
                                                   platform),
            "route: provider-bound flycast-named core denied");
-    expect(!jw_flycast_ra_route_target_authorized(launcher, "drastic",
-                                                  &DRASTIC_RELEASE, NULL,
+    expect(!jw_flycast_ra_route_target_authorized(launcher, "fun_drastic",
+                                                  &FUN_DRASTIC_RELEASE, NULL,
                                                   platform),
            "route: other release standalone denied");
 
@@ -796,6 +963,7 @@ int main(void) {
     test_flycast();
     test_dsperate();
     test_dsperate_tate();
+    test_dsperate_release();
     test_flycast_route();
     test_env_contract_names();
     test_env_guard();

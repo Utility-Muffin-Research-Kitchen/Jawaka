@@ -35,10 +35,12 @@ static bool jw__is_ppsspp(const char *core_id, const char *launcher_path) {
            jw__path_contains(launcher_path, "/PPSSPP");
 }
 
-static bool jw__is_drastic(const char *core_id, const char *launcher_path) {
-    return jw__string_equals(core_id, "drastic") ||
-           jw__path_contains(launcher_path, "/drastic/") ||
-           jw__path_contains(launcher_path, "/DraStic");
+static bool jw__is_dsperate(const char *core_id, const char *launcher_path) {
+    /* Match both release core ids and the release deployment directory so both
+       mlp1 and rgdsplus resolve to DSperate without catching near-matches. */
+    return jw__string_equals(core_id, "dsperate") ||
+           jw__string_equals(core_id, "dsperate_tate") ||
+           jw__path_contains(launcher_path, "/emulators/dsperate/");
 }
 
 static bool jw__is_yabasanshiro(const char *core_id, const char *launcher_path) {
@@ -74,8 +76,8 @@ jw_standalone_policy jw_standalone_policy_resolve(const char *core_id,
        identity was resolved once. */
     if (jw__is_ppsspp(core_id, launcher_path)) {
         policy.release = JW_STANDALONE_RELEASE_PPSSPP;
-    } else if (jw__is_drastic(core_id, launcher_path)) {
-        policy.release = JW_STANDALONE_RELEASE_DRASTIC;
+    } else if (jw__is_dsperate(core_id, launcher_path)) {
+        policy.release = JW_STANDALONE_RELEASE_DSPERATE;
     } else if (jw__is_fun_drastic(core_id, launcher_path)) {
         policy.release = JW_STANDALONE_RELEASE_FUN_DRASTIC;
     } else if (jw__is_mupen64plus(core_id, launcher_path)) {

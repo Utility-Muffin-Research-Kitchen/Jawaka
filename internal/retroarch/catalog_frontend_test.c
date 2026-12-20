@@ -6,8 +6,9 @@
    The contract validator (internal/catalog/manifest.c, covered by the
    leaf-contracts fixtures) decides which pak manifests are valid. This test
    covers the second line: the loader reads only well-formed leaf-ra-1
-   frontends and only from pak rows, and the resolver turns one into an
-   absolute path to an executable regular file under the pak's live Apps root.
+   frontends on pak or base release RetroArch rows, and the resolver turns
+   one into an absolute path to an executable regular file inside the pak's
+   live Apps root or the platform folder with no traversal or symlink escape.
 
    Every fixture lives under /tmp, the machine's own filesystem. Bind mounts
    such as a host volume mounted noowners answer access(X_OK) with "yes" for
@@ -76,11 +77,13 @@ static void path_join(char *out, const char *base, const char *rel) {
 }
 
 #define FE_OK "{\"path\":\"scripts/retroarch.sh\",\"protocol\":\"leaf-ra-1\"}"
+#define FE_RELEASE_OK "{\"path\":\"emulators/yabadabadoo/retroarch.sh\",\"protocol\":\"leaf-ra-1\"}"
 
 /* One cores.json row. provider may be NULL (a release row); frontend_json is
    the raw JSON value of the "frontend" member, or NULL for no member. */
-static void append_row(char *json, size_t size, const char *id,
-                       const char *provider, const char *frontend_json) {
+static void append_row_typed(char *json, size_t size, const char *id,
+                             const char *type, const char *provider,
+                             const char *frontend_json) {
     char provider_part[160] = "";
     char frontend_part[256] = "";
     if (provider) {
@@ -90,12 +93,25 @@ static void append_row(char *json, size_t size, const char *id,
         snprintf(frontend_part, sizeof(frontend_part), ",\"frontend\":%s", frontend_json);
     }
     size_t used = strlen(json);
-    snprintf(json + used, size - used,
-             "%s{\"id\":\"%s\",\"type\":\"retroarch\",\"status\":\"packaged\","
-             "\"libretro_name\":\"%s\",\"file_name\":\"cores/%s_libretro.so\","
-             "\"config_folder\":\"%s\",\"info_name\":\"info/%s_libretro.info\"%s%s}",
-             json[used - 1] == '[' ? "" : ",", id, id, id, id, id,
-             provider_part, frontend_part);
+    if (strcmp(type, "path") == 0) {
+        snprintf(json + used, size - used,
+                 "%s{\"id\":\"%s\",\"type\":\"path\",\"status\":\"packaged\","
+                 "\"path\":\"emulators/%s/launch.sh\",\"config_folder\":\"%s\"%s%s}",
+                 json[used - 1] == '[' ? "" : ",", id, id, id,
+                 provider_part, frontend_part);
+    } else {
+        snprintf(json + used, size - used,
+                 "%s{\"id\":\"%s\",\"type\":\"retroarch\",\"status\":\"packaged\","
+                 "\"libretro_name\":\"%s\",\"file_name\":\"cores/%s_libretro.so\","
+                 "\"config_folder\":\"%s\",\"info_name\":\"info/%s_libretro.info\"%s%s}",
+                 json[used - 1] == '[' ? "" : ",", id, id, id, id, id,
+                 provider_part, frontend_part);
+    }
+}
+
+static void append_row(char *json, size_t size, const char *id,
+                       const char *provider, const char *frontend_json) {
+    append_row_typed(json, size, id, "retroarch", provider, frontend_json);
 }
 
 static const jw_ra_core *core_of(const jw_ra_catalog *catalog, const char *id) {
@@ -132,13 +148,39 @@ int main(void) {
         return 1;
     }
 
-    static char json[8192];
+    static char json[16384];
     snprintf(json, sizeof(json), "{\"platform\":\"mac\",\"cores\":[");
-    /* A pak row with a valid frontend: the only row that keeps one. */
+    /* A pak row with a valid frontend. */
     append_row(json, sizeof(json), "pak_ok", "mac/Frontend.pak", FE_OK);
-    /* A release row (no provider) cannot carry one, whatever it declares. */
-    append_row(json, sizeof(json), "release_fe", NULL, FE_OK);
-    append_row(json, sizeof(json), "pak_release_empty_provider", "", FE_OK);
+    /* Base release RetroArch rows accept leaf-ra-1 frontends under the
+       platform folder; invalid paths, extra keys, wrong protocols, and
+       non-retroarch rows are ignored. */
+    append_row(json, sizeof(json), "release_fe", NULL, FE_RELEASE_OK);
+    append_row(json, sizeof(json), "pak_release_empty_provider", "", FE_RELEASE_OK);
+    append_row(json, sizeof(json), "release_dotdot", NULL,
+               "{\"path\":\"../outside.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_nested_dotdot", NULL,
+               "{\"path\":\"emulators/../../outside.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_abs", NULL,
+               "{\"path\":\"/bin/sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_proto2", NULL,
+               "{\"path\":\"emulators/yabadabadoo/retroarch.sh\",\"protocol\":\"leaf-ra-2\"}");
+    append_row(json, sizeof(json), "release_extra_key", NULL,
+               "{\"path\":\"emulators/yabadabadoo/retroarch.sh\",\"protocol\":\"leaf-ra-1\",\"extra\":true}");
+    append_row_typed(json, sizeof(json), "release_path_type", "path", NULL,
+                     FE_RELEASE_OK);
+    append_row(json, sizeof(json), "release_missing", NULL,
+               "{\"path\":\"emulators/yabadabadoo/missing.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_noexec", NULL,
+               "{\"path\":\"emulators/yabadabadoo/plain.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_dir", NULL,
+               "{\"path\":\"emulators/yabadabadoo/a-dir\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_symlink_escape", NULL,
+               "{\"path\":\"emulators/yabadabadoo/escape.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_dir_escape", NULL,
+               "{\"path\":\"emulators/escape_dir/retroarch.sh\",\"protocol\":\"leaf-ra-1\"}");
+    append_row(json, sizeof(json), "release_symlink_internal", NULL,
+               "{\"path\":\"emulators/yabadabadoo/internal.sh\",\"protocol\":\"leaf-ra-1\"}");
     /* Anything but exactly "leaf-ra-1" is ignored. */
     append_row(json, sizeof(json), "pak_proto2", "mac/Frontend.pak",
                "{\"path\":\"scripts/retroarch.sh\",\"protocol\":\"leaf-ra-2\"}");
@@ -198,8 +240,9 @@ int main(void) {
           "the pak row keeps its provider");
 
     static const char *const ignored[] = {
-        "release_fe", "pak_release_empty_provider", "pak_proto2",
-        "pak_proto_case", "pak_proto_empty", "pak_proto_number",
+        "release_dotdot", "release_nested_dotdot", "release_abs",
+        "release_proto2", "release_extra_key", "release_path_type",
+        "pak_proto2", "pak_proto_case", "pak_proto_empty", "pak_proto_number",
         "pak_no_proto", "pak_no_path", "pak_empty_path", "pak_path_number",
         "pak_frontend_string", "pak_frontend_null", "pak_frontend_array",
         "pak_plain",
@@ -212,8 +255,17 @@ int main(void) {
     }
     {
         const jw_ra_core *release = core_of(catalog, "release_fe");
-        check(release && release->provider == NULL,
-              "release_fe really is a release row (no provider)");
+        check(release && release->provider == NULL &&
+                  release->frontend_path &&
+                  strcmp(release->frontend_path,
+                         "emulators/yabadabadoo/retroarch.sh") == 0,
+              "release_fe is a release row and keeps a valid leaf-ra-1 frontend_path");
+        const jw_ra_core *empty_prov = core_of(catalog, "pak_release_empty_provider");
+        check(empty_prov && empty_prov->provider == NULL &&
+                  empty_prov->frontend_path &&
+                  strcmp(empty_prov->frontend_path,
+                         "emulators/yabadabadoo/retroarch.sh") == 0,
+              "empty provider normalizes to release row and keeps valid frontend_path");
     }
     {
         /* A frontend never disturbs the other fields of the same row. */
@@ -295,10 +347,12 @@ int main(void) {
               "APPS_PATH: a core without a frontend is -1");
         check(got[0] == '\0', "APPS_PATH: a core without a frontend leaves out empty");
 
+        /* Release row resolves under UMRK_PLATFORM_PATH, not APPS_PATH, so it
+           fails until the platform file exists even if APPS_PATH has one. */
         const jw_ra_core *release = core_of(catalog, "release_fe");
         check(release &&
                   jw_ra_catalog_resolve_frontend_path(catalog, release, got, sizeof(got)) == -1,
-              "APPS_PATH: a release row is -1 even if a file sits at its would-be path");
+              "release row is -1 before the platform frontend file exists");
     }
 
     /* The file the SD-card branch would find is not consulted when APPS_PATH
@@ -383,10 +437,90 @@ int main(void) {
         const jw_ra_core *plain = core_of(catalog, "pak_plain");
         check(plain && jw_ra_catalog_resolve_frontend_path(catalog, plain, got, sizeof(got)) == -1,
               "sdcard_root: a core without a frontend is -1");
+    }
+
+    /* --- Resolver: base release row under platform folder ----------------- */
+    {
+        char outside_dir[PATH_MAX], outside_sh[PATH_MAX], release_dir[PATH_MAX];
+        char release_sh[PATH_MAX], escape_leaf[PATH_MAX], escape_dir[PATH_MAX];
+        char internal_link[PATH_MAX];
+        path_join(outside_dir, root, "outside");
+        path_join(outside_sh, outside_dir, "retroarch.sh");
+        check(make_file(platform, "emulators/yabadabadoo", "retroarch.sh", 0755) == 0 &&
+                  make_file(platform, "emulators/yabadabadoo", "plain.sh", 0644) == 0 &&
+                  make_file(root, "outside", "retroarch.sh", 0755) == 0,
+              "release frontend fixture files");
+        path_join(release_dir, platform, "emulators/yabadabadoo/a-dir");
+        check(mkdir_p(release_dir) == 0 && chmod(release_dir, 0755) == 0,
+              "release directory fixture");
+        path_join(release_sh, platform, "emulators/yabadabadoo/retroarch.sh");
+        path_join(escape_leaf, platform, "emulators/yabadabadoo/escape.sh");
+        path_join(escape_dir, platform, "emulators/escape_dir");
+        path_join(internal_link, platform, "emulators/yabadabadoo/internal.sh");
+        check(symlink(outside_sh, escape_leaf) == 0 &&
+                  symlink(outside_dir, escape_dir) == 0 &&
+                  symlink(release_sh, internal_link) == 0,
+              "release symlink fixtures");
+
         const jw_ra_core *release = core_of(catalog, "release_fe");
+        path_join(want, platform, "emulators/yabadabadoo/retroarch.sh");
+        got[0] = 'x';
         check(release &&
-                  jw_ra_catalog_resolve_frontend_path(catalog, release, got, sizeof(got)) == -1,
-              "sdcard_root: a release row is -1");
+                  jw_ra_catalog_resolve_frontend_path(catalog, release, got, sizeof(got)) == 0 &&
+                  strcmp(got, want) == 0,
+              "release row resolves executable leaf-ra-1 frontend under UMRK_PLATFORM_PATH");
+
+        const jw_ra_core *internal = core_of(catalog, "release_symlink_internal");
+        path_join(want, platform, "emulators/yabadabadoo/internal.sh");
+        check(internal &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, internal, got, sizeof(got)) == 0 &&
+                  strcmp(got, want) == 0,
+              "release row allows a symlink staying inside the platform folder");
+
+        const jw_ra_core *rel_missing = core_of(catalog, "release_missing");
+        check(rel_missing &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, rel_missing, got, sizeof(got)) == -1,
+              "release row: missing file is -1");
+        const jw_ra_core *rel_noexec = core_of(catalog, "release_noexec");
+        check(rel_noexec &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, rel_noexec, got, sizeof(got)) == -1,
+              "release row: non-executable file is -1");
+        const jw_ra_core *rel_dir = core_of(catalog, "release_dir");
+        check(rel_dir &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, rel_dir, got, sizeof(got)) == -1,
+              "release row: directory is -1");
+        const jw_ra_core *rel_esc = core_of(catalog, "release_symlink_escape");
+        check(rel_esc &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, rel_esc, got, sizeof(got)) == -1,
+              "release row: leaf symlink outside platform folder is -1");
+        const jw_ra_core *rel_desc = core_of(catalog, "release_dir_escape");
+        check(rel_desc &&
+                  jw_ra_catalog_resolve_frontend_path(catalog, rel_desc, got, sizeof(got)) == -1,
+              "release row: directory symlink outside platform folder is -1");
+
+        /* Direct resolver guard against traversal or absolute frontend_path
+           even if a hand-built jw_ra_core bypasses the JSON loader. */
+        jw_ra_core crafted;
+        memset(&crafted, 0, sizeof(crafted));
+        crafted.frontend_path = (char *)"../outside/retroarch.sh";
+        check(jw_ra_catalog_resolve_frontend_path(catalog, &crafted, got, sizeof(got)) == -1,
+              "release row: direct resolver rejects .. traversal");
+        crafted.frontend_path = outside_sh;
+        check(jw_ra_catalog_resolve_frontend_path(catalog, &crafted, got, sizeof(got)) == -1,
+              "release row: direct resolver rejects absolute path");
+
+        /* Fallback to <sdcard>/.system/leaf/platforms/mac when env is unset. */
+        unsetenv("UMRK_PLATFORM_PATH");
+        unsetenv("SYSTEM_PATH");
+        check(make_file(sd, ".system/leaf/platforms/mac/emulators/yabadabadoo",
+                        "retroarch.sh", 0755) == 0,
+              "sdcard platform fallback fixture");
+        path_join(want, sd,
+                  ".system/leaf/platforms/mac/emulators/yabadabadoo/retroarch.sh");
+        check(jw_ra_catalog_resolve_frontend_path(catalog, release, got, sizeof(got)) == 0 &&
+                  strcmp(got, want) == 0,
+              "release row falls back to <sdcard>/.system/leaf/platforms/<id>");
+        setenv("UMRK_PLATFORM_PATH", platform, 1);
     }
 
     /* An empty APPS_PATH is no APPS_PATH. */
@@ -421,14 +555,17 @@ int main(void) {
         bare.sdcard_root = (char *)"";
         check(jw_ra_catalog_resolve_frontend_path(&bare, &core, got, sizeof(got)) == -1,
               "no APPS_PATH and an empty sdcard_root is -1");
+        unsetenv("UMRK_PLATFORM_PATH");
+        unsetenv("SYSTEM_PATH");
         core.provider = (char *)"";
         setenv("APPS_PATH", alt_apps, 1);
         check(jw_ra_catalog_resolve_frontend_path(&bare, &core, got, sizeof(got)) == -1,
-              "an empty provider is -1");
+              "empty provider with no platform root is -1 even when APPS_PATH is set");
         core.provider = NULL;
         check(jw_ra_catalog_resolve_frontend_path(&bare, &core, got, sizeof(got)) == -1,
-              "a NULL provider is -1");
+              "NULL provider with no platform root is -1 even when APPS_PATH is set");
         unsetenv("APPS_PATH");
+        setenv("UMRK_PLATFORM_PATH", platform, 1);
     }
 
     /* The frontend does not change how the core file itself resolves. */

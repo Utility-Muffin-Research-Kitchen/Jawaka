@@ -15,12 +15,11 @@
 #      that is cleared at startup (not exercised here; --daemon-only);
 #   5. inherited/daemon-environment account values never survive a launch;
 #   6. the password never appears in argv or the daemon log;
-#   7. with PLATFORM=mlp1, the DSperate pak (provider mlp1/DSperate.pak, id
-#      org.umrk.dsperate, scripts/run.sh) receives the snapshot only at
-#      pak_version >= 2.1.1 AND with its shipped ra-account-v1 record; 2.0.0,
-#      a missing record and a wrong record all receive nothing. Its second
-#      core, dsperate_tate, on the same run.sh, receives the snapshot from
-#      3.0.5 and nothing at 3.0.3.
+#   7. with PLATFORM=mlp1 and PLATFORM=rgdsplus, release-owned DSperate
+#      (emulators/dsperate/launch.sh, cores dsperate and dsperate_tate,
+#      no provider) receives the snapshot only with its shipped ra-account-v1
+#      record; a missing or wrong record receives nothing, and a leftover
+#      Apps/mlp1/DSperate.pak is skipped by discovery.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -338,102 +337,118 @@ expect_var "UMRK_RA_ACCOUNT_STATE" "invalid" "$RUNTIME/env-flycast.txt"
 ! has_var UMRK_RA_ACCOUNT_USERNAME "$RUNTIME/env-flycast.txt" ||
     fail "malformed account handed its credentials to the child"
 
-# 7. DSperate through the real launch path. Provider-bound content is scanned
-# from Apps/<PLATFORM>, so this phase runs the daemon as mlp1: the pak's
-# provider is then exactly mlp1/DSperate.pak, and the mac Spoof.pak (same
-# core id) is out of scope instead of colliding with it.
+# 7. Release-owned DSperate through the real launch path on both mlp1 and
+# rgdsplus, with a leftover Apps/mlp1/DSperate.pak on disk to confirm
+# discovery skips the dropped store package while the release binary runs.
 wait_child_done flycast
 stop_daemon
-DSPERATE="$APPS/mlp1/DSperate.pak"
-mkdir -p "$DSPERATE/scripts"
-cp "$FIXTURE" "$DSPERATE/scripts/run.sh"
-chmod 755 "$DSPERATE/scripts/run.sh"
-dsperate_manifest() { # pak_version
-    printf '%s\n' "{\"id\":\"org.umrk.dsperate\",\"name\":\"DSperate\",\"platform\":\"mlp1\",\"pak_version\":\"$1\",\"provides\":{\"schema\":1,\"systems\":[],\"system_extensions\":[{\"system_id\":\"DC\",\"add_alternate_cores\":[\"dsperate\"]}],\"cores\":[{\"id\":\"dsperate\",\"display_name\":\"DSperate\",\"type\":\"path\",\"path\":\"scripts/run.sh\",\"supports_menu\":false,\"supports_savestate\":false,\"supports_disk_control\":false}]}}" \
-        > "$DSPERATE/pak.json"
-}
-dsperate_manifest 2.1.1
-# Where DSperate-pak installs pak/ra-account-v1: the installed pak root.
-printf '%s\n' "standalone-ra-account-v1" > "$DSPERATE/ra-account-v1"
+mkdir -p "$EMU/dsperate" "$PRIMARY/Roms/NDS" "$PRIMARY/Images/NDS"
+cp "$FIXTURE" "$EMU/dsperate/launch.sh"
+chmod 755 "$EMU/dsperate/launch.sh"
+printf '%s\n' "standalone-ra-account-v1" > "$EMU/dsperate/ra-account-v1"
+printf 'rom\n' > "$PRIMARY/Roms/NDS/Smoke Game.nds"
+
+python3 - "$DEFAULTS" <<'CATALOG'
+import json, pathlib, sys
+defaults = pathlib.Path(sys.argv[1])
+def path_core(core_id, name, path):
+    return {"id": core_id, "display_name": name, "type": "path",
+            "libretro_name": None, "file_name": None, "config_folder": name,
+            "info_name": None, "path": path, "supports_menu": False,
+            "supports_savestate": False, "supports_disk_control": False,
+            "needs_swap": False, "status": "packaged"}
+cores = [path_core("flycast_standalone", "Flycast", "emulators/flycast/launch.sh"),
+         path_core("yabasanshiro", "YabaSanshiro", "emulators/yabasanshiro/launch.sh"),
+         path_core("dsperate", "DSperate", "emulators/dsperate/launch.sh"),
+         path_core("dsperate_tate", "DSperate TATE", "emulators/dsperate/launch.sh")]
+(defaults / "cores.json").write_text(json.dumps(
+    {"version": 2, "platform": "mac", "cores": cores}))
+def system(sid, name, exts, default, alts, rom_root):
+    return {"id": sid, "name": name, "patterns": [sid], "extensions": exts,
+            "archive_extensions": [], "archive_inner_extensions": exts,
+            "archive_mode": "pass_through", "file_names": [],
+            "ignore_file_names": [], "playlist_extensions": [],
+            "m3u_generation": "none", "default_core": default,
+            "alternate_cores": alts, "rom_root": rom_root,
+            "image_root": f"Images/{sid}", "bios_notes": []}
+(defaults / "systems.json").write_text(json.dumps(
+    {"version": 2, "platform": "mac", "systems": [
+        system("DC", "Dreamcast", ["cdi"], "flycast_standalone", [], "Roms/DC"),
+        system("NDS", "Nintendo DS", ["nds"], "dsperate", ["dsperate_tate"], "Roms/NDS"),
+        system("SATURN", "Saturn", ["iso"], "yabasanshiro", [], "Roms/SATURN")]}))
+CATALOG
+
+# A leftover store DSperate.pak on the card must be skipped by discovery.
+DSPERATE_PAK="$APPS/mlp1/DSperate.pak"
+mkdir -p "$DSPERATE_PAK/scripts"
+cp "$FIXTURE" "$DSPERATE_PAK/scripts/run.sh"
+chmod 755 "$DSPERATE_PAK/scripts/run.sh"
+printf '%s\n' '{"id":"org.umrk.dsperate","name":"DSperate","platform":"mlp1","pak_version":"3.0.5","provides":{"schema":1,"systems":[],"system_extensions":[{"system_id":"NDS","add_alternate_cores":["dsperate_leftover"]}],"cores":[{"id":"dsperate_leftover","display_name":"DSperate Leftover","type":"path","path":"scripts/run.sh","supports_menu":false,"supports_savestate":false,"supports_disk_control":false}]}}' \
+    > "$DSPERATE_PAK/pak.json"
+printf '%s\n' "standalone-ra-account-v1" > "$DSPERATE_PAK/ra-account-v1"
+
 db_sql "DELETE FROM settings WHERE key LIKE 'retroachievements%';
         INSERT INTO settings(key,value) VALUES ('retroachievements_user','$USER_NAME');
         INSERT INTO settings(key,value) VALUES ('retroachievements_pass','$PASS_VALUE');
         INSERT INTO settings(key,value) VALUES ('retroachievements_revision','3');"
 start_daemon mlp1
 
-dsperate_launch() {
-    rm -f "$RUNTIME/env-DSperate.pak.txt" "$RUNTIME/argv-DSperate.pak.txt"
-    launch_game DC "Roms/DC/Smoke Game.cdi" dsperate
-    wait_env_dump DSperate.pak
-    wait_child_done DSperate.pak
+dsperate_launch() { # core_id
+    rm -f "$RUNTIME/env-dsperate.txt" "$RUNTIME/argv-dsperate.txt"
+    launch_game NDS "Roms/NDS/Smoke Game.nds" "$1"
+    wait_env_dump dsperate
+    wait_child_done dsperate
 }
 
-# 7a. 2.1.1 with the shipped record: the full snapshot.
-dsperate_launch
-expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_USERNAME" "$USER_NAME" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_PASSWORD" "$PASS_VALUE" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_REVISION" "3" "$RUNTIME/env-DSperate.pak.txt"
-! has_var JAWAKA_CHEEVOS_USERNAME "$RUNTIME/env-DSperate.pak.txt" ||
-    fail "RetroArch credential channel reached DSperate"
-! grep -q "stale-inherited" "$RUNTIME/env-DSperate.pak.txt" ||
-    fail "inherited account values reached DSperate"
-! grep -qF "$PASS_VALUE" "$RUNTIME/argv-DSperate.pak.txt" ||
-    fail "password present in DSperate argv"
+# 7a. Release dsperate with the shipped record: the full snapshot.
+dsperate_launch dsperate
+expect_var "JAWAKA_GAME_CORE_ID" "dsperate" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_USERNAME" "$USER_NAME" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_PASSWORD" "$PASS_VALUE" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_REVISION" "3" "$RUNTIME/env-dsperate.txt"
+! has_var JAWAKA_CHEEVOS_USERNAME "$RUNTIME/env-dsperate.txt" ||
+    fail "RetroArch credential channel reached release DSperate"
+! grep -q "stale-inherited" "$RUNTIME/env-dsperate.txt" ||
+    fail "inherited account values reached release DSperate"
+! grep -qF "$PASS_VALUE" "$RUNTIME/argv-dsperate.txt" ||
+    fail "password present in release DSperate argv"
 
-# 7b. The record is missing: nothing.
-rm -f "$DSPERATE/ra-account-v1"
-dsperate_launch
-expect_no_account_vars "$RUNTIME/env-DSperate.pak.txt"
+# 7b. Release dsperate_tate on the same launcher: the full snapshot.
+dsperate_launch dsperate_tate
+expect_var "JAWAKA_GAME_CORE_ID" "dsperate_tate" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_USERNAME" "$USER_NAME" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_PASSWORD" "$PASS_VALUE" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_REVISION" "3" "$RUNTIME/env-dsperate.txt"
+! has_var JAWAKA_CHEEVOS_USERNAME "$RUNTIME/env-dsperate.txt" ||
+    fail "RetroArch credential channel reached release DSperate TATE"
+! grep -qF "$PASS_VALUE" "$RUNTIME/argv-dsperate.txt" ||
+    fail "password present in release DSperate TATE argv"
 
-# 7c. A record naming another contract: nothing.
-printf '%s\n' "standalone-ra-account-v2" > "$DSPERATE/ra-account-v1"
-dsperate_launch
-expect_no_account_vars "$RUNTIME/env-DSperate.pak.txt"
+# 7c. The record is missing: nothing.
+rm -f "$EMU/dsperate/ra-account-v1"
+dsperate_launch dsperate
+expect_no_account_vars "$RUNTIME/env-dsperate.txt"
 
-# 7d. The published 2.0.0 build, even with the record: nothing.
-printf '%s\n' "standalone-ra-account-v1" > "$DSPERATE/ra-account-v1"
-dsperate_manifest 2.0.0
-dsperate_launch
-expect_no_account_vars "$RUNTIME/env-DSperate.pak.txt"
+# 7d. A record naming another contract: nothing.
+printf '%s\n' "standalone-ra-account-v2" > "$EMU/dsperate/ra-account-v1"
+dsperate_launch dsperate
+expect_no_account_vars "$RUNTIME/env-dsperate.txt"
 
-# 7e. 3.0.5 adds the TATE core beside dsperate on the same run.sh. The
-# daemon restarts so the scan picks the second core up.
-dsperate_tate_manifest() { # pak_version
-    printf '%s\n' "{\"id\":\"org.umrk.dsperate\",\"name\":\"DSperate\",\"platform\":\"mlp1\",\"pak_version\":\"$1\",\"provides\":{\"schema\":1,\"systems\":[],\"system_extensions\":[{\"system_id\":\"DC\",\"add_alternate_cores\":[\"dsperate\",\"dsperate_tate\"]}],\"cores\":[{\"id\":\"dsperate\",\"display_name\":\"DSperate\",\"type\":\"path\",\"path\":\"scripts/run.sh\",\"supports_menu\":false,\"supports_savestate\":false,\"supports_disk_control\":false},{\"id\":\"dsperate_tate\",\"display_name\":\"DSperate TATE\",\"type\":\"path\",\"path\":\"scripts/run.sh\",\"supports_menu\":false,\"supports_savestate\":false,\"supports_disk_control\":false}]}}" \
-        > "$DSPERATE/pak.json"
-}
-dsperate_tate_launch() {
-    rm -f "$RUNTIME/env-DSperate.pak.txt" "$RUNTIME/argv-DSperate.pak.txt"
-    launch_game DC "Roms/DC/Smoke Game.cdi" dsperate_tate
-    wait_env_dump DSperate.pak
-    wait_child_done DSperate.pak
-}
+# 7e. Valid record restored on rgdsplus: release dsperate still authorized.
+printf '%s\n' "standalone-ra-account-v1" > "$EMU/dsperate/ra-account-v1"
 stop_daemon
-dsperate_tate_manifest 3.0.5
-start_daemon mlp1
-dsperate_tate_launch
-expect_var "JAWAKA_GAME_CORE_ID" "dsperate_tate" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_USERNAME" "$USER_NAME" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_PASSWORD" "$PASS_VALUE" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_REVISION" "3" "$RUNTIME/env-DSperate.pak.txt"
-! has_var JAWAKA_CHEEVOS_USERNAME "$RUNTIME/env-DSperate.pak.txt" ||
-    fail "RetroArch credential channel reached DSperate TATE"
-! grep -qF "$PASS_VALUE" "$RUNTIME/argv-DSperate.pak.txt" ||
-    fail "password present in DSperate TATE argv"
-
-# 7f. A 3.0.3 manifest declaring the TATE core: nothing for it, while plain
-# dsperate keeps its 2.1.1 floor on the same install.
-dsperate_tate_manifest 3.0.3
-dsperate_tate_launch
-expect_var "JAWAKA_GAME_CORE_ID" "dsperate_tate" "$RUNTIME/env-DSperate.pak.txt"
-expect_no_account_vars "$RUNTIME/env-DSperate.pak.txt"
-dsperate_launch
-expect_var "JAWAKA_GAME_CORE_ID" "dsperate" "$RUNTIME/env-DSperate.pak.txt"
-expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-DSperate.pak.txt"
+start_daemon rgdsplus
+dsperate_launch dsperate
+expect_var "JAWAKA_GAME_CORE_ID" "dsperate" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_VERSION" "1" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_STATE" "configured" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_USERNAME" "$USER_NAME" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_PASSWORD" "$PASS_VALUE" "$RUNTIME/env-dsperate.txt"
+expect_var "UMRK_RA_ACCOUNT_REVISION" "3" "$RUNTIME/env-dsperate.txt"
 
 ! grep -qF "$PASS_VALUE" "$LOG" || fail "password present in daemon log"
 
