@@ -2281,14 +2281,6 @@ msgstr "정보"
 msgid "Install"
 msgstr "설치"
 
-#: internal/settings/settings.c
-msgid "Install Again"
-msgstr "다시 설치"
-
-#: internal/settings/settings.c
-msgid "Install Leaf %s?"
-msgstr "Leaf %s을(를) 설치할까요?"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %.120s"
 msgstr "설치 취소됨: %.120s"
@@ -2296,10 +2288,6 @@ msgstr "설치 취소됨: %.120s"
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %s"
 msgstr "설치 취소됨: %s"
-
-#: internal/settings/settings.c
-msgid "Install in progress"
-msgstr "설치 진행 중"
 
 #: internal/settings/storage_ui.c
 msgid "Install the matching Leaf system update before checking this card on your device."
@@ -2348,10 +2336,6 @@ msgstr "설치된 테마가 메인 SD 카드에 없습니다"
 #: cmd/jawaka-launcher/main.c
 msgid "Installed version: %s"
 msgstr "설치된 버전: %s"
-
-#: internal/settings/settings.c
-msgid "Installing"
-msgstr "설치 중"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Installing Pak Rat app"
@@ -2480,10 +2464,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "최근 업데이트: %s"
-
-#: internal/settings/settings.c
-msgid "Last: %s"
-msgstr "최근: %s"
 
 #: internal/settings/settings.c
 msgid "Later"
@@ -3326,10 +3306,6 @@ msgid "Pick at least one game"
 msgstr "게임을 하나 이상 선택하세요."
 
 #: internal/settings/settings.c
-msgid "Pick installed Leaf %s again?"
-msgstr "설치된 Leaf %s을(를) 다시 선택할까요?"
-
-#: internal/settings/settings.c
 msgid "Pick older Leaf %s?"
 msgstr "이전 버전 Leaf %s을(를) 선택할까요?"
 
@@ -3456,10 +3432,6 @@ msgstr "Menu를 다시 누르세요"
 #: cmd/jawaka-launcher/main.c
 msgid "Previous page"
 msgstr "이전 페이지"
-
-#: internal/settings/settings.c
-msgid "Primary Slot"
-msgstr "메인 슬롯"
 
 #: cmd/jawaka-menu/main.c
 msgid "Profile"
@@ -5361,10 +5333,6 @@ msgstr "고정을 해제했습니다."
 msgid "Unsafe stock update trigger: %s"
 msgstr "안전하지 않은 기본 펌웨어 업데이트 트리거: %s"
 
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "지원되지 않음"
-
 #: internal/update/update.c
 msgid "Unsupported stock update method for %s"
 msgstr "%s에 지원되지 않는 기본 펌웨어 업데이트 방식"
@@ -5538,6 +5506,158 @@ msgid "Update status unavailable"
 msgstr "업데이트 상태를 확인할 수 없음"
 
 #: internal/update/update.c
+msgid "xylem %s is available"
+msgstr "xylem %s 사용 가능"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s are available"
+msgstr "Leaf %s 및 xylem %s 사용 가능"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "xylem %s 사용 가능합니다. 업데이트 후 Leaf %s을(를) 다시 확인하세요."
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf와 xylem이 최신 상태입니다"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "이 기기에 대한 릴리스가 아직 없습니다"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "Leaf %s 선택됨(xylem %s 포함)"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s에는 더 최신 버전의 xylem이 필요합니다"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s에는 더 최신 버전의 Leaf가 필요합니다"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s은(는) 이 xylem에서 사용하기에 너무 오래된 버전입니다"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "이 카드는 xylem 업데이트를 받을 수 없습니다. 받으려면 카드를 다시 플래시하세요."
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "xylem 업데이트가 아직 시험 적용 중입니다. 재시작한 뒤 다시 확인하세요."
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "Leaf를 다시 설치하거나 이전 버전으로 되돌리려면 먼저 xylem을 업데이트하세요"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "업데이트 다운로드 중"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "업데이트 다운로드 및 확인 완료"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "xylem %s 설치됨"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Leaf %s 및 xylem %s 설치됨"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "xylem %s이(가) 거부되었습니다. 카드의 xylem.log에서 이유를 확인하세요."
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s이(가) 시작되지 않아 이전 버전으로 복원되었습니다"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s이(가) 아직 설치되지 않았습니다. 재시작해서 다시 시도하세요."
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "xylem %s이(가) 설치되지 않았습니다"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "Leaf %s이(가) 설치되지 않았습니다: 파일이 손상되었습니다"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "Leaf %s이(가) 설치되지 않았습니다. 카드의 xylem.log에서 이유를 확인하세요."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s을(를) 설치할까요?\n\n설치를 위해 기기가 재시작됩니다. 몇 분 정도 걸립니다. 전원을 켜 둔 상태로 유지하세요."
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "xylem %s을(를) 설치할까요?\n\n설치를 위해 기기가 재시작됩니다. 몇 분 정도 걸립니다. 전원을 켜 둔 상태로 유지하세요."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Leaf %s 및 xylem %s을(를) 설치할까요?\n\n설치를 위해 기기가 재시작됩니다. 몇 분 정도 걸립니다. 전원을 켜 둔 상태로 유지하세요."
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "업데이트 요청이 올바르지 않습니다"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "이 xylem에서는 이전 버전의 Leaf로 되돌릴 수 없습니다. 먼저 xylem을 업데이트하세요."
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "재시작을 기다리는 업데이트가 이미 있습니다"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "업데이트 경로가 너무 깁니다"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "LEAF 드라이브에 접근할 수 없습니다"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "다운로드한 업데이트 파일이 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "업데이트 파일을 LEAF 드라이브에 저장할 수 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "LEAF 드라이브에 업데이트를 기록할 수 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "이전 업데이트 파일을 옮길 수 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "설치 요청을 쓸 수 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "업데이트를 LEAF 드라이브로 옮길 수 없습니다"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "LEAF 드라이브에 업데이트 저장을 완료할 수 없습니다"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf가 기기를 재시작할 수 없어 아무것도 설치되지 않았습니다"
+
+#: internal/update/update.c
 msgid "Update temporary path is too long"
 msgstr "업데이트 임시 경로가 너무 깁니다"
 
@@ -5626,12 +5746,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "버전 %s은(는) Leaf %s 이상이 필요합니다."
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr "버전 %s에는 Leaf v%s이(가) 필요합니다 — 설정에서 Leaf를 업데이트하세요."
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "버전 %s에는 Leaf v%s이(가) 필요합니다. 시스템 업데이트에서 받으세요."
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"

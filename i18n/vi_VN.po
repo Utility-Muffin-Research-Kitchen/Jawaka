@@ -2272,14 +2272,6 @@ msgstr "Thông tin"
 msgid "Install"
 msgstr "Cài đặt"
 
-#: internal/settings/settings.c
-msgid "Install Again"
-msgstr ""
-
-#: internal/settings/settings.c
-msgid "Install Leaf %s?"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %.120s"
 msgstr ""
@@ -2287,10 +2279,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Install cancelled: %s"
 msgstr "Đã hủy cài đặt: %s"
-
-#: internal/settings/settings.c
-msgid "Install in progress"
-msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Install the matching Leaf system update before checking this card on your device."
@@ -2339,10 +2327,6 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "Installed version: %s"
 msgstr "Phiên bản hiện tại: %s"
-
-#: internal/settings/settings.c
-msgid "Installing"
-msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Installing Pak Rat app"
@@ -2471,10 +2455,6 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Last update: %s"
 msgstr "Cập nhật lần cuối: %s"
-
-#: internal/settings/settings.c
-msgid "Last: %s"
-msgstr ""
 
 #: internal/settings/settings.c
 msgid "Later"
@@ -3317,10 +3297,6 @@ msgid "Pick at least one game"
 msgstr ""
 
 #: internal/settings/settings.c
-msgid "Pick installed Leaf %s again?"
-msgstr ""
-
-#: internal/settings/settings.c
 msgid "Pick older Leaf %s?"
 msgstr ""
 
@@ -3447,10 +3423,6 @@ msgstr "Nhấn Menu thêm lần nữa"
 #: cmd/jawaka-launcher/main.c
 msgid "Previous page"
 msgstr "Trang trước"
-
-#: internal/settings/settings.c
-msgid "Primary Slot"
-msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "Profile"
@@ -5352,10 +5324,6 @@ msgstr ""
 msgid "Unsafe stock update trigger: %s"
 msgstr ""
 
-#: internal/settings/settings.c
-msgid "Unsupported"
-msgstr "Không hỗ trợ"
-
 #: internal/update/update.c
 msgid "Unsupported stock update method for %s"
 msgstr ""
@@ -5529,6 +5497,158 @@ msgid "Update status unavailable"
 msgstr "Không lấy được trạng thái cập nhật"
 
 #: internal/update/update.c
+msgid "xylem %s is available"
+msgstr "Đã có bản cập nhật xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s are available"
+msgstr "Đã có bản cập nhật Leaf %s và xylem %s"
+
+#: internal/update/update.c
+msgid "xylem %s is available. Check again after it for Leaf %s."
+msgstr "Đã có bản cập nhật xylem %s. Hãy kiểm tra lại sau khi cập nhật để tải Leaf %s."
+
+#: internal/update/update.c
+msgid "Leaf and xylem are up to date"
+msgstr "Leaf và xylem đều đang ở bản mới nhất"
+
+#: internal/update/update.c
+msgid "No releases for this device yet"
+msgstr "Chưa có bản phát hành nào cho thiết bị này"
+
+#: internal/update/update.c
+msgid "Leaf %s selected, with xylem %s"
+msgstr "Đã chọn Leaf %s kèm theo xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s needs a newer xylem"
+msgstr "Leaf %s cần bản xylem mới hơn"
+
+#: internal/update/update.c
+msgid "xylem %s needs a newer Leaf"
+msgstr "xylem %s cần bản Leaf mới hơn"
+
+#: internal/update/update.c
+msgid "Leaf %s is too old for this xylem"
+msgstr "Leaf %s quá cũ đối với bản xylem này"
+
+#: internal/update/update.c
+msgid "This card can't take xylem updates. Flash it again to get them."
+msgstr "Thẻ nhớ này không thể nhận cập nhật xylem. Hãy ghi lại ảnh hệ thống lên thẻ để hỗ trợ."
+
+#: internal/update/update.c
+msgid "An xylem update is still on trial. Restart, then check again."
+msgstr "Một bản cập nhật xylem vẫn đang chạy thử. Hãy khởi động lại máy rồi kiểm tra lại."
+
+#: internal/update/update.c
+msgid "Update xylem first to reinstall Leaf or go back to an older one"
+msgstr "Hãy cập nhật xylem trước để cài lại Leaf hoặc hạ xuống phiên bản cũ hơn"
+
+#: internal/update/update.c
+msgid "Downloading the update"
+msgstr "Đang tải bản cập nhật"
+
+#: internal/update/update.c
+msgid "Update downloaded and checked"
+msgstr "Đã tải xong và kiểm tra bản cập nhật"
+
+#: internal/update/update.c
+msgid "xylem %s installed"
+msgstr "Đã cài đặt xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s and xylem %s installed"
+msgstr "Đã cài đặt Leaf %s và xylem %s"
+
+#: internal/update/update.c
+msgid "xylem %s was refused. xylem.log on the card says why."
+msgstr "xylem %s đã bị từ chối. Xem tệp xylem.log trên thẻ nhớ để biết lý do."
+
+#: internal/update/update.c
+msgid "xylem %s didn't start, so the one before it is back"
+msgstr "xylem %s không khởi động được nên máy đã khôi phục bản trước đó"
+
+#: internal/update/update.c
+msgid "xylem %s isn't installed yet. Restart to try again."
+msgstr "xylem %s chưa được cài đặt. Hãy khởi động lại máy để thử lại."
+
+#: internal/update/update.c
+msgid "xylem %s wasn't installed"
+msgstr "Chưa cài đặt được xylem %s"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed: its file was damaged"
+msgstr "Chưa cài đặt được Leaf %s: tệp cài đặt bị hỏng"
+
+#: internal/update/update.c
+msgid "Leaf %s wasn't installed. xylem.log on the card says why."
+msgstr "Chưa cài đặt được Leaf %s. Xem tệp xylem.log trên thẻ nhớ để biết lý do."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Cài đặt Leaf %s?\n\nMáy sẽ khởi động lại để cài đặt. Quá trình này mất vài phút. Đừng tắt nguồn máy."
+
+#: internal/settings/settings.c
+msgid "Install xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Cài đặt xylem %s?\n\nMáy sẽ khởi động lại để cài đặt. Quá trình này mất vài phút. Đừng tắt nguồn máy."
+
+#: internal/settings/settings.c
+msgid "Install Leaf %s and xylem %s?\n\nThe device restarts to install it. That takes a few minutes. Leave it on."
+msgstr "Cài đặt Leaf %s và xylem %s?\n\nMáy sẽ khởi động lại để cài đặt. Quá trình này mất vài phút. Đừng tắt nguồn máy."
+
+#: internal/update/update.c
+msgid "The update request isn't valid"
+msgstr "Yêu cầu cập nhật không hợp lệ"
+
+#: internal/update/update.c
+msgid "This xylem can't go back to an older Leaf. Update xylem first."
+msgstr "Bản xylem này không thể hạ xuống Leaf cũ hơn. Hãy cập nhật xylem trước."
+
+#: internal/update/update.c
+msgid "An update is already waiting for a restart"
+msgstr "Đã có bản cập nhật đang chờ khởi động lại"
+
+#: internal/update/update.c
+msgid "The update path is too long"
+msgstr "Đường dẫn tệp cập nhật quá dài"
+
+#: internal/update/update.c
+msgid "Couldn't reach the LEAF drive"
+msgstr "Không thể truy cập ổ đĩa LEAF"
+
+#: internal/update/update.c
+msgid "The downloaded update file is missing"
+msgstr "Không tìm thấy tệp cập nhật đã tải về"
+
+#: internal/update/update.c
+msgid "Couldn't save the update file to the LEAF drive"
+msgstr "Không thể lưu tệp cập nhật vào ổ đĩa LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't record the update on the LEAF drive"
+msgstr "Không thể ghi nhận bản cập nhật trên ổ đĩa LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't move older update files out of the way"
+msgstr "Không thể di chuyển các tệp cập nhật cũ đi chỗ khác"
+
+#: internal/update/update.c
+msgid "Couldn't write the install request"
+msgstr "Không thể ghi yêu cầu cài đặt"
+
+#: internal/update/update.c
+msgid "Couldn't move the update to the LEAF drive"
+msgstr "Không thể chuyển bản cập nhật sang ổ đĩa LEAF"
+
+#: internal/update/update.c
+msgid "Couldn't finish saving the update to the LEAF drive"
+msgstr "Không thể hoàn tất việc lưu bản cập nhật vào ổ đĩa LEAF"
+
+#: internal/update/update.c
+msgid "Leaf couldn't restart the device, so nothing was installed"
+msgstr "Leaf không thể khởi động lại máy nên chưa có gì được cài đặt"
+
+#: internal/update/update.c
 msgid "Update temporary path is too long"
 msgstr ""
 
@@ -5617,12 +5737,8 @@ msgid "Version %s needs Leaf %s or newer."
 msgstr "Phiên bản %s yêu cầu Leaf %s hoặc mới hơn."
 
 #: cmd/jawaka-launcher/main.c
-msgid "Version %s needs Leaf v%s. To get it, copy a newer Leaf zip to the LEAF drive and restart."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Version %s requires Leaf v%s — update Leaf in Settings to get it."
-msgstr ""
+msgid "Version %s needs Leaf v%s. Get it in System Update."
+msgstr "Phiên bản %s cần Leaf v%s. Hãy tải trong Cập nhật hệ thống."
 
 #: cmd/jawaka-launcher/main.c
 msgid "Version: %s"
