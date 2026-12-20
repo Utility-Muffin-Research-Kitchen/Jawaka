@@ -28,6 +28,11 @@
 /* A route PulseAudio refused (it may start after jawakad) is tried again this
    often. */
 #define JW_XYLEM_ROUTE_RETRY_MS 2000LL
+/* PulseAudio, 3 s at most: a stuck one would otherwise hold each call for
+   libpulse's 30 s (xylem 2026-12-20). KILL, since pactl takes a TERM like
+   Ctrl-C and exits 0 with nothing done. */
+#define JW_XYLEM_PACTL "timeout -s KILL 3 pactl"
+#define JW_XYLEM_PACTL_SH "pactl() { timeout -s KILL 3 pactl \"$@\"; }; "
 
 static long long jw__xylem_monotonic_ms(void) {
     struct timespec ts;
@@ -333,8 +338,10 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
 static int jw__xylem_route_sink(const char *sink) {
     char cmd[1024];
     snprintf(cmd, sizeof(cmd),
+             JW_XYLEM_PACTL_SH
              "s=%s; exec 2>/dev/null; "
-             "if [ \"$(pactl get-default-sink)\" != \"$s\" ]; then "
+             "cur=$(pactl get-default-sink) || exit 1; "
+             "if [ \"$cur\" != \"$s\" ]; then "
              "v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
              "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); "
              "[ -z \"$v\" ] || pactl set-sink-volume \"$s\" \"$v%%\"; "
@@ -499,7 +506,7 @@ unsigned jw_mlp1_xylem_audio_retry(void) {
     }
     if (s_xylem_refused_volume >= 0) {
         char cmd[96];
-        snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
+        snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
                  s_xylem_refused_volume);
         (void)jw__xylem_shell(cmd);
         s_xylem_refused_volume = -1;
@@ -525,7 +532,7 @@ void jw_mlp1_xylem_audio_reconcile(const char *reason) {
 }
 
 bool jw_mlp1_xylem_sink_open(void) {
-    FILE *fp = popen("pactl list short sinks 2>/dev/null", "r");
+    FILE *fp = popen(JW_XYLEM_PACTL " list short sinks 2>/dev/null", "r");
     if (!fp) {
         return false;
     }
