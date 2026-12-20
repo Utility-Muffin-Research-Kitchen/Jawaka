@@ -11,7 +11,6 @@
 #include "internal/launcher/ra_account.h"
 
 #include <limits.h>
-#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -899,50 +898,48 @@ static void test_env_guard(void) {
     expect(env_is_absent(), "out-of-range state exports nothing");
 }
 
-static void db_exec(const char *db_path, const char *statement) {
-    sqlite3 *db = NULL;
-    if (sqlite3_open(db_path, &db) != SQLITE_OK ||
-        sqlite3_exec(db, statement, NULL, NULL, NULL) != SQLITE_OK) {
-        fprintf(stderr, "ra-account-launch-test: fixture SQL failed\n");
-        exit(1);
-    }
-    sqlite3_close(db);
-}
-
 /* The daemon path end to end short of fork(): stored rows -> the one launch
    resolve -> the child environment an authorized target receives. */
 static void test_env_from_store(void) {
     char db[PATH_MAX];
     jw_ra_account a;
 
-    /* A legacy pair whose revision cannot be written. */
-    snprintf(db, sizeof(db), "%s/ensure-fails.db", root);
+    /* A stored pair without a revision row is invalid and carries no credentials. */
+    snprintf(db, sizeof(db), "%s/no-revision.db", root);
     if (jw_db_set_setting(db, "retroachievements_user", "player-one") != 0 ||
         jw_db_set_setting(db, "retroachievements_pass", "correct horse") != 0) {
         fprintf(stderr, "ra-account-launch-test: could not seed the store\n");
         exit(1);
     }
-    db_exec(db,
-            "CREATE TRIGGER ra_revision_write_fails BEFORE INSERT ON settings "
-            "WHEN NEW.key = 'retroachievements_revision' "
-            "BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;");
     jw_db_resolve_ra_account_handoff(db, &a);
     seed_stale_env();
     jw_ra_account_prepare_standalone_env(&a, true);
-    expect(env_is_verdict("unreadable"),
-           "store: failed legacy revision write hands off unreadable, no credentials");
+    expect(env_is_verdict("invalid"),
+           "store: pair without revision hands off invalid, no credentials");
     jw_ra_account_apply_retroarch_env(&a);
     expect(!getenv("JAWAKA_CHEEVOS_USERNAME") && !getenv("JAWAKA_CHEEVOS_PASSWORD"),
-           "store: failed legacy revision write gives RetroArch nothing");
+           "store: pair without revision gives RetroArch nothing");
 
-    /* The same pair once the write can happen: revision 1. */
-    db_exec(db, "DROP TRIGGER ra_revision_write_fails;");
+    /* Saving through the checked writer assigns revision 1 and hands off configured. */
+    long long rev = 0;
+    expect(jw_db_save_ra_account(db, "player-one", "correct horse", &rev) == 0 &&
+           rev == 1,
+           "store: save assigns revision 1");
     jw_db_resolve_ra_account_handoff(db, &a);
     jw_ra_account_prepare_standalone_env(&a, true);
     expect(getenv(JW_RA_ACCOUNT_ENV_REVISION) &&
            strcmp(getenv(JW_RA_ACCOUNT_ENV_REVISION), "1") == 0 &&
-           strcmp(getenv(JW_RA_ACCOUNT_ENV_STATE), "configured") == 0,
-           "store: legacy pair hands off revision 1 once written");
+           strcmp(getenv(JW_RA_ACCOUNT_ENV_STATE), "configured") == 0 &&
+           strcmp(getenv(JW_RA_ACCOUNT_ENV_USERNAME), "player-one") == 0 &&
+           strcmp(getenv(JW_RA_ACCOUNT_ENV_PASSWORD), "correct horse") == 0,
+           "store: saved account hands off configured revision 1");
+    jw_ra_account_apply_retroarch_env(&a);
+    expect(getenv("JAWAKA_CHEEVOS_USERNAME") &&
+           strcmp(getenv("JAWAKA_CHEEVOS_USERNAME"), "player-one") == 0 &&
+           getenv("JAWAKA_CHEEVOS_PASSWORD") &&
+           strcmp(getenv("JAWAKA_CHEEVOS_PASSWORD"), "correct horse") == 0,
+           "store: saved account gives RetroArch credentials");
+    jw_ra_account_clear_retroarch_env();
 
     /* A malformed existing revision row. */
     if (jw_db_set_setting(db, "retroachievements_revision", "+7") != 0) exit(1);

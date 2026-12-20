@@ -871,6 +871,10 @@ game-meta-test: | $(BUILD)/bin
 library-metadata-ipc-smoke:
 	scripts/library-metadata-ipc-smoke.sh
 
+.PHONY: old-library-ipc-smoke
+old-library-ipc-smoke:
+	scripts/old-library-ipc-smoke.sh
+
 .PHONY: title-order-test
 title-order-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/title-order-test \
@@ -944,8 +948,8 @@ rumble-settings-test: | $(BUILD)/bin
 	$(BUILD)/bin/rumble-settings-test
 
 ra-account-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -Dsqlite3_close=jw_test_sqlite3_close \
-		-Dsqlite3_step=jw_test_sqlite3_step -o $(BUILD)/bin/ra-account-test \
+	$(CC) $(CFLAGS_COMMON) -Dsqlite3_step=jw_test_sqlite3_step \
+		-o $(BUILD)/bin/ra-account-test \
 		internal/db/ra_account_test.c internal/db/db.c internal/db/relocation.c \
 		internal/storage/sources.c $(LDLIBS_COMMON)
 	$(BUILD)/bin/ra-account-test

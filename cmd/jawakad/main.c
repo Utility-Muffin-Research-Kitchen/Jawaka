@@ -19114,8 +19114,8 @@ int main(int argc, char *argv[]) {
     }
 #endif
     /* Storage health before the DB: a launcher card that is already read-only
-       must still reach the warning and repair UI, without migrations, discovery
-       writes or a restart loop. */
+       must still reach the warning and repair UI, without discovery writes or
+       a restart loop. */
     jw__storage_health_refresh(&state);
     {
         char reason[JW_STORAGE_REASON_MAX];
@@ -19127,32 +19127,55 @@ int main(int argc, char *argv[]) {
         }
     }
     jw__log_card_keys(&state);
-    bool db_opened = jw_db_open(state.db_path, &state.db) == 0;
-    if (db_opened && jw_db_apply_schema(state.db) != 0) {
-        if (!state.storage_db_read_only) {
-            jw_log_error("could not open or initialize sqlite database: %s", state.db_path);
-            jw__cleanup(&state);
-            return 1;
+    bool use_memory_fallback = false;
+    if (!state.storage_db_read_only) {
+        char moved_to[PATH_MAX];
+        int set_aside = jw_db_set_aside_old(state.db_path, moved_to, sizeof(moved_to));
+        if (set_aside == 1) {
+            jw_log_warn("storage: old library database moved to %s; starting fresh",
+                        moved_to);
+        } else if (set_aside < 0) {
+            jw_log_error("storage: old library database at %s could not be moved aside; "
+                         "showing an empty library", state.db_path);
+            use_memory_fallback = true;
         }
-        jw_log_warn("storage: library schema could not be checked on a read-only card; "
-                    "continuing without migrations");
-    } else if (!db_opened) {
-        if (!state.storage_db_read_only) {
-            jw_log_error("could not open or initialize sqlite database: %s", state.db_path);
-            jw__cleanup(&state);
-            return 1;
+    } else if (jw_db_is_old(state.db_path)) {
+        jw_log_warn("storage: old library database at %s cannot be moved on a read-only card; "
+                    "showing an empty library", state.db_path);
+        use_memory_fallback = true;
+    }
+    bool db_opened = false;
+    if (!use_memory_fallback) {
+        db_opened = jw_db_open(state.db_path, &state.db) == 0;
+        if (db_opened && jw_db_apply_schema(state.db) != 0) {
+            if (!state.storage_db_read_only) {
+                jw_log_error("could not open or initialize sqlite database: %s", state.db_path);
+                jw__cleanup(&state);
+                return 1;
+            }
+            jw_log_warn("storage: library schema could not be checked on a read-only card; "
+                        "continuing without migrations");
+        } else if (!db_opened) {
+            if (!state.storage_db_read_only) {
+                jw_log_error("could not open or initialize sqlite database: %s", state.db_path);
+                jw__cleanup(&state);
+                return 1;
+            }
+            if (state.db) {
+                jw_db_close(state.db);
+                state.db = NULL;
+            }
+            jw_log_warn("storage: library database unreadable on a read-only card; "
+                        "showing an empty library");
+            use_memory_fallback = true;
         }
-        if (state.db) {
-            jw_db_close(state.db);
-            state.db = NULL;
-        }
+    }
+    if (use_memory_fallback) {
         if (jw_db_open(":memory:", &state.db) != 0 || jw_db_apply_schema(state.db) != 0) {
             jw_log_error("could not open a fallback library database");
             jw__cleanup(&state);
             return 1;
         }
-        jw_log_warn("storage: library database unreadable on a read-only card; "
-                    "showing an empty library");
     }
     /* Before the first frame and boot resume, so both see the right card's rows.
        Hotplug and rescans reconcile at the start of their scan instead. */

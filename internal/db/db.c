@@ -7,20 +7,20 @@
 #include "internal/storage/sources.h"
 
 #include <ctype.h>
-#include <fcntl.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
-#include <unistd.h>
+#include <sys/stat.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 #define JW_DB_SCHEMA_VERSION 6
-/* Development builds briefly stamped the additive hidden_roms table as v7. No
-   release shipped it, and every released Jawaka refuses a newer version, so
-   such a library returns to v6. */
-#define JW_DB_UNRELEASED_VERSION 7
 
 #define JW_VISIBLE_GAME(table) \
     "NOT EXISTS (SELECT 1 FROM hidden_roms h WHERE h.source_id=" table ".source_id " \
@@ -31,12 +31,13 @@
 #define JW_LISTED_GAME(table) \
     JW_VISIBLE_GAME(table) "AND NOT jw_source_hidden(" table ".source_id) "
 
-/* An additive v6 table: older releases open the library and ignore it. */
-#define JW_HIDDEN_TABLE_SQL(schema) \
-    "CREATE TABLE IF NOT EXISTS " schema "hidden_roms (" \
-    "source_id TEXT NOT NULL,rom_relpath TEXT NOT NULL," \
-    "member TEXT NOT NULL DEFAULT ''," \
-    "PRIMARY KEY(source_id,rom_relpath,member));"
+static const char *kHiddenSchemaSql =
+    "CREATE TABLE IF NOT EXISTS hidden_roms (\n"
+    "    source_id   TEXT NOT NULL,\n"
+    "    rom_relpath TEXT NOT NULL,\n"
+    "    member      TEXT NOT NULL DEFAULT '',\n"
+    "    PRIMARY KEY (source_id, rom_relpath, member)\n"
+    ");\n";
 
 static void jw__fill_game_entry(sqlite3_stmt *stmt, jw_game_entry *out);
 static int jw__write_error(sqlite3 *db);
@@ -166,8 +167,36 @@ static const char *kSchemaSql =
     ");\n"
     "\n"
     "CREATE INDEX IF NOT EXISTS pakrat_installs_install_path_idx\n"
-    "    ON pakrat_installs(install_path);\n"
-    "PRAGMA user_version = 6;\n";
+    "    ON pakrat_installs(install_path);\n";
+
+/* A string of its own: a C compiler only has to take 4095 characters in one. */
+static const char *kPakratServiceSchemaSql =
+    "CREATE TABLE IF NOT EXISTS pakrat_service_metadata (\n"
+    "    store_id        TEXT PRIMARY KEY,\n"
+    "    install_path    TEXT NOT NULL,\n"
+    "    package_id      TEXT NOT NULL,\n"
+    "    display_name    TEXT NOT NULL,\n"
+    "    has_service     INTEGER NOT NULL CHECK (has_service IN (0,1)),\n"
+    "    service_id      TEXT NOT NULL,\n"
+    "    state_root      TEXT NOT NULL,\n"
+    "    revoke_json     TEXT NOT NULL,\n"
+    "    retained_json   TEXT NOT NULL,\n"
+    "    validated_at    TEXT NOT NULL\n"
+    ");\n"
+    "\n"
+    "CREATE TABLE IF NOT EXISTS pakrat_pending_uninstalls (\n"
+    "    store_id        TEXT PRIMARY KEY,\n"
+    "    source_id       TEXT NOT NULL,\n"
+    "    install_path    TEXT NOT NULL,\n"
+    "    package_id      TEXT NOT NULL,\n"
+    "    display_name    TEXT NOT NULL,\n"
+    "    has_service     INTEGER NOT NULL CHECK (has_service IN (0,1)),\n"
+    "    service_id      TEXT NOT NULL,\n"
+    "    state_root      TEXT NOT NULL,\n"
+    "    revoke_json     TEXT NOT NULL,\n"
+    "    retained_json   TEXT NOT NULL,\n"
+    "    created_at      TEXT NOT NULL\n"
+    ");\n";
 
 /* Gives each survivor its losers' favorites, recents, settings and playtime, then deletes
    the losers. The map table holds (loser, winner). UPDATE OR IGNORE keeps a survivor's
@@ -301,469 +330,189 @@ static int jw__table_has_column(sqlite3 *db, const char *table,
     return step == SQLITE_ROW || step == SQLITE_DONE ? 0 : -1;
 }
 
-static int jw__ensure_apps_min_leaf_version(sqlite3 *db) {
-    int present = 0;
-    if (jw__table_has_column(db, "apps", "min_leaf_version",
-                             &present) != 0) {
-        return -1;
+bool jw_db_is_old(const char *db_path) {
+    if (!db_path || !db_path[0]) {
+        return false;
     }
-    if (present) {
-        return 0;
-    }
-
-    char *error = NULL;
-    int rc = sqlite3_exec(
-        db, "ALTER TABLE apps ADD COLUMN min_leaf_version TEXT;",
-        NULL, NULL, &error);
-    if (rc == SQLITE_OK) {
-        sqlite3_free(error);
-        return 0;
+    struct stat st;
+    if (stat(db_path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size == 0) {
+        return false;
     }
 
-    /* Two launcher processes can discover the absent column concurrently.
-       If the other connection won the ALTER race, the end state is already
-       correct and this call remains idempotent. */
-    int now_present = 0;
-    if (jw__table_has_column(db, "apps", "min_leaf_version",
-                             &now_present) == 0 &&
-        now_present) {
-        sqlite3_free(error);
-        return 0;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (db) {
+            sqlite3_close(db);
+        }
+        return false;
     }
-    fprintf(stderr, "sqlite apps min_leaf_version migration failed: %s\n",
-            error ? error : sqlite3_errmsg(db));
-    sqlite3_free(error);
-    return -1;
+    sqlite3_busy_timeout(db, 0);
+
+    bool old = false;
+    int version = 0;
+    if (jw__schema_version(db, &version) == 0) {
+        if (version >= 1 && version <= 5) {
+            old = true;
+        } else if (version == JW_DB_SCHEMA_VERSION) {
+            static const struct {
+                const char *table;
+                const char *column;
+            } required[] = {
+                { "apps", "min_leaf_version" },
+                { "pakrat_installs", "commit_token" },
+                { "pakrat_installs", "source_id" },
+                { "pakrat_installs", "kind" },
+            };
+            for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
+                int present = 0;
+                if (jw__table_has_column(db, required[i].table,
+                                         required[i].column, &present) != 0) {
+                    old = false;
+                    break;
+                }
+                if (!present) {
+                    old = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    sqlite3_close(db);
+    return old;
 }
 
-static int jw__ensure_pakrat_commit_token(sqlite3 *db) {
-    if (jw__exec(
-            db,
-            "CREATE TABLE IF NOT EXISTS pakrat_installs ("
-            "store_id TEXT PRIMARY KEY,version TEXT NOT NULL,"
-            "platform TEXT NOT NULL,source_id TEXT NOT NULL DEFAULT 'primary',"
-            "install_path TEXT NOT NULL,"
-            "artifact_sha256 TEXT NOT NULL,installed_at TEXT NOT NULL,"
-            "commit_token TEXT,"
-            "kind TEXT NOT NULL DEFAULT 'app' CHECK(kind IN ('app','theme')));"
-            "CREATE INDEX IF NOT EXISTS pakrat_installs_install_path_idx "
-            "ON pakrat_installs(install_path);") != 0) {
-        return -1;
+/* Returns 1 if path exists (any entry type), 0 if absent, -1 on stat error. */
+static int jw__path_probe(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) == 0) {
+        return 1;
     }
-    static const struct {
-        const char *column;
-        const char *alter_sql;
-    } columns[] = {
-        {"commit_token",
-         "ALTER TABLE pakrat_installs ADD COLUMN commit_token TEXT;"},
-        {"source_id",
-         "ALTER TABLE pakrat_installs ADD COLUMN source_id TEXT NOT NULL "
-         "DEFAULT 'primary';"},
-        /* Pak Rat themes. Every row written before this column existed is an
-           app or content pak, which is what the default says. */
-        {"kind",
-         "ALTER TABLE pakrat_installs ADD COLUMN kind TEXT NOT NULL "
-         "DEFAULT 'app' CHECK(kind IN ('app','theme'));"},
-    };
-    for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); i++) {
-        int present = 0;
-        if (jw__table_has_column(db, "pakrat_installs", columns[i].column,
-                                 &present) != 0) {
-            return -1;
-        }
-        if (present) {
-            continue;
-        }
-        char *error = NULL;
-        int rc = sqlite3_exec(db, columns[i].alter_sql, NULL, NULL, &error);
-        int now_present = 0;
-        if (rc != SQLITE_OK &&
-            (jw__table_has_column(db, "pakrat_installs", columns[i].column,
-                                  &now_present) != 0 ||
-             !now_present)) {
-            fprintf(stderr, "sqlite pakrat %s migration failed: %s\n",
-                    columns[i].column,
-                    error ? error : sqlite3_errmsg(db));
-            sqlite3_free(error);
-            return -1;
-        }
-        sqlite3_free(error);
-    }
-    return jw__exec(
-        db,
-        "CREATE TABLE IF NOT EXISTS pakrat_service_metadata ("
-        "store_id TEXT PRIMARY KEY,install_path TEXT NOT NULL,"
-        "package_id TEXT NOT NULL,display_name TEXT NOT NULL,"
-        "has_service INTEGER NOT NULL CHECK(has_service IN (0,1)),"
-        "service_id TEXT NOT NULL,state_root TEXT NOT NULL,"
-        "revoke_json TEXT NOT NULL,retained_json TEXT NOT NULL,"
-        "validated_at TEXT NOT NULL);"
-        "CREATE TABLE IF NOT EXISTS pakrat_pending_uninstalls ("
-        "store_id TEXT PRIMARY KEY,source_id TEXT NOT NULL,"
-        "install_path TEXT NOT NULL,package_id TEXT NOT NULL,"
-        "display_name TEXT NOT NULL,"
-        "has_service INTEGER NOT NULL CHECK(has_service IN (0,1)),"
-        "service_id TEXT NOT NULL,state_root TEXT NOT NULL,"
-        "revoke_json TEXT NOT NULL,retained_json TEXT NOT NULL,"
-        "created_at TEXT NOT NULL);");
+    return errno == ENOENT ? 0 : -1;
 }
 
-static int jw__backup_before_v6(sqlite3 *db) {
-    const char *path = sqlite3_db_filename(db, "main");
-    if (!path || !path[0] || strcmp(path, ":memory:") == 0) {
-        return 0;
-    }
-    if (sqlite3_wal_checkpoint_v2(db, "main", SQLITE_CHECKPOINT_FULL,
-                                  NULL, NULL) != SQLITE_OK) {
+static int jw__append_suffix(const char *base, const char *suffix,
+                             char *out, size_t out_size) {
+    size_t base_len = strlen(base);
+    size_t suffix_len = strlen(suffix);
+    if (base_len >= out_size || suffix_len >= out_size - base_len) {
         return -1;
     }
-    char backup_path[PATH_MAX];
-    char temp_path[PATH_MAX];
-    if (snprintf(backup_path, sizeof(backup_path), "%s.v5-backup", path) >=
-            (int)sizeof(backup_path) ||
-        snprintf(temp_path, sizeof(temp_path), "%s.tmp", backup_path) >=
-            (int)sizeof(temp_path)) {
-        return -1;
-    }
-    unlink(temp_path);
-    sqlite3 *dest = NULL;
-    if (sqlite3_open(temp_path, &dest) != SQLITE_OK) {
-        if (dest) sqlite3_close(dest);
-        return -1;
-    }
-    sqlite3_backup *backup = sqlite3_backup_init(dest, "main", db, "main");
-    int rc = backup ? sqlite3_backup_step(backup, -1) : SQLITE_ERROR;
-    if (backup) {
-        int finish_rc = sqlite3_backup_finish(backup);
-        if (rc == SQLITE_DONE) rc = finish_rc;
-    }
-    if (sqlite3_close(dest) != SQLITE_OK || rc != SQLITE_OK) {
-        unlink(temp_path);
-        return -1;
-    }
-    int fd = open(temp_path, O_RDONLY);
-    if (fd < 0 || fsync(fd) != 0) {
-        if (fd >= 0) close(fd);
-        unlink(temp_path);
-        return -1;
-    }
-    close(fd);
-    if (rename(temp_path, backup_path) != 0) {
-        unlink(temp_path);
-        return -1;
-    }
-    char directory[PATH_MAX];
-    if (snprintf(directory, sizeof(directory), "%s", backup_path) >=
-        (int)sizeof(directory)) {
-        return -1;
-    }
-    char *slash = strrchr(directory, '/');
-    if (slash) {
-        *slash = '\0';
-        if (!directory[0]) snprintf(directory, sizeof(directory), "%s", "/");
-    } else {
-        snprintf(directory, sizeof(directory), "%s", ".");
-    }
-    int dir_fd = open(directory, O_RDONLY);
-    if (dir_fd < 0 || fsync(dir_fd) != 0) {
-        if (dir_fd >= 0) close(dir_fd);
-        return -1;
-    }
-    close(dir_fd);
+    memcpy(out, base, base_len);
+    memcpy(out + base_len, suffix, suffix_len + 1u);
     return 0;
 }
 
-static const char *jw__relative_under_root(const char *path, const char *root) {
-    if (!path || !root || !path[0] || !root[0]) return NULL;
-    size_t len = strlen(root);
-    return strncmp(path, root, len) == 0 && path[len] == '/' ? path + len + 1 : NULL;
-}
-
-static const char *jw__legacy_mlp1_rom_relative(const char *path) {
-    static const char *roots[] = {
-        "/mnt/sdcard/Roms/",
-        "/media/sdcard1/Roms/",
-    };
-    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
-        size_t len = strlen(roots[i]);
-        if (strncmp(path, roots[i], len) == 0) return path + len;
+int jw_db_set_aside_old(const char *db_path, char *moved_to, size_t moved_to_size) {
+    if (moved_to && moved_to_size > 0) {
+        moved_to[0] = '\0';
     }
-    return NULL;
-}
+    if (!db_path || !db_path[0]) {
+        return 0;
+    }
+    if (!jw_db_is_old(db_path)) {
+        return 0;
+    }
 
-static const jw_storage_source *jw__unique_source_for_legacy_rom(
-    const jw_storage_source_list *sources, const char *path,
-    const char **out_relative) {
-    const jw_storage_source *match = NULL;
-    const char *relative = NULL;
-    if (!sources || !path || path[0] != '/') return NULL;
-    for (int i = 0; i < sources->count; i++) {
-        const jw_storage_source *source = &sources->sources[i];
-        const char *candidate = jw__relative_under_root(path, source->roms_path);
-        if (!candidate && source->root_abs[0] &&
-            strcmp(source->root_abs, source->root) != 0) {
-            char roms_abs[JW_STORAGE_PATH_MAX];
-            if (snprintf(roms_abs, sizeof(roms_abs), "%s/Roms",
-                         source->root_abs) < (int)sizeof(roms_abs)) {
-                candidate = jw__relative_under_root(path, roms_abs);
+    static const char *const kSidecars[] = { "-journal", "-wal", "-shm" };
+    enum { kSidecarCount = 3 };
+    _Static_assert(sizeof(kSidecars) / sizeof(kSidecars[0]) == kSidecarCount,
+                   "sidecar count must match array length");
+
+    char src_side[kSidecarCount][PATH_MAX];
+    bool side_present[kSidecarCount] = { false, false, false };
+    for (int i = 0; i < kSidecarCount; i++) {
+        if (jw__append_suffix(db_path, kSidecars[i],
+                              src_side[i], sizeof(src_side[i])) != 0) {
+            return -1;
+        }
+        int probe = jw__path_probe(src_side[i]);
+        if (probe < 0) {
+            return -1;
+        }
+        side_present[i] = probe == 1;
+    }
+
+    char dest[PATH_MAX];
+    char dst_side[kSidecarCount][PATH_MAX];
+    size_t dest_len = 0;
+    bool found_slot = false;
+    for (int n = 1; n <= 99; n++) {
+        int len = n == 1
+            ? snprintf(dest, sizeof(dest), "%s.pre-1.0", db_path)
+            : snprintf(dest, sizeof(dest), "%s.pre-1.0.%d", db_path, n);
+        if (len < 0 || (size_t)len >= sizeof(dest)) {
+            return -1;
+        }
+        if (moved_to && (size_t)len >= moved_to_size) {
+            return -1;
+        }
+        int probe = jw__path_probe(dest);
+        if (probe < 0) {
+            return -1;
+        }
+        if (probe == 1) {
+            continue;
+        }
+        bool side_taken = false;
+        for (int i = 0; i < kSidecarCount; i++) {
+            if (jw__append_suffix(dest, kSidecars[i],
+                                  dst_side[i], sizeof(dst_side[i])) != 0) {
+                return -1;
+            }
+            int sprobe = jw__path_probe(dst_side[i]);
+            if (sprobe < 0) {
+                return -1;
+            }
+            if (sprobe == 1) {
+                side_taken = true;
+                break;
             }
         }
-        if (candidate) {
-            if (match) return NULL;
-            match = source;
-            relative = candidate;
-        }
-    }
-    if (match && out_relative) *out_relative = relative;
-    return match;
-}
-
-static void jw__legacy_image_identity(const char *image_path,
-                                      const jw_storage_source *source,
-                                      char *kind, size_t kind_size,
-                                      char *relative, size_t relative_size) {
-    kind[0] = '\0';
-    relative[0] = '\0';
-    if (!image_path || !image_path[0]) return;
-    const char *rel = NULL;
-    const char *resolved_kind = NULL;
-    if (strncmp(image_path, "Images/", 7) == 0) {
-        resolved_kind = "images";
-        rel = image_path + 7;
-    } else if (strncmp(image_path, "Roms/", 5) == 0) {
-        resolved_kind = "roms";
-        rel = image_path + 5;
-    } else if (image_path[0] != '/') {
-        resolved_kind = "source";
-        rel = image_path;
-    } else if (source &&
-               (rel = jw__relative_under_root(image_path,
-                                              source->images_path)) != NULL) {
-        resolved_kind = "images";
-    } else if (source &&
-               (rel = jw__relative_under_root(image_path,
-                                              source->roms_path)) != NULL) {
-        resolved_kind = "roms";
-    } else if (source &&
-               (rel = jw__relative_under_root(image_path, source->root)) != NULL) {
-        resolved_kind = "source";
-    } else if ((rel = strstr(image_path, "/Images/")) != NULL) {
-        resolved_kind = "images";
-        rel += 8;
-    } else if ((rel = strstr(image_path, "/Roms/")) != NULL) {
-        resolved_kind = "roms";
-        rel += 6;
-    }
-    if (resolved_kind && rel && jw_storage_relative_path_valid(rel)) {
-        snprintf(kind, kind_size, "%s", resolved_kind);
-        snprintf(relative, relative_size, "%s", rel);
-    }
-}
-
-static int jw__prepare_v6_identity_map(sqlite3 *db) {
-    if (jw__exec(db,
-        "DROP TABLE IF EXISTS temp._v6_identity;"
-        "CREATE TEMP TABLE _v6_identity("
-        "old_id INTEGER PRIMARY KEY,source_id TEXT NOT NULL,"
-        "rom_relpath TEXT NOT NULL,image_root_kind TEXT,image_relpath TEXT);") != 0) {
-        return -1;
-    }
-    jw_storage_source_list sources;
-    bool have_sources = jw_storage_sources_resolve(NULL, &sources) == 0;
-    sqlite3_stmt *read = NULL;
-    sqlite3_stmt *write = NULL;
-    if (sqlite3_prepare_v2(db,
-            "SELECT id,rom_path,COALESCE(image_path,'') FROM games ORDER BY id;",
-            -1, &read, NULL) != SQLITE_OK ||
-        sqlite3_prepare_v2(db,
-            "INSERT INTO _v6_identity VALUES(?,?,?,?,?);",
-            -1, &write, NULL) != SQLITE_OK) {
-        sqlite3_finalize(read);
-        sqlite3_finalize(write);
-        return -1;
-    }
-    int status = 0;
-    int step = SQLITE_ROW;
-    while ((step = sqlite3_step(read)) == SQLITE_ROW) {
-        int old_id = sqlite3_column_int(read, 0);
-        const char *rom_path = (const char *)sqlite3_column_text(read, 1);
-        const char *image_path = (const char *)sqlite3_column_text(read, 2);
-        const char *source_id = NULL;
-        const char *rom_relpath = NULL;
-        const jw_storage_source *source = NULL;
-        if (rom_path && strncmp(rom_path, "Roms/", 5) == 0) {
-            source_id = "primary";
-            rom_relpath = rom_path + 5;
-            if (have_sources) source = jw_storage_sources_find_by_id(&sources, source_id);
-        } else if (rom_path &&
-                   (rom_relpath = jw__legacy_mlp1_rom_relative(rom_path)) != NULL) {
-            source_id = "secondary_sd";
-            if (have_sources) source = jw_storage_sources_find_by_id(&sources, source_id);
-        } else if (rom_path && have_sources &&
-                   (source = jw__unique_source_for_legacy_rom(
-                       &sources, rom_path, &rom_relpath)) != NULL) {
-            source_id = source->id;
-        }
-        if (!source_id || !rom_relpath ||
-            !jw_storage_relative_path_valid(rom_relpath)) {
-            status = -1;
-            break;
-        }
-        char image_kind[16];
-        char image_relative[JW_STORAGE_PATH_MAX];
-        jw__legacy_image_identity(image_path, source, image_kind,
-                                  sizeof(image_kind), image_relative,
-                                  sizeof(image_relative));
-        sqlite3_reset(write);
-        sqlite3_bind_int(write, 1, old_id);
-        sqlite3_bind_text(write, 2, source_id, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(write, 3, rom_relpath, -1, SQLITE_TRANSIENT);
-        if (image_kind[0]) {
-            sqlite3_bind_text(write, 4, image_kind, -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(write, 5, image_relative, -1, SQLITE_TRANSIENT);
-        } else {
-            sqlite3_bind_null(write, 4);
-            sqlite3_bind_null(write, 5);
-        }
-        if (sqlite3_step(write) != SQLITE_DONE) {
-            status = -1;
+        if (!side_taken) {
+            dest_len = (size_t)len;
+            found_slot = true;
             break;
         }
     }
-    if (step != SQLITE_DONE && status == 0) status = -1;
-    sqlite3_finalize(read);
-    sqlite3_finalize(write);
-    return status;
-}
-
-static int jw__migrate_to_v6(sqlite3 *db) {
-    static const char *begin_sql =
-        "PRAGMA foreign_keys = OFF;"
-        "BEGIN IMMEDIATE;"
-        "DROP TRIGGER IF EXISTS games_ai;"
-        "DROP TRIGGER IF EXISTS games_ad;"
-        "DROP TRIGGER IF EXISTS games_au;"
-        "DROP TABLE IF EXISTS games_fts;"
-        "CREATE TABLE games_v6 ("
-        " id INTEGER PRIMARY KEY,"
-        " system TEXT NOT NULL,"
-        " name TEXT NOT NULL,"
-        " source_id TEXT NOT NULL,"
-        " rom_relpath TEXT NOT NULL,"
-        " rom_path TEXT NOT NULL,"
-        " image_root_kind TEXT CHECK (image_root_kind IN ('images','roms','source')),"
-        " image_relpath TEXT,"
-        " image_path TEXT,"
-        " last_played INTEGER,"
-        " playtime_s INTEGER NOT NULL DEFAULT 0,"
-        " UNIQUE(source_id, rom_relpath)"
-        ");"
-        "INSERT OR IGNORE INTO games_v6 "
-        "(id,system,name,source_id,rom_relpath,rom_path,image_root_kind,image_relpath,"
-        " image_path,last_played,playtime_s) "
-        "SELECT g.id,g.system,g.name,i.source_id,i.rom_relpath,g.rom_path,"
-        "i.image_root_kind,i.image_relpath,g.image_path,g.last_played,g.playtime_s "
-        "FROM games g JOIN _v6_identity i ON i.old_id=g.id ORDER BY g.id;"
-        "CREATE TEMP TABLE _game_id_map AS "
-        "SELECT i.old_id,new.id AS new_id FROM _v6_identity i "
-        "JOIN games_v6 new ON new.source_id=i.source_id "
-        "AND new.rom_relpath=i.rom_relpath;"
-        "UPDATE games_v6 SET "
-        " playtime_s=(SELECT COALESCE(SUM(g.playtime_s),0) FROM games g "
-        "             JOIN _game_id_map m ON m.old_id=g.id WHERE m.new_id=games_v6.id),"
-        " last_played=(SELECT MAX(g.last_played) FROM games g "
-        "              JOIN _game_id_map m ON m.old_id=g.id WHERE m.new_id=games_v6.id);";
-    static const char *finish_sql =
-        "CREATE TEMP TABLE _game_settings_v6 AS "
-        "SELECT m.new_id AS game_id,s.key,s.value,s.updated_at FROM game_settings s "
-        "JOIN _game_id_map m ON m.old_id=s.game_id "
-        "WHERE NOT EXISTS (SELECT 1 FROM game_settings newer "
-        " JOIN _game_id_map nm ON nm.old_id=newer.game_id "
-        " WHERE nm.new_id=m.new_id AND newer.key=s.key "
-        " AND (newer.updated_at>s.updated_at OR "
-        "     (newer.updated_at=s.updated_at AND newer.game_id>s.game_id)));"
-        "DELETE FROM game_settings;"
-        "INSERT INTO game_settings SELECT * FROM _game_settings_v6;"
-        "INSERT OR IGNORE INTO favorites(kind,target_id,added_at) "
-        "SELECT 'game',m.new_id,MAX(f.added_at) FROM favorites f "
-        "JOIN _game_id_map m ON m.old_id=f.target_id WHERE f.kind='game' "
-        "GROUP BY m.new_id;"
-        "DELETE FROM favorites WHERE kind='game' AND target_id NOT IN "
-        "(SELECT DISTINCT new_id FROM _game_id_map);"
-        "DELETE FROM favorites WHERE kind='game' AND target_id IN "
-        "(SELECT old_id FROM _game_id_map WHERE old_id!=new_id);"
-        "CREATE TEMP TABLE _recents_v6 AS "
-        "SELECT 'game' kind,m.new_id target_id,r.last_opened,r.duration_s "
-        "FROM recents r "
-        "JOIN _game_id_map m ON m.old_id=r.target_id WHERE r.kind='game' "
-        "AND NOT EXISTS (SELECT 1 FROM recents newer "
-        " JOIN _game_id_map nm ON nm.old_id=newer.target_id "
-        " WHERE newer.kind='game' AND nm.new_id=m.new_id "
-        " AND (newer.last_opened>r.last_opened OR "
-        "     (newer.last_opened=r.last_opened AND newer.target_id>r.target_id)));"
-        "DELETE FROM recents WHERE kind='game';"
-        "INSERT INTO recents SELECT * FROM _recents_v6;"
-        "DROP TABLE games;"
-        "ALTER TABLE games_v6 RENAME TO games;"
-        "CREATE INDEX games_rom_path_idx ON games(rom_path);"
-        "CREATE INDEX games_image_path_idx ON games(image_path);"
-        "CREATE VIRTUAL TABLE games_fts USING fts5("
-        " name,system,content='games',content_rowid='id');"
-        "CREATE TRIGGER games_ai AFTER INSERT ON games BEGIN "
-        " INSERT INTO games_fts(rowid,name,system) VALUES(new.id,new.name,new.system); END;"
-        "CREATE TRIGGER games_ad AFTER DELETE ON games BEGIN "
-        " INSERT INTO games_fts(games_fts,rowid,name,system) "
-        " VALUES('delete',old.id,old.name,old.system); END;"
-        "CREATE TRIGGER games_au AFTER UPDATE ON games BEGIN "
-        " INSERT INTO games_fts(games_fts,rowid,name,system) "
-        " VALUES('delete',old.id,old.name,old.system);"
-        " INSERT INTO games_fts(rowid,name,system) VALUES(new.id,new.name,new.system); END;"
-        "INSERT INTO games_fts(games_fts) VALUES('rebuild');"
-        "PRAGMA user_version = 6;"
-        "COMMIT;"
-        "PRAGMA foreign_keys = ON;";
-    if (jw__prepare_v6_identity_map(db) != 0 ||
-        jw__backup_before_v6(db) != 0) {
+    if (!found_slot) {
         return -1;
     }
-    if (jw__exec(db, begin_sql) != 0 || jw__exec(db, finish_sql) != 0) {
-        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
-        sqlite3_exec(db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
+
+    /* Move sidecars first and put them back if the library itself cannot be
+       renamed. Use rename() only because FAT and exFAT do not support links. */
+    bool side_moved[kSidecarCount] = { false, false, false };
+    for (int i = 0; i < kSidecarCount; i++) {
+        if (!side_present[i]) {
+            continue;
+        }
+        if (rename(src_side[i], dst_side[i]) != 0) {
+            if (errno == ENOENT) {
+                continue;
+            }
+            for (int j = 0; j < i; j++) {
+                if (side_moved[j]) {
+                    (void)rename(dst_side[j], src_side[j]);
+                }
+            }
+            return -1;
+        }
+        side_moved[i] = true;
+    }
+
+    if (rename(db_path, dest) != 0) {
+        for (int i = 0; i < kSidecarCount; i++) {
+            if (side_moved[i]) {
+                (void)rename(dst_side[i], src_side[i]);
+            }
+        }
         return -1;
     }
-    sqlite3_stmt *check = NULL;
-    if (sqlite3_prepare_v2(db, "PRAGMA foreign_key_check;", -1, &check, NULL) != SQLITE_OK) {
-        return -1;
+
+    if (moved_to && moved_to_size > 0) {
+        memcpy(moved_to, dest, dest_len + 1u);
     }
-    int rc = sqlite3_step(check);
-    sqlite3_finalize(check);
-    return rc == SQLITE_DONE ? 0 : -1;
-}
-
-/* A library from an older release gains hidden_roms on its first writable
-   open. On a card that is already read-only this connection gets an empty
-   temporary table instead, so browse and visibility reads still work. */
-static int jw__visibility_table(sqlite3 *db) {
-    if (sqlite3_exec(db, JW_HIDDEN_TABLE_SQL("main.") "DROP TABLE IF EXISTS temp.hidden_roms;",
-                     NULL, NULL, NULL) == SQLITE_OK) return 0;
-    if (sqlite3_db_readonly(db, "main") != 1) return -1;
-    return sqlite3_exec(db, JW_HIDDEN_TABLE_SQL("temp."), NULL, NULL, NULL) == SQLITE_OK ? 0 : -1;
-}
-
-/* Only a library that predates the table needs it here; a fresh or unrelated
-   file has no games table and is left to jw_db_apply_schema. This runs before
-   the busy timeout, so a writer holding the library (a scan) never adds a wait
-   to the caller's own query; that only happens on a writable card, where
-   jawakad's startup schema has already added the table. */
-static void jw__ensure_visibility_table(sqlite3 *db) {
-    sqlite3_stmt *stmt = NULL;
-    bool missing = sqlite3_prepare_v2(db, "SELECT EXISTS(SELECT 1 FROM main.sqlite_master "
-                                      "WHERE type='table' AND name='games') AND NOT EXISTS("
-                                      "SELECT 1 FROM main.sqlite_master WHERE type='table' "
-                                      "AND name='hidden_roms');", -1, &stmt, NULL) == SQLITE_OK &&
-                   sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0);
-    sqlite3_finalize(stmt);
-    if (missing) (void)jw__visibility_table(db);
+    return 1;
 }
 
 typedef struct {
@@ -859,19 +608,18 @@ int jw_db_open(const char *path, sqlite3 **out) {
        SQLite file. Without a busy timeout a write that collides with another
        connection's lock (e.g. a favorite/recent write during a daemon scan)
        fails immediately with SQLITE_BUSY. Wait briefly instead. */
-    jw__ensure_visibility_table(*out);
     sqlite3_busy_timeout(*out, 2000);
     return 0;
 }
 
-/* Additive tables at the current version: no games-schema change and no
-   migration/backup cycle, so every released Jawaka still opens the library. */
+/* New tables added later at schema version 6 go here with CREATE TABLE IF NOT
+   EXISTS. user_version stays at 6 because released Jawakas refuse any higher
+   number, so people can still go back to an older Leaf release. */
 static int jw__apply_additive(sqlite3 *db) {
-    return jw__ensure_apps_min_leaf_version(db) == 0 &&
-                   jw__ensure_pakrat_commit_token(db) == 0 &&
-                   jw__exec(db, kRelocationSchemaSql) == 0 &&
-                   jw__exec(db, kCardsSchemaSql) == 0
-               ? jw__visibility_table(db)
+    return jw__exec(db, kRelocationSchemaSql) == 0 &&
+           jw__exec(db, kCardsSchemaSql) == 0 &&
+           jw__exec(db, kHiddenSchemaSql) == 0
+               ? 0
                : -1;
 }
 
@@ -883,25 +631,19 @@ int jw_db_apply_schema(sqlite3 *db) {
     if (jw__schema_version(db, &version) != 0) {
         return -1;
     }
-    if (version == JW_DB_UNRELEASED_VERSION) {
-        if (jw__exec(db, "PRAGMA user_version = 6;") != 0) {
-            return -1;
-        }
-        version = JW_DB_SCHEMA_VERSION;
-    }
-    if (version > JW_DB_SCHEMA_VERSION) {
-        return -1;
-    }
     if (version == JW_DB_SCHEMA_VERSION) {
         return jw__apply_additive(db);
     }
-    if (version > 0 && jw__migrate_to_v6(db) != 0) {
+    if (version != 0) {
         return -1;
     }
-    if (version == 0 && jw__exec(db, "PRAGMA foreign_keys = ON;") != 0) {
+    if (jw__exec(db, "PRAGMA foreign_keys = ON;") != 0 ||
+        jw__exec(db, kSchemaSql) != 0 ||
+        jw__exec(db, kPakratServiceSchemaSql) != 0 ||
+        jw__apply_additive(db) != 0) {
         return -1;
     }
-    return jw__exec(db, kSchemaSql) == 0 ? jw__apply_additive(db) : -1;
+    return jw__exec(db, "PRAGMA user_version = 6;");
 }
 
 void jw_db_close(sqlite3 *db) {
@@ -2747,8 +2489,8 @@ static int jw__ra_read_raw(sqlite3_stmt *stmt, const char *key,
 int jw_db_resolve_ra_account(const char *db_path, jw_ra_account *out) {
     if (!db_path || !out) return -1;
     out->state = JW_RA_ACCOUNT_UNREADABLE;
-    out->user[0] = '\0';
-    out->pass[0] = '\0';
+    memset(out->user, 0, sizeof(out->user));
+    memset(out->pass, 0, sizeof(out->pass));
     out->revision = 0;
 
     sqlite3 *db = NULL;
@@ -2806,14 +2548,14 @@ int jw_db_resolve_ra_account(const char *db_path, jw_ra_account *out) {
     if (user_present && pass_present) {
         if (user_bytes > JW_RA_USERNAME_MAX || pass_bytes > JW_RA_PASSWORD_MAX ||
             jw_ra_credentials_check_values(user, pass) != JW_RA_CREDENTIALS_OK ||
-            revision_bad) {
+            !revision_ok) {
             out->state = JW_RA_ACCOUNT_INVALID;
             return 0;
         }
         out->state = JW_RA_ACCOUNT_CONFIGURED;
         snprintf(out->user, sizeof(out->user), "%s", user);
         snprintf(out->pass, sizeof(out->pass), "%s", pass);
-        out->revision = revision_ok ? revision : 0; /* 0: legacy, init once */
+        out->revision = revision;
         return 0;
     }
     if (user_present != pass_present) {
@@ -2929,89 +2671,6 @@ int jw_db_clear_ra_account(const char *db_path, long long *revision_out) {
     return jw__ra_write_account(db_path, "", "", revision_out);
 }
 
-int jw_db_ensure_ra_account_revision(const char *db_path,
-                                     long long *revision_out) {
-    if (!db_path || !revision_out) return -1;
-
-    sqlite3 *db = NULL;
-    if (jw_db_open(db_path, &db) != 0) return -1;
-    if (jw_db_apply_schema(db) != 0) {
-        jw_db_close(db);
-        return -1;
-    }
-
-    static const char *select_sql = "SELECT value FROM settings WHERE key = ?;";
-    static const char *upsert_sql =
-        "INSERT INTO settings (key, value) VALUES (?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
-    sqlite3_stmt *select_stmt = NULL;
-    sqlite3_stmt *upsert_stmt = NULL;
-    if (sqlite3_prepare_v2(db, select_sql, -1, &select_stmt, NULL) != SQLITE_OK ||
-        sqlite3_prepare_v2(db, upsert_sql, -1, &upsert_stmt, NULL) != SQLITE_OK) {
-        sqlite3_finalize(select_stmt);
-        sqlite3_finalize(upsert_stmt);
-        jw_db_close(db);
-        return -1;
-    }
-
-    int result = -1;
-    if (sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK)
-        goto out;
-    {
-        char user[JW_RA_USERNAME_MAX + 8];
-        char pass[JW_RA_PASSWORD_MAX + 8];
-        int have_user = jw__ra_read_raw(select_stmt, JW_RA_USER_KEY,
-                                        user, sizeof(user), &(int){0});
-        int have_pass = jw__ra_read_raw(select_stmt, JW_RA_PASS_KEY,
-                                        pass, sizeof(pass), &(int){0});
-        long long cur = 0;
-        int rev_state = jw__ra_read_current_revision(db, select_stmt, &cur);
-        if (have_user < 0 || have_pass < 0 || rev_state < 0)
-            goto rollback;
-        if (have_user != 1 || !user[0] || have_pass != 1 || !pass[0]) {
-            /* No legacy pair: nothing to initialize. */
-            if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK)
-                goto rollback;
-            result = 1;
-            goto out;
-        }
-        if (rev_state == 1) {
-            /* Another writer already initialized it, or it never lacked one. */
-            if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK)
-                goto rollback;
-            *revision_out = cur;
-            result = 0;
-            goto out;
-        }
-        char rev_text[32];
-        int have_rev = jw__ra_read_raw(select_stmt, JW_RA_REVISION_KEY,
-                                       rev_text, sizeof(rev_text), &(int){0});
-        if (have_rev < 0) goto rollback;
-        if (have_rev == 1) {
-            /* Present but malformed: do not guess a repair; the resolver
-               reports the pair INVALID until the next explicit save. */
-            if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK)
-                goto rollback;
-            result = 1;
-            goto out;
-        }
-        if (jw__ra_upsert(upsert_stmt, JW_RA_REVISION_KEY, "1") != 0)
-            goto rollback;
-        if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK)
-            goto rollback;
-        *revision_out = 1;
-        result = 0;
-    }
-    goto out;
-rollback:
-    sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
-out:
-    sqlite3_finalize(select_stmt);
-    sqlite3_finalize(upsert_stmt);
-    jw_db_close(db);
-    return result;
-}
-
 /* Replace whatever *out holds with a credential-free verdict. */
 static void jw__ra_account_verdict(jw_ra_account *out,
                                    jw_ra_account_state state) {
@@ -3027,25 +2686,9 @@ void jw_db_resolve_ra_account_handoff(const char *db_path, jw_ra_account *out) {
         jw__ra_account_verdict(out, JW_RA_ACCOUNT_UNREADABLE);
         return;
     }
-    if (out->state != JW_RA_ACCOUNT_CONFIGURED || out->revision > 0) return;
-
-    /* A legacy pair: the counter must exist before the first handoff. */
-    long long revision = 0;
-    int ensured = jw_db_ensure_ra_account_revision(db_path, &revision);
-    if (ensured < 0) {
-        /* Could not read or write the counter: never guess one. */
-        jw__ra_account_verdict(out, JW_RA_ACCOUNT_UNREADABLE);
-        return;
-    }
-    /* A save can commit before or after revision initialization. Never attach
-       its counter to credentials from the earlier legacy read: read the whole
-       account again, even when initialization succeeded. */
-    if (jw_db_resolve_ra_account(db_path, out) != 0) {
-        jw__ra_account_verdict(out, JW_RA_ACCOUNT_UNREADABLE);
-        return;
-    }
-    if (out->state == JW_RA_ACCOUNT_CONFIGURED && out->revision <= 0)
+    if (out->state == JW_RA_ACCOUNT_CONFIGURED && out->revision <= 0) {
         jw__ra_account_verdict(out, JW_RA_ACCOUNT_INVALID);
+    }
 }
 
 int jw_db_load_rumble_settings(const char *db_path, jw_rumble_settings *out) {
@@ -3055,37 +2698,25 @@ int jw_db_load_rumble_settings(const char *db_path, jw_rumble_settings *out) {
     out->strength = JW_RUMBLE_DEFAULT_STRENGTH;
     if (!db_path) return -1;
 
-    char ui[8], game[8], strength[16], master[8], nav[8];
+    char ui[8], game[8], strength[16];
     jw_db_setting_query q[] = {
         { "rumble_ui",       ui,       sizeof(ui),       0 },
         { "rumble_game",     game,     sizeof(game),     0 },
         { "rumble_strength", strength, sizeof(strength), 0 },
-        { "rumble_enabled",  master,   sizeof(master),   0 },
-        { "rumble_nav",      nav,      sizeof(nav),      0 },
     };
     if (jw_db_get_settings(db_path, q, (int)(sizeof(q) / sizeof(q[0]))) != 0)
         return -1;
 
+    if (q[0].found && ui[0]) {
+        out->ui = strcmp(ui, "0") != 0;
+    }
+    if (q[1].found && game[0]) {
+        out->game = strcmp(game, "0") != 0;
+    }
     if (q[2].found && strength[0]) {
         int s = atoi(strength);
         out->strength = s < 0 ? 0 : (s > 100 ? 100 : s);
     }
-    int master_off = q[3].found && strcmp(master, "0") == 0;
-
-    if (q[0].found && ui[0]) {
-        out->ui = strcmp(ui, "0") != 0;
-        out->game = !(q[1].found && strcmp(game, "0") == 0);
-        return 0;
-    }
-
-    /* First load since the master switch went away. Write the result so the
-       old keys are consulted exactly once: a later Game Rumble change must not
-       be overridden by a master switch the user can no longer see. */
-    out->ui = !master_off && q[4].found && strcmp(nav, "1") == 0;
-    out->game = !master_off && !(q[1].found && strcmp(game, "0") == 0);
-    const char *keys[] = { "rumble_ui", "rumble_game" };
-    const char *values[] = { out->ui ? "1" : "0", out->game ? "1" : "0" };
-    (void)jw_db_set_settings(db_path, keys, values, 2);
     return 0;
 }
 
@@ -3746,7 +3377,7 @@ static int jw__write_visibility(const char *db_path, const char *sql,
     sqlite3_stmt *stmt = NULL;
     int rc = -1;
     if (jw_db_open(db_path, &db) != 0 || jw_db_apply_schema(db) != 0) goto done;
-    /* A read-only library may only have the temporary stand-in table. */
+    /* Return read-only before preparing any write statement. */
     if (sqlite3_db_readonly(db, "main") == 1) { rc = JW_DB_RC_READONLY; goto done; }
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) goto done;
     if (source_id) {
