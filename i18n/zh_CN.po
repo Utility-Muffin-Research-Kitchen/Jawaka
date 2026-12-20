@@ -4861,11 +4861,37 @@ msgstr "文件正在移动。请等它完成后再试。"
 msgid "A game is being deleted. Try again when it finishes."
 msgstr "游戏正在删除。请等它完成后再试。"
 
-msgid "ADB failed"
-msgstr "ADB 失败"
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-msgid "ADB failed: daemon unavailable"
-msgstr "ADB 失败：守护进程不可达"
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB 已关闭"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB 已开启"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB 不可用"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "无法关闭 ADB"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "无法开启 ADB"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "开启"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "开启 ADB？\n\nADB 没有密码。任何将此设备连接到电脑的人都能完全控制它。\n\n将此设备连接到不信任的电脑或充电器之前，请先关闭 ADB。\n\nUSB 连接会暂时中断片刻。"
 
 msgid "Adds %s%s"
 msgstr "添加 %s%s"

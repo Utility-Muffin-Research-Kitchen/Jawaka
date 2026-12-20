@@ -659,13 +659,37 @@ msgstr "A : Choisir   B : Retour"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A : Activé/Désactivé   X : Saisir pour réorganiser"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr "Échec d’ADB"
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr "Échec d’ADB : daemon indisponible"
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB désactivé"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB activé"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB indisponible"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "Impossible de désactiver ADB"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "Impossible d’activer ADB"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Activer"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "Activer ADB ?\n\nADB n’a pas de mot de passe. Toute personne qui connecte cet appareil à son ordinateur en obtient le contrôle total.\n\nDésactivez-le avant de brancher cet appareil sur un ordinateur ou un chargeur auquel vous ne faites pas confiance.\n\nLa connexion USB sera interrompue un instant."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

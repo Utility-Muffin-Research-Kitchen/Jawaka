@@ -576,13 +576,37 @@ msgstr "A: Kiezen   B: Terug"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Aan/Uit   X: Verplaatsen"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr "ADB mislukt"
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr "ADB mislukt: daemon niet beschikbaar"
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB uit"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB aan"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB niet beschikbaar"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "Kon ADB niet uitschakelen"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "Kon ADB niet inschakelen"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Inschakelen"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "ADB inschakelen?\n\nADB heeft geen wachtwoord. Iedereen die dit toestel op een computer aansluit, krijgt er volledige controle over.\n\nSchakel het uit voor u dit toestel aansluit op een computer of lader die u niet vertrouwt.\n\nDe USB-verbinding valt heel even weg."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

@@ -511,6 +511,7 @@ UI_SRCS := \
 	$(PLATFORM_ID_SRC) \
 	$(XYLEM_UI_SRC) \
 	internal/platform/xylem_ssh.c \
+	internal/platform/xylem_adb.c \
 	internal/platform/cat_services.c \
 	internal/platform/input_shortcuts.c \
 	$(LEAF_VERSION_SRC) \
@@ -1563,15 +1564,19 @@ xylem-display-test: | $(BUILD)/bin
 		internal/core/log.c
 	$(BUILD)/bin/xylem-display-test
 
-# What Info > Device asks xylem: the OS's SSH script (xylem_ssh.c, against a
-# fake one) and its os-release (platform_id_mlp1.c), in a scratch directory.
-# Linux only.
+# What Settings and Info > Device ask xylem: the OS's SSH and USB/ADB scripts
+# (xylem_ssh.c, xylem_adb.c, against fake ones) and its os-release
+# (platform_id_mlp1.c), in a scratch directory. Linux only.
 .PHONY: xylem-info-test
 xylem-info-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-ssh-test \
 		internal/platform/xylem_ssh_test.c internal/platform/xylem_ssh.c \
 		internal/core/log.c
 	$(BUILD)/bin/xylem-ssh-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-adb-test \
+		internal/platform/xylem_adb_test.c internal/platform/xylem_adb.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-adb-test
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/platform-id-xylem-test \
 		internal/platform/platform_id_xylem_test.c internal/platform/platform_id_mlp1.c
 	$(BUILD)/bin/platform-id-xylem-test

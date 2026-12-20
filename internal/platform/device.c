@@ -106,8 +106,6 @@ static void jw__platform_status_init(jw_platform_status *out) {
     out->wifi_connected = -1;
     out->wifi_strength = -1;
     out->bluetooth_connected = -1;
-    out->adb_enabled = -1;
-    out->adb_intent_enabled = -1;
     out->boot_splash_enabled = -1;
     out->refresh_rate_hz = -1;
     out->screens = -1;
@@ -253,10 +251,6 @@ bool jw_platform_parse_action(const char *name, jw_platform_action *out) {
         *out = JW_PLATFORM_ACTION_SCREEN_OFF;
     } else if (strcmp(name, "screen-on") == 0) {
         *out = JW_PLATFORM_ACTION_SCREEN_ON;
-    } else if (strcmp(name, "enable-adb") == 0) {
-        *out = JW_PLATFORM_ACTION_ENABLE_ADB;
-    } else if (strcmp(name, "disable-adb") == 0) {
-        *out = JW_PLATFORM_ACTION_DISABLE_ADB;
     } else if (strcmp(name, "set-boot-splash") == 0) {
         *out = JW_PLATFORM_ACTION_SET_BOOT_SPLASH;
     } else if (strcmp(name, "play-test-sound") == 0) {
@@ -291,8 +285,6 @@ const char *jw_platform_action_name(jw_platform_action action) {
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP: return "set-auto-sleep";
         case JW_PLATFORM_ACTION_SCREEN_OFF: return "screen-off";
         case JW_PLATFORM_ACTION_SCREEN_ON: return "screen-on";
-        case JW_PLATFORM_ACTION_ENABLE_ADB: return "enable-adb";
-        case JW_PLATFORM_ACTION_DISABLE_ADB: return "disable-adb";
         case JW_PLATFORM_ACTION_SET_BOOT_SPLASH: return "set-boot-splash";
         case JW_PLATFORM_ACTION_PLAY_TEST_SOUND: return "play-test-sound";
         case JW_PLATFORM_ACTION_SET_REFRESH_RATE: return "set-refresh-rate";

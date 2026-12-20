@@ -166,9 +166,7 @@ void jw_mlp1_xylem_get_power_status(jw_platform_status *out) {
 
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
     switch (action) {
-        /* Stock's USB gadget (adbd + usb-gadget) and its boot splash. */
-        case JW_PLATFORM_ACTION_ENABLE_ADB:
-        case JW_PLATFORM_ACTION_DISABLE_ADB:
+        /* Stock's boot splash. */
         case JW_PLATFORM_ACTION_SET_BOOT_SPLASH:
         /* loong_power's auto-sleep: there is none to keep disabled. jawakad's
            own idle sleep is unaffected. */

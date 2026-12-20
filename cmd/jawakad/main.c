@@ -1946,10 +1946,6 @@ static void jw__publish_runtime_path_env(const jw_daemon_state *state) {
     if (getenv("USERDATA_PATH")) {
         jw__setenvf_default("LOGS_PATH", "%s/logs", getenv("USERDATA_PATH"));
     }
-    if (getenv("UMRK_INTERNAL_DATA_PATH")) {
-        jw__setenvf_default("UMRK_ADB_MARKER_PATH", "%s/adb-enabled",
-                            getenv("UMRK_INTERNAL_DATA_PATH"));
-    }
     jw__setenvf_default("ROMS_PATH", "%s/Roms", state->sdcard_root);
     jw__setenvf_default("IMAGES_PATH", "%s/Images", state->sdcard_root);
     jw__setenvf_default("MUSIC_PATH", "%s/Music", state->sdcard_root);
@@ -2297,7 +2293,6 @@ static cJSON *jw__platform_capabilities_json(const jw_platform_capabilities *cap
     cJSON_AddBoolToObject(root, "volume", cap && cap->volume);
     cJSON_AddBoolToObject(root, "wifi", cap && cap->wifi);
     cJSON_AddBoolToObject(root, "bluetooth", cap && cap->bluetooth);
-    cJSON_AddBoolToObject(root, "adb", cap && cap->adb);
     cJSON_AddBoolToObject(root, "boot_splash", cap && cap->boot_splash);
     cJSON_AddBoolToObject(root, "refresh_rate", cap && cap->refresh_rate);
     cJSON_AddBoolToObject(root, "color_temperature", cap && cap->color_temperature);
@@ -2354,8 +2349,6 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "wifi_connected", status->wifi_connected);
     jw__json_add_int_or_null(root, "wifi_strength", status->wifi_strength);
     jw__json_add_int_or_null(root, "bluetooth_connected", status->bluetooth_connected);
-    jw__json_add_int_or_null(root, "adb_enabled", status->adb_enabled);
-    jw__json_add_int_or_null(root, "adb_intent_enabled", status->adb_intent_enabled);
     jw__json_add_int_or_null(root, "boot_splash_enabled", status->boot_splash_enabled);
     jw__json_add_int_or_null(root, "refresh_rate_hz", status->refresh_rate_hz);
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);

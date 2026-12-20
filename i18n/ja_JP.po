@@ -612,13 +612,37 @@ msgstr "A: 選択   B: 戻る"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: オン/オフ   X: つかんで並べ替え"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB オフ"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB オン"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB は利用できません"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "ADB をオフにできませんでした"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "ADB をオンにできませんでした"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "オンにする"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "ADB をオンにしますか？\n\nADB にはパスワードがありません。このデバイスをパソコンに接続した人は誰でも完全に操作できるようになります。\n\n信頼できないパソコンや充電器に接続する前に、ADB をオフにしてください。\n\nUSB 接続が一瞬切れます。"
 
 #: internal/settings/settings.c
 msgid "AM/PM"

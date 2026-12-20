@@ -600,13 +600,37 @@ msgstr "A: Выбрать   B: Назад"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Вкл/Выкл   X: Переместить"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB выключен"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB включён"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB недоступен"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "Не удалось выключить ADB"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "Не удалось включить ADB"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Включить"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "Включить ADB?\n\nУ ADB нет пароля. Любой, кто подключит это устройство к компьютеру, получит над ним полный контроль.\n\nВыключайте его перед подключением этого устройства к компьютеру или зарядному устройству, которому вы не доверяете.\n\nUSB-подключение ненадолго прервётся."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

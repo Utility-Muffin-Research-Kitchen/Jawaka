@@ -579,13 +579,37 @@ msgstr "A: Wählen   B: Zurück"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Ein/Aus   X: Greifen zum Sortieren"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB aus"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB ein"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB nicht verfügbar"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "ADB konnte nicht ausgeschaltet werden"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "ADB konnte nicht eingeschaltet werden"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Einschalten"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "ADB einschalten?\n\nADB hat kein Passwort. Jeder, der dieses Gerät mit einem Computer verbindet, erhält vollständige Kontrolle darüber.\n\nSchalten Sie es aus, bevor Sie dieses Gerät an einen Computer oder ein Ladegerät anschließen, dem Sie nicht vertrauen.\n\nDie USB-Verbindung wird kurz unterbrochen."
 
 #: internal/settings/settings.c
 msgid "AM/PM"
