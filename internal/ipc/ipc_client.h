@@ -455,10 +455,6 @@ int jw_ipc_update_install(const char *socket_path,
                           jw_ipc_update_status_info *out,
                           char *status, int status_len);
 
-int jw_ipc_get_adb(const char *socket_path, int *out_enabled,
-                   int *out_intent_enabled, bool *out_supported);
-int jw_ipc_set_adb(const char *socket_path, int enabled,
-                   char *status, int status_len);
 int jw_ipc_get_boot_splash(const char *socket_path, int *out_enabled,
                            bool *out_supported);
 int jw_ipc_set_boot_splash(const char *socket_path, int enabled,

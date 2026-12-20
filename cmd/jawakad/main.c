@@ -1282,30 +1282,26 @@ static bool jw__roms_has_dir(const char *roms, const char *name) {
    scanner skips hidden entries and non-directories, so it's inert), so a folder
    the user deletes stays gone. Best-effort: a missing catalog or an un-writable
    card just skips. */
-/* ---- Rumble / haptics (PWM motor) --------------------------------------
- * The MLP1 rumble motor is a single PWM channel (pwmchip0/pwm0, 1 kHz), not a
- * Linux force-feedback device. We configure it ONCE and then only modulate
- * duty_cycle, and which duty means "off" depends on the polarity the driver
- * actually accepted -- this one REJECTS "normal" and stays "inversed", where off
- * is duty=period and duty=0 is FULL ON. Never assume: jw__rumble_off_duty() reads
- * the polarity back. We never toggle enable and never unexport -- both latch the
- * motor on for this driver, which is how it got stranded during bring-up.
- * Amplitude only differentiates across a narrow band (see the floors below), so
- * the vocabulary is 1/2/3 burst PATTERNS by event weight. See
- * umrk-workspace/plans/Jawaka/rumble.md. */
-#define JW_RUMBLE_CHIP    "/sys/class/pwm/pwmchip0"
-#define JW_RUMBLE_PWM     JW_RUMBLE_CHIP "/pwm0"
-#define JW_RUMBLE_PERIOD  1000000L   /* ns, 1 kHz -- matches stock S50loong */
-/* Floors and tick length are MEASURED on Puff (2026-07-24), not guessed. This
-   motor spins up slowly, so perceptibility is duty x duration, not either alone:
-   a 40 ms pulse needs ~75% duty, 90 ms needs ~60%, 350 ms needs only ~20-23%.
-   Two independent ladders landed on the same (60%, 90 ms) threshold corner, so a
-   ~100 ms tick at a 60% floor is the shortest crisp tick this motor can produce.
-   Sustained rumble is a different regime, hence the lower game floor below.
-   Coast-down, by contrast, is fast -- 60 ms already separates a double cleanly,
-   so the 80 ms gap keeps the 1/2/3-burst vocabulary legible with margin. */
-#define JW_RUMBLE_FLOOR   60         /* % of period: min duty a short tick can be felt at */
-#define JW_RUMBLE_GAME_FLOOR 25      /* % of period: min for SUSTAINED (game) rumble */
+/* ---- Rumble / haptics ---------------------------------------------------
+ * Each board names its rumble motor's Linux force-feedback device in
+ * xylem_board.h, and jawakad opens it by evdev name and drives it with
+ * FF_RUMBLE. Strength is carried internally on a 0..JW_RUMBLE_FULL scale and
+ * mapped to 0..0xFFFF at the evdev boundary, with 0 meaning off.
+ * Amplitude only differentiates across a narrow band (see the floors below,
+ * measured on the MLP1 motor), so UI haptics use 1/2/3 burst patterns by event
+ * weight. See umrk-workspace/plans/Jawaka/rumble.md. */
+#define JW_RUMBLE_FULL    1000000L   /* full-scale strength unit, mapped to 0xFFFF */
+/* Floors and tick length are MEASURED on Puff (2026-07-24), not guessed. The
+   MLP1 motor spins up slowly, so perceptibility is strength x duration, not
+   either alone: a 40 ms pulse needs ~75% strength, 90 ms needs ~60%, 350 ms
+   needs only ~20-23%. Two independent ladders landed on the same (60%, 90 ms)
+   threshold corner, so a ~100 ms tick at a 60% floor is the shortest crisp tick
+   this motor can produce. Sustained rumble is a different regime, hence the
+   lower game floor below. Coast-down, by contrast, is fast: 60 ms already
+   separates a double cleanly, so the 80 ms gap keeps the 1/2/3-burst vocabulary
+   legible with margin. */
+#define JW_RUMBLE_FLOOR   60         /* % of full scale: min a short tick can be felt at */
+#define JW_RUMBLE_GAME_FLOOR 25      /* % of full scale: min for SUSTAINED (game) rumble */
 #define JW_RUMBLE_TICK_MS 100
 /* Nav is the one event that can fire continuously: Catastrophe repeats a held
    direction every CAT_INPUT_REPEAT_RATE (100 ms), so a 100 ms tick would leave no
@@ -1349,133 +1345,57 @@ static unsigned g_rumble_gen  = 0;     /* bumped to abort the pattern in flight 
    session in the other. */
 static bool g_rumble_gated    = false;
 static int  g_rumble_bursts   = 0;   /* pending pattern: 1/2/3, 0 = idle */
-static long g_rumble_duty     = 0;   /* on-strength duty (ns), pre-polarity */
+static long g_rumble_duty     = 0;   /* on-strength in 0..JW_RUMBLE_FULL */
 static int  g_rumble_tick_ms  = JW_RUMBLE_TICK_MS;  /* per-pattern burst length */
-static bool g_rumble_ready    = false; /* channel configured */
+static bool g_rumble_ready    = false; /* motor opened and worker sync ready */
 
-/* Polarity is a THREE-state value on purpose. Treating "could not read it" as
-   "normal" is how this fails dangerously: under normal, off is duty 0, but the
-   MLP1 driver actually runs inversed, where duty 0 is FULL ON. A transient
-   sysfs failure would strand the motor at full power. Unknown must disable
-   rumble, not pick a default. */
-typedef enum {
-    JW_RUMBLE_POLARITY_UNKNOWN = 0,
-    JW_RUMBLE_POLARITY_NORMAL,
-    JW_RUMBLE_POLARITY_INVERSED,
-} jw_rumble_polarity;
-
-static jw_rumble_polarity g_rumble_polarity = JW_RUMBLE_POLARITY_UNKNOWN;
-
-/* Returns false on ANY failure, and says why. These writes configure a motor
-   that can be left physically energised, so "it probably worked" is not good
-   enough -- init refuses to mark the channel ready if one of them fails. */
-static bool jw__rumble_write(const char *path, const char *val) {
-    size_t len = strlen(val);
-    int fd = open(path, O_WRONLY | O_CLOEXEC);
-    if (fd < 0) {
-        jw_log_warn("rumble: open %s failed: %s", path, strerror(errno));
-        return false;
-    }
-    ssize_t n;
-    do {
-        n = write(fd, val, len);
-    } while (n < 0 && errno == EINTR);
-    int saved = errno;
-    close(fd);
-    if (n < 0) {
-        jw_log_warn("rumble: write %s failed: %s", path, strerror(saved));
-        return false;
-    }
-    if ((size_t)n != len) {
-        jw_log_warn("rumble: short write to %s (%zd of %zu)", path, n, len);
-        return false;
-    }
-    return true;
-}
-
-static bool jw__rumble_write_long(const char *path, long v) {
-    char b[24];
-    int n = snprintf(b, sizeof(b), "%ld", v);
-    if (n <= 0 || n >= (int)sizeof(b)) return false;
-    return jw__rumble_write(path, b);
-}
-
-/* Read a long from a sysfs attribute. Returns -1 when it cannot be read. */
-static long jw__rumble_read_long(const char *path) {
-    char buf[32];
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return -1;
-    ssize_t n;
-    do {
-        n = read(fd, buf, sizeof(buf) - 1);
-    } while (n < 0 && errno == EINTR);
-    close(fd);
-    if (n <= 0) return -1;
-    buf[n] = '\0';
-    errno = 0;
-    char *end = NULL;
-    long v = strtol(buf, &end, 10);
-    if (errno != 0 || end == buf || v < 0) return -1;
-    return v;
-}
-
-/* Read the channel's polarity. Anything we cannot positively identify as
-   "normal" or "inversed" comes back UNKNOWN -- see the enum for why guessing
-   here is the dangerous option. */
-static jw_rumble_polarity jw__rumble_read_polarity(void) {
-    char pol[32];
-    int fd = open(JW_RUMBLE_PWM "/polarity", O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        jw_log_warn("rumble: open polarity failed: %s", strerror(errno));
-        return JW_RUMBLE_POLARITY_UNKNOWN;
-    }
-    ssize_t n;
-    do {
-        n = read(fd, pol, sizeof(pol) - 1);
-    } while (n < 0 && errno == EINTR);
-    int saved = errno;
-    close(fd);
-    if (n <= 0) {
-        jw_log_warn("rumble: read polarity failed: %s",
-                    n < 0 ? strerror(saved) : "empty");
-        return JW_RUMBLE_POLARITY_UNKNOWN;
-    }
-    pol[n] = '\0';
-    while (n > 0 && (pol[n - 1] == '\n' || pol[n - 1] == '\r' ||
-                     pol[n - 1] == ' '  || pol[n - 1] == '\t')) {
-        pol[--n] = '\0';
-    }
-    if (strcmp(pol, "inversed") == 0) return JW_RUMBLE_POLARITY_INVERSED;
-    if (strcmp(pol, "normal")   == 0) return JW_RUMBLE_POLARITY_NORMAL;
-    jw_log_warn("rumble: unrecognised polarity value \"%s\"", pol);
-    return JW_RUMBLE_POLARITY_UNKNOWN;
-}
-
-/* The "off" duty for the polarity actually in effect: normal -> 0, inversed ->
-   period. NEVER assume -- a boot race can leave the stock inversed default, and
-   under inversed a duty of 0 is FULL ON (this stranded the motor on once). */
-static long jw__rumble_off_duty(void) {
-    return g_rumble_polarity == JW_RUMBLE_POLARITY_INVERSED ? JW_RUMBLE_PERIOD : 0;
-}
-
-/* Drive the motor: a duty in ns of the period, polarized already. */
+/* Open, close, and drive the board's force-feedback motor. Off-device builds
+   have no motor, so opening logs once and every drive call is a no-op. */
 #ifdef JW_LEAF_DEVICE
-/* The motor as a force-feedback device, on a board whose kernel has a driver
-   for it (xylem_board.h); the PWM channel is that driver's then, and stays
-   untouched. Runs as if polarity were normal. */
 static int     g_rumble_motor_fd = -1;
 static int16_t g_rumble_motor_effect = -1;
 
-static bool jw__rumble_set_duty(long duty) {
-    if (g_rumble_motor_fd >= 0) {
-        return jw_rumble_ff_set(g_rumble_motor_fd, &g_rumble_motor_effect,
-                                (uint16_t)(duty * 0xFFFF / JW_RUMBLE_PERIOD));
+static const char *jw__rumble_open_motor(void) {
+    const char *motor = jw_xylem_board_current()->rumble_name;
+    if (!motor) {
+        jw_log_info("rumble: no motor on this board; haptics disabled");
+        return NULL;
     }
-    return jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", duty);
+    g_rumble_motor_fd = jw_rumble_ff_open(motor);
+    if (g_rumble_motor_fd < 0) {
+        jw_log_warn("rumble: no \"%s\" device; haptics disabled", motor);
+        return NULL;
+    }
+    return motor;
+}
+
+static void jw__rumble_close_motor(void) {
+    if (g_rumble_motor_fd >= 0) {
+        close(g_rumble_motor_fd);
+        g_rumble_motor_fd = -1;
+        g_rumble_motor_effect = -1;
+    }
+}
+
+static bool jw__rumble_set_duty(long duty) {
+    if (g_rumble_motor_fd < 0) {
+        return false;
+    }
+    return jw_rumble_ff_set(g_rumble_motor_fd, &g_rumble_motor_effect,
+                            (uint16_t)(duty * 0xFFFF / JW_RUMBLE_FULL));
 }
 #else
-#define jw__rumble_set_duty(duty) \
-    jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", (duty))
+static const char *jw__rumble_open_motor(void) {
+    jw_log_info("rumble: no motor on this platform; haptics disabled");
+    return NULL;
+}
+
+static void jw__rumble_close_motor(void) {}
+
+static bool jw__rumble_set_duty(long duty) {
+    (void)duty;
+    return false;
+}
 #endif
 
 /* Create the two timed-wait condvars exactly once, on the best clock this
@@ -1512,112 +1432,33 @@ static bool jw__rumble_sync_init(void) {
     return true;
 }
 
-/* One-time channel setup. Fails closed at every step: nothing is written to the
-   motor until the polarity is positively known, and the channel is only marked
-   ready once every safety-critical write has succeeded. Never disables or
-   unexports as cleanup -- both latch this driver ON. */
+/* One-time motor open and condvar setup. Fails closed: haptics stay disabled
+   if the motor is missing or condvar initialization fails. */
 static void jw__rumble_init(void) {
-#ifdef JW_LEAF_DEVICE
-    const char *motor = jw_xylem_board_current()->rumble_name;
-    if (motor) {
-        g_rumble_motor_fd = jw_rumble_ff_open(motor);
-        if (g_rumble_motor_fd < 0) {
-            jw_log_warn("rumble: no \"%s\" device; haptics disabled", motor);
-            return;
-        }
-        if (!jw__rumble_sync_init()) return;
-        g_rumble_polarity = JW_RUMBLE_POLARITY_NORMAL;
-        g_rumble_ready = true;
-        jw_log_info("rumble: motor ready (%s, force feedback)", motor);
+    const char *motor = jw__rumble_open_motor();
+    if (!motor) {
         return;
     }
-#endif
-    struct stat st;
-    if (stat(JW_RUMBLE_PWM, &st) != 0)
-        jw__rumble_write(JW_RUMBLE_CHIP "/export", "0");
-    if (stat(JW_RUMBLE_PWM, &st) != 0) {
-        jw_log_warn("rumble: pwm0 not available; haptics disabled");
+    if (!jw__rumble_sync_init()) {
+        jw__rumble_close_motor();
         return;
     }
-    if (!jw__rumble_sync_init()) return;
-
-    /* Read BEFORE writing anything. An unknown polarity means we cannot name a
-       duty that is guaranteed to be off, so the only safe move is to leave the
-       channel alone entirely. */
-    g_rumble_polarity = jw__rumble_read_polarity();
-    if (g_rumble_polarity == JW_RUMBLE_POLARITY_UNKNOWN) {
-        jw_log_warn("rumble: polarity unreadable; haptics disabled "
-                    "(refusing to guess an off duty)");
-        return;
-    }
-
-    /* PERIOD FIRST, and this ordering is load-bearing. On a freshly exported
-       channel period is 0, and this driver then rejects duty_cycle, enable AND
-       polarity writes with EINVAL -- measured, not assumed. Configuring in any
-       other order means the "force it off for safety" write silently fails and
-       leaves duty at 0, which under inversed polarity is FULL ON. Period is the
-       write that makes every other one legal. */
-    if (!jw__rumble_write_long(JW_RUMBLE_PWM "/period", JW_RUMBLE_PERIOD)) goto fail;
-    if (!jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", jw__rumble_off_duty())) goto fail;
-
-    /* Now that the channel is legal, normalize the polarity. "normal" DOES take,
-       as long as period was written first -- the old belief that this driver
-       refused it came from writing polarity before period, which fails with
-       EINVAL and reads back as inversed. Both writes stay best-effort because we
-       re-read below and adapt to whatever actually stuck. */
-    (void)jw__rumble_write(JW_RUMBLE_PWM "/enable", "0");
-    (void)jw__rumble_write(JW_RUMBLE_PWM "/polarity", "normal");
-
-    /* Re-read rather than trusting the write: a channel another process left
-       inversed still has to be handled, and acting on the value we asked for
-       instead of the one in effect is exactly how the motor got stranded during
-       bring-up. Under inversed, duty 0 is FULL ON. */
-    g_rumble_polarity = jw__rumble_read_polarity();
-    if (g_rumble_polarity == JW_RUMBLE_POLARITY_UNKNOWN) {
-        jw_log_warn("rumble: polarity unreadable after configure; haptics disabled");
-        return;
-    }
-    if (!jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", jw__rumble_off_duty())) goto fail;
-    if (!jw__rumble_write(JW_RUMBLE_PWM "/enable", "1")) goto fail;   /* enabled, resting OFF */
-
     g_rumble_ready = true;
-    jw_log_info("rumble: motor ready (polarity=%s, %ldns period, %s deadlines)",
-                g_rumble_polarity == JW_RUMBLE_POLARITY_INVERSED ? "inversed" : "normal",
-                JW_RUMBLE_PERIOD,
-                g_rumble_clock == CLOCK_REALTIME ? "realtime" : "monotonic");
-    return;
-
-fail:
-    /* Polarity is known here, so the off duty is the right value -- but it can
-       only be written if period is non-zero, or the kernel rejects it and the
-       channel stays wherever it was. */
-    if (jw__rumble_read_long(JW_RUMBLE_PWM "/period") > 0) {
-        (void)jw__rumble_write_long(JW_RUMBLE_PWM "/duty_cycle", jw__rumble_off_duty());
-    } else {
-        jw_log_warn("rumble: period unset, cannot express an off duty");
-    }
-    jw_log_warn("rumble: channel setup failed; haptics disabled");
+    jw_log_info("rumble: motor ready (%s, force feedback)", motor);
 }
 
-/* Bulletproof off: drive the polarity-correct 0% (never disable/unexport). */
+/* Stop the motor directly. */
 static void jw__rumble_off(void) {
-    if (g_rumble_ready) jw__rumble_set_duty(jw__rumble_off_duty());
+    if (g_rumble_ready) jw__rumble_set_duty(0);
 }
 
-/* Map a 0-100 strength onto [FLOOR,100]% of the period (below FLOOR the motor
-   won't reliably move). Returns duty in ns. */
+/* Map a 0-100 strength onto [FLOOR,100]% of full scale (below FLOOR the motor
+   won't reliably move). */
 static long jw__rumble_duty_for(int strength_pct) {
     if (strength_pct <= 0) return 0;
     if (strength_pct > 100) strength_pct = 100;
     int eff = JW_RUMBLE_FLOOR + (100 - JW_RUMBLE_FLOOR) * strength_pct / 100;
-    return JW_RUMBLE_PERIOD * eff / 100;
-}
-
-/* Turn a strength duty into the value to actually write, for the polarity in
-   effect (under inversed a high duty is weak, so it mirrors around the period). */
-static long jw__rumble_polarize(long duty) {
-    return g_rumble_polarity == JW_RUMBLE_POLARITY_INVERSED
-               ? (JW_RUMBLE_PERIOD - duty) : duty;
+    return JW_RUMBLE_FULL * eff / 100;
 }
 
 static void jw__rumble_deadline(struct timespec *ts, int ms) {
@@ -1665,14 +1506,12 @@ static void *jw__rumble_worker(void *arg) {
         g_rumble_bursts = 0;
         g_rumble_busy = true;
         pthread_mutex_unlock(&g_rumble_lock);
-        long on  = jw__rumble_polarize(duty);
-        long off = jw__rumble_off_duty();
         for (int i = 0; i < bursts; i++) {
-            jw__rumble_set_duty(on);
+            jw__rumble_set_duty(duty);
             bool cancelled = jw__rumble_pattern_wait(tick_ms, my_gen);
-            /* Always write off before reacting to a cancel, so the motor is
+            /* Always stop the motor before reacting to a cancel, so it is
                never left energised on the way out. */
-            jw__rumble_set_duty(off);
+            jw__rumble_set_duty(0);
             if (cancelled) break;
             if (i + 1 < bursts &&
                 jw__rumble_pattern_wait(JW_RUMBLE_GAP_MS, my_gen)) break;
@@ -1714,6 +1553,7 @@ static void jw__rumble_quiesce(void) {
    slip a hold past a gate-then-quiesce, and so it is guaranteed to see the
    change at all. */
 static void jw__rumble_set_gated(bool gated) {
+    if (!g_rumble_ready) return;
     pthread_mutex_lock(&g_rumble_lock);
     g_rumble_gated = gated;
     pthread_mutex_unlock(&g_rumble_lock);
@@ -1777,20 +1617,12 @@ static void jw__rumble_event(jw_daemon_state *state, const char *event) {
  * rumbling through plain SDL or evdev lands in jw__rumble_ff below and needs no
  * patch of its own. That covers RetroArch and every standalone alike.
  *
- * There used to be a second route -- endpoints handed out in RUMBLE_PWM_* so a
- * patched emulator could write duty_cycle itself -- and it is gone on purpose.
- * Nothing consumed it once force feedback worked, and leaving it published was
- * an invitation to a second writer on a channel that only tolerates one: an
- * emulator writing from its own thread while the worker writes from another,
- * the two disagreeing about when to stop.
- *
- * jawakad keeps owning the channel (exported, enabled, resting off), so nothing
- * downstream needs to know the polarity, the period or the motor's stiction
- * floor. MAX is the user's strength setting, so the slider acts as the in-game
- * intensity ceiling. Endpoints are held unpolarized; the worker polarizes. */
+ * jawakad owns the motor device exclusively, so nothing downstream needs to
+ * know its evdev node or stiction floor. MAX is the user's strength setting,
+ * so the slider acts as the in-game intensity ceiling. */
 typedef struct {
     bool on;
-    long min, max;   /* magnitude endpoints, pre-polarity */
+    long min, max;   /* strength endpoints in 0..JW_RUMBLE_FULL */
 } jw_rumble_game_env;
 
 /* The endpoints the FF path maps a magnitude onto, published for the life of a
@@ -1815,7 +1647,7 @@ static void jw__rumble_resolve_game_env(jw_daemon_state *state,
     /* Game rumble is SUSTAINED, so it uses the lower sustained floor -- holding it
        to the short-tick floor would make a core's weakest effect feel near-full and
        throw away most of the magnitude range the core is asking for. */
-    out->min = JW_RUMBLE_PERIOD * JW_RUMBLE_GAME_FLOOR / 100;
+    out->min = JW_RUMBLE_FULL * JW_RUMBLE_GAME_FLOOR / 100;
     out->max = max;
     out->on  = true;
 }
@@ -1824,6 +1656,7 @@ static void jw__rumble_resolve_game_env(jw_daemon_state *state,
    when a game starts and with NULL when it ends -- closing it also stops any
    effect still running, so a game killed mid-rumble cannot strand the motor. */
 static void jw__rumble_publish_ff(const jw_rumble_game_env *env) {
+    if (!g_rumble_ready) return;
     bool was_on;
     pthread_mutex_lock(&g_rumble_lock);
     was_on = g_rumble_ff_on;
@@ -1846,6 +1679,7 @@ static void jw__rumble_publish_ff(const jw_rumble_game_env *env) {
  * Refusing the resend outright is deterministic; timing the reclaim to outlast
  * SDL's resend interval would be a guess about someone else's internals. */
 static void jw__rumble_ff_suspend(bool suspended) {
+    if (!g_rumble_ready) return;
     pthread_mutex_lock(&g_rumble_lock);
     g_rumble_ff_suspended = suspended;
     pthread_mutex_unlock(&g_rumble_lock);
@@ -1905,6 +1739,7 @@ static int jw__rumble_hold_ff(uint16_t magnitude, int ms, long *out_duty) {
    lock-guarded endpoints and the worker. */
 static void jw__rumble_ff(void *userdata, uint16_t magnitude, uint32_t duration_ms) {
     (void)userdata;
+    if (!g_rumble_ready) return;
     /* Logged on transitions only, never per magnitude change: a game can retune
        intensity every frame, and this is the input path. Enough to answer "is
        the emulator asking for rumble at all", which is the question that costs
@@ -2104,10 +1939,6 @@ static void jw__publish_runtime_path_env(const jw_daemon_state *state) {
                         state->sdcard_root);
     if (getenv("USERDATA_PATH")) {
         jw__setenvf_default("LOGS_PATH", "%s/logs", getenv("USERDATA_PATH"));
-    }
-    if (getenv("UMRK_INTERNAL_DATA_PATH")) {
-        jw__setenvf_default("UMRK_ADB_MARKER_PATH", "%s/adb-enabled",
-                            getenv("UMRK_INTERNAL_DATA_PATH"));
     }
     jw__setenvf_default("ROMS_PATH", "%s/Roms", state->sdcard_root);
     jw__setenvf_default("IMAGES_PATH", "%s/Images", state->sdcard_root);
@@ -2456,7 +2287,6 @@ static cJSON *jw__platform_capabilities_json(const jw_platform_capabilities *cap
     cJSON_AddBoolToObject(root, "volume", cap && cap->volume);
     cJSON_AddBoolToObject(root, "wifi", cap && cap->wifi);
     cJSON_AddBoolToObject(root, "bluetooth", cap && cap->bluetooth);
-    cJSON_AddBoolToObject(root, "adb", cap && cap->adb);
     cJSON_AddBoolToObject(root, "boot_splash", cap && cap->boot_splash);
     cJSON_AddBoolToObject(root, "refresh_rate", cap && cap->refresh_rate);
     cJSON_AddBoolToObject(root, "color_temperature", cap && cap->color_temperature);
@@ -2513,8 +2343,6 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "wifi_connected", status->wifi_connected);
     jw__json_add_int_or_null(root, "wifi_strength", status->wifi_strength);
     jw__json_add_int_or_null(root, "bluetooth_connected", status->bluetooth_connected);
-    jw__json_add_int_or_null(root, "adb_enabled", status->adb_enabled);
-    jw__json_add_int_or_null(root, "adb_intent_enabled", status->adb_intent_enabled);
     jw__json_add_int_or_null(root, "boot_splash_enabled", status->boot_splash_enabled);
     jw__json_add_int_or_null(root, "refresh_rate_hz", status->refresh_rate_hz);
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
@@ -19674,18 +19502,15 @@ int main(int argc, char *argv[]) {
        for drop-in ROMs without hunting the docs (needs ROMS_PATH above). */
     jw__seed_rom_folders(&state);
 
-    /* Bring up the rumble motor (configure the PWM once, held off) and start the
-       non-blocking pulse worker. Haptics no-op cleanly if the node is absent. */
+    /* Open the board's rumble motor and start the non-blocking pulse worker.
+       Haptics no-op cleanly when the platform or unit has no motor. */
     jw__rumble_init();
-    /* Only run the worker when the channel AND its condvars came up. Starting it
-       otherwise gives us a thread that can write duty values derived from an
-       unknown polarity. */
     if (g_rumble_ready && g_rumble_cv_ready) {
         pthread_t rumble_thread;
         if (pthread_create(&rumble_thread, NULL, jw__rumble_worker, NULL) != 0) {
             jw_log_warn("rumble: worker thread failed to start; haptics disabled");
             g_rumble_ready = false;
-            jw__rumble_off();
+            jw__rumble_close_motor();
         } else {
             pthread_detach(rumble_thread);
         }

@@ -51,11 +51,12 @@ typedef bool (*jw_input_shortcut_dispatch_cb)(void *userdata,
                                               jw_input_shortcut_button button);
 /* Force feedback played on the virtual gamepad. The pad advertises FF_RUMBLE, so
    any emulator that rumbles through SDL (or evdev directly) reaches the motor
-   here instead of needing its own sysfs sink. `magnitude` is the effect's two
-   channels collapsed to one 0..0xFFFF value -- the MLP1 has a single motor, so
-   there is no strong/weak to drive separately -- and 0 means stop. `duration_ms`
-   is the effect's replay length; 0 means "until stopped". Optional; assign
-   directly on the proxy struct after init, like the screenshot hook. */
+   here instead of needing to open the motor device itself. `magnitude` is the
+   effect's two channels collapsed to one 0..0xFFFF value -- the MLP1 has a
+   single motor, so there is no strong/weak to drive separately -- and 0 means
+   stop. `duration_ms` is the effect's replay length; 0 means "until stopped".
+   Optional; assign directly on the proxy struct after init, like the screenshot
+   hook. */
 typedef void (*jw_input_rumble_cb)(void *userdata, uint16_t magnitude,
                                    uint32_t duration_ms);
 /* Input for the foreground went out on the virtual pad: a button, the d-pad,

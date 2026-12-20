@@ -103,7 +103,7 @@ typedef struct {
     const char *secondary_mmc;
 
     /* The rumble motor's force-feedback device, by evdev name; NULL when the
-       motor isn't one. */
+       board has no rumble motor. */
     const char *rumble_name;
 
     /* The touchscreen, by evdev name; NULL when there is none. Never grabbed

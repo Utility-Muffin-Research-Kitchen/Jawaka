@@ -589,13 +589,37 @@ msgstr "A: 선택   B: 뒤로"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: 켜기/끄기   X: 잡아서 순서 변경"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr "ADB 실패"
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr "ADB 실패: 데몬을 사용할 수 없음"
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "ADB 꺼짐"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "ADB 켜짐"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB를 사용할 수 없음"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "ADB를 끌 수 없습니다"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "ADB를 켤 수 없습니다"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "켜기"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "ADB를 켤까요?\n\nADB에는 비밀번호가 없습니다. 이 기기를 컴퓨터에 연결하는 누구나 기기를 완전히 제어할 수 있게 됩니다.\n\n신뢰할 수 없는 컴퓨터나 충전기에 이 기기를 연결하기 전에 ADB를 끄세요.\n\nUSB 연결이 잠시 끊깁니다."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

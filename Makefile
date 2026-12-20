@@ -7,16 +7,16 @@ BUILD ?= build
 CFLAGS_PLATFORM ?=
 LDFLAGS_PLATFORM ?=
 PLATFORM ?= mac
-MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local
+MLP1_TOOLCHAIN_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local
 MLP1_BUILD_PROFILE ?= release
 WORKSPACE_ROOT ?= $(abspath ..)
 
 # The boards Leaf runs on. The RG DS Plus is xylem's only and has the same
-# Cortex-A55 cores, so it builds with the MLP1's toolchain and flags.
+# Cortex-A55 cores, so it builds with the same toolchain and flags.
 LEAF_DEVICE := $(filter mlp1 rgdsplus,$(PLATFORM))
 
 ifneq ($(LEAF_DEVICE),)
-MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/mlp1-toolchain/umrk/mlp1-build-flags.mk $(WORKSPACE_ROOT)/mlp1-toolchain/flags/mlp1-build-flags.mk ../mlp1-toolchain/flags/mlp1-build-flags.mk))
+MLP1_FLAGS_MK ?= $(firstword $(wildcard /opt/xylem-toolchain/umrk/umrk-build-flags.mk $(WORKSPACE_ROOT)/xylem-toolchain/flags/umrk-build-flags.mk ../xylem-toolchain/flags/umrk-build-flags.mk))
 ifneq ($(MLP1_FLAGS_MK),)
 include $(MLP1_FLAGS_MK)
 else
@@ -134,7 +134,7 @@ LDLIBS_UI += -lobjc
 endif
 ifneq ($(LEAF_DEVICE),)
 ifeq ($(strip $(CURL_LDFLAGS)),)
-$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild mlp1-toolchain)
+$(error PLATFORM=$(PLATFORM) requires libcurl in the toolchain; rebuild xylem-toolchain)
 endif
 CFLAGS_DAEMON += -DJW_UPDATE_USE_LIBCURL=1 $(CURL_CFLAGS)
 LDLIBS_DAEMON += $(CURL_LDFLAGS)
@@ -513,6 +513,7 @@ UI_SRCS := \
 	$(PLATFORM_ID_SRC) \
 	$(XYLEM_UI_SRC) \
 	internal/platform/xylem_ssh.c \
+	internal/platform/xylem_adb.c \
 	internal/platform/cat_services.c \
 	internal/platform/input_shortcuts.c \
 	$(LEAF_VERSION_SRC) \
@@ -1563,15 +1564,19 @@ xylem-display-test: | $(BUILD)/bin
 		internal/core/log.c
 	$(BUILD)/bin/xylem-display-test
 
-# What Info > Device asks xylem: the OS's SSH script (xylem_ssh.c, against a
-# fake one) and its os-release (platform_id_mlp1.c), in a scratch directory.
-# Linux only.
+# What Settings and Info > Device ask xylem: the OS's SSH and USB/ADB scripts
+# (xylem_ssh.c, xylem_adb.c, against fake ones) and its os-release
+# (platform_id_mlp1.c), in a scratch directory. Linux only.
 .PHONY: xylem-info-test
 xylem-info-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-ssh-test \
 		internal/platform/xylem_ssh_test.c internal/platform/xylem_ssh.c \
 		internal/core/log.c
 	$(BUILD)/bin/xylem-ssh-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-adb-test \
+		internal/platform/xylem_adb_test.c internal/platform/xylem_adb.c \
+		internal/core/log.c
+	$(BUILD)/bin/xylem-adb-test
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/platform-id-xylem-test \
 		internal/platform/platform_id_xylem_test.c internal/platform/platform_id_mlp1.c
 	$(BUILD)/bin/platform-id-xylem-test

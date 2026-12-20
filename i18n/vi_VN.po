@@ -580,13 +580,37 @@ msgstr "A: Chọn   B: Quay lại"
 msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Bật/Tắt   X: Giữ để đổi vị trí"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB"
+msgstr "ADB"
 
-#: internal/ipc/ipc_client.c
-msgid "ADB failed: daemon unavailable"
-msgstr ""
+#: internal/settings/settings.c
+msgid "ADB off"
+msgstr "Đã tắt ADB"
+
+#: internal/settings/settings.c
+msgid "ADB on"
+msgstr "Đã bật ADB"
+
+#: internal/settings/settings.c
+msgid "ADB unavailable"
+msgstr "ADB không khả dụng"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB off"
+msgstr "Không thể tắt ADB"
+
+#: internal/settings/settings.c
+msgid "Couldn't turn ADB on"
+msgstr "Không thể bật ADB"
+
+#: internal/settings/settings.c
+msgid "Turn On"
+msgstr "Bật"
+
+#: internal/settings/settings.c
+msgid "Turn on ADB?\n\nADB has no password. Anyone who connects this device to their computer gets full control of it.\n\nTurn it off before you plug this device into a computer or charger you don't trust.\n\nThe USB connection drops for a moment."
+msgstr "Bật ADB?\n\nADB không có mật khẩu. Bất kỳ ai kết nối thiết bị này với máy tính đều có toàn quyền kiểm soát thiết bị.\n\nHãy tắt ADB trước khi cắm thiết bị này vào máy tính hoặc bộ sạc mà bạn không tin tưởng.\n\nKết nối USB sẽ tạm ngắt trong giây lát."
 
 #: internal/settings/settings.c
 msgid "AM/PM"

@@ -88,7 +88,6 @@ typedef struct {
     bool volume;
     bool wifi;
     bool bluetooth;
-    bool adb;
     bool boot_splash;
     bool refresh_rate;   /* runtime display refresh-rate switching (e.g. 60/100/120 Hz) */
     bool color_temperature; /* runtime display color-temperature correction (gamma LUT) */
@@ -121,8 +120,6 @@ typedef struct {
     int wifi_connected;        /* -1 unknown, 0 no, 1 yes */
     int wifi_strength;         /* -1 unknown, 0 off/disconnected, 1..3 strength */
     int bluetooth_connected;   /* -1 unknown, 0 no, 1 yes */
-    int adb_enabled;           /* -1 unknown/unavailable, 0 no, 1 yes */
-    int adb_intent_enabled;    /* -1 unknown/unavailable, 0 no, 1 yes */
     int boot_splash_enabled;   /* -1 unknown/unavailable, 0 no, 1 yes */
     int refresh_rate_hz;       /* current panel refresh in Hz; -1 unknown/unsupported */
     int color_temp_kelvin;     /* last panel color-temperature target applied, in K; -1 not applied yet/unsupported.
@@ -238,8 +235,6 @@ typedef enum {
     JW_PLATFORM_ACTION_SET_AUTO_SLEEP,
     JW_PLATFORM_ACTION_SCREEN_OFF,   /* blank the backlight (display stays composed) */
     JW_PLATFORM_ACTION_SCREEN_ON,    /* unblank the backlight */
-    JW_PLATFORM_ACTION_ENABLE_ADB,
-    JW_PLATFORM_ACTION_DISABLE_ADB,
     JW_PLATFORM_ACTION_SET_BOOT_SPLASH,
     JW_PLATFORM_ACTION_PLAY_TEST_SOUND,  /* play a short clip on the current audio output */
     JW_PLATFORM_ACTION_SET_REFRESH_RATE, /* value = target panel refresh in Hz (60/90) */

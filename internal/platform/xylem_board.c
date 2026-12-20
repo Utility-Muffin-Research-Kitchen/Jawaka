@@ -61,6 +61,7 @@ const jw_xylem_board jw_xylem_boards[] = {
         .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
         /* sdmmc2 (sdmmc1 is the Wi-Fi). */
         .secondary_mmc = "fe000000.mmc",
+        .rumble_name = "pwm-vibrator",
         /* Awake voltage cutoff: 3.50 V (2026-12-13 load run at -1.03 to -1.09 A
            stayed at 3.614-3.630 V at 6% and 3.615 V at 5%, idle 3.678 V; 114 mV
            below the 6% load trough and 100 mV above DTS voltage-min-design

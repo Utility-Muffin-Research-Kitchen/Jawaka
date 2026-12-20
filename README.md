@@ -159,12 +159,6 @@ Activation is controlled by:
 $SDCARD_PATH/.system/leaf/platforms/mlp1/enabled
 ```
 
-Jawaka's ADB restore intent marker lives at:
-
-```text
-$SDCARD_PATH/.umrk/mlp1/adb-enabled
-```
-
 ## Controls
 
 Desktop testing follows Catastrophe's default mapping:
