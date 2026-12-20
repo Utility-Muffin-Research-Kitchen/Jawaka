@@ -1481,10 +1481,6 @@ msgstr "Comando: %s"
 msgid "Commodore 64"
 msgstr "Commodore 64"
 
-#: internal/settings/settings.c
-msgid "Compatible releases"
-msgstr "Versiones compatibles"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Confirm"
 msgstr "Confirmar"

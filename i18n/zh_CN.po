@@ -4214,10 +4214,6 @@ msgid "Close Apps"
 msgstr "请关闭应用"
 
 #: internal/settings/settings.c
-msgid "Compatible releases"
-msgstr "兼容的版本"
-
-#: internal/settings/settings.c
 msgid "Connected: %s"
 msgstr "已连接：%s"
 

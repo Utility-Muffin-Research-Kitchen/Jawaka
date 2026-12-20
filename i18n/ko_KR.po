@@ -1369,10 +1369,6 @@ msgstr "명령어: %s"
 msgid "Commodore 64"
 msgstr "Commodore 64"
 
-#: internal/settings/settings.c
-msgid "Compatible releases"
-msgstr "호환되는 릴리스"
-
 #: cmd/jawaka-launcher/main.c
 msgid "Confirm"
 msgstr "확인"

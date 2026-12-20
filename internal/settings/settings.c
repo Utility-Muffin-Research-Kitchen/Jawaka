@@ -6327,7 +6327,7 @@ static void jw__render_update_picker(const jw_settings_ui *ui,
     }
 
     bool loading = ui && ui->update.options_loading;
-    const char *message = T("Compatible releases");
+    const char *message = T("Releases");
     if (loading) {
         message = T("Loading releases...");
     } else if (count <= 0) {
@@ -9473,6 +9473,13 @@ bool jw_settings_ui_handle_button(jw_settings_ui *ui, cat_button button,
             status_buf[0] = '\0';
         if (ui->socket_path[0])
             jw_ipc_rumble(ui->socket_path, "select");          /* page enter / back */
+    }
+    /* The update pages show the message at the top: no second copy at the
+       bottom. */
+    if ((ui->screen == JW_SETTINGS_UPDATE ||
+         ui->screen == JW_SETTINGS_UPDATE_PICKER) &&
+        status_buf && status_size > 0) {
+        status_buf[0] = '\0';
     }
     return still_open;
 }

@@ -1363,10 +1363,6 @@ msgstr "Befehl: %s"
 msgid "Commodore 64"
 msgstr "Commodore 64"
 
-#: internal/settings/settings.c
-msgid "Compatible releases"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "Confirm"
 msgstr "Bestätigen"
