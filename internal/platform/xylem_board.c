@@ -42,6 +42,9 @@ const jw_xylem_board jw_xylem_boards[] = {
            - 256-level table (levels 0..220, max_brightness 255): raw 56..135
              covers the visible range above the flicker threshold. */
         .backlight = "/sys/class/backlight/backlight",
+        /* On a TV the OS shows this in the middle of the TV's mode. */
+        .picture_width = 960,
+        .picture_height = 720,
         .backlight_ranges = {
             { .max_brightness = 140, .raw_min = 0, .raw_max = 43, .gamma_x100 = 0 },
             { .max_brightness = 255, .raw_min = 56, .raw_max = 135, .gamma_x100 = 0 },

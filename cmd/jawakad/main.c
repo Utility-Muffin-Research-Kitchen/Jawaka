@@ -8899,44 +8899,28 @@ static bool jw__screenshots_dir(const char *sdcard_root, char *out, size_t out_s
     return true;
 }
 
-/* Grab the CRTC scanout via kmsgrab and convert it to upright RGB (the panel's
-   portrait buffer turned 90° clockwise, a TV's landscape one as is). Returns a
-   malloc'd buffer (caller frees) and sets ow + oh, or NULL on failure. */
+/* Grab what the screen shows via kmsgrab and convert it to upright RGB (the
+   panel's portrait buffer turned 90° clockwise, the picture in the middle of a
+   TV's as is). Returns a malloc'd buffer (caller frees) and sets ow + oh, or
+   NULL on failure. */
 static uint8_t *jw__kmsgrab_rgb(int *ow, int *oh) {
-    int crtc = 85;   /* the usual MLP1 CRTC; rediscovered below if it differs */
+    int crtc = -1, picture_w = 0, picture_h = 0;
 #ifdef JW_LEAF_DEVICE
-    /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
-    int panel = jw_xylem_panel_crtc();
-    if (panel > 0) crtc = panel;
-    FILE *disc = panel > 0 ? NULL : popen("/usr/bin/kmsgrab 2>&1 >/dev/null", "r");
-#else
-    FILE *disc = popen("/usr/bin/kmsgrab 2>&1 >/dev/null", "r");
+    crtc = jw_xylem_panel_crtc();
+    picture_w = jw_xylem_board_current()->picture_width;
+    picture_h = jw_xylem_board_current()->picture_height;
 #endif
-    if (disc) {
-        char line[256];
-        while (fgets(line, sizeof(line), disc)) {
-            char *p = strstr(line, "Valid crtcs:");
-            if (p) {
-                int v;
-                if (sscanf(p + 12, "%*[^0-9]%d", &v) == 1 || sscanf(p + 12, "%d", &v) == 1) {
-                    crtc = v;
-                }
-                break;
-            }
-        }
-        pclose(disc);
-    }
-
     jw_scanout_format fmt;
-    uint8_t *raw = jw_scanout_grab("/usr/bin/kmsgrab", crtc, &fmt);
+    uint8_t *raw = jw_scanout_grab_shown("/usr/bin/kmsgrab", crtc, &fmt);
     if (!raw) {
         return NULL;
     }
+    const uint8_t *picture = jw_scanout_middle(raw, &fmt, picture_w, picture_h);
     int w = 0, h = 0;
     jw_scanout_upright_size(&fmt, &w, &h);
     uint8_t *dst = (uint8_t *)malloc((size_t)w * (size_t)h * 3u);
     if (dst) {
-        jw_scanout_to_upright(raw, &fmt, JW_SCANOUT_RGB24, dst);
+        jw_scanout_to_upright(picture, &fmt, JW_SCANOUT_RGB24, dst);
         *ow = w;
         *oh = h;
     }
