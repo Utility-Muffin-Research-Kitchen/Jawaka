@@ -23,6 +23,7 @@ extern char **environ;
 #define JW_XYLEM_DISPLAY_BIN        "/usr/sbin/xylem-display"
 #define JW_XYLEM_DISPLAY_RATE_FILE  "/run/xylem/display-rate"
 #define JW_XYLEM_DISPLAY_SCREENS_FILE "/run/xylem/display-screens"
+#define JW_XYLEM_DISPLAY_HDMI_FILE  "/run/xylem/display/hdmi-active"
 #define JW_XYLEM_DISPLAY_ASK_MS     2000
 #define JW_XYLEM_DISPLAY_MAX_RATES  8
 
@@ -34,6 +35,8 @@ static bool s_screens_offered;
 static bool s_temp_asked;
 static bool s_temp_offered;
 static int s_temp_kelvin = -1;
+static bool s_hdmi_asked;
+static int s_hdmi_choice = -1;   /* a jw_xylem_hdmi; -1 = not offered */
 
 static const char *jw__display_bin(void) {
     const char *path = getenv("LEAF_XYLEM_DISPLAY");
@@ -48,6 +51,11 @@ static const char *jw__display_rate_file(void) {
 static const char *jw__display_screens_file(void) {
     const char *path = getenv("LEAF_XYLEM_DISPLAY_SCREENS");
     return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_SCREENS_FILE;
+}
+
+static const char *jw__display_hdmi_file(void) {
+    const char *path = getenv("LEAF_XYLEM_DISPLAY_HDMI_ACTIVE");
+    return path && path[0] == '/' ? path : JW_XYLEM_DISPLAY_HDMI_FILE;
 }
 
 static long long jw__display_now_ms(void) {
@@ -330,4 +338,106 @@ int jw_xylem_display_set_screens(int count) {
         return -1;
     }
     return jw_weston_initd_spawn_detached(command);
+}
+
+/* ── A TV on the HDMI port ──────────────────────────────────────────────── */
+
+static const char *const kHdmiWords[] = {
+    [JW_XYLEM_HDMI_OFF] = "off", [JW_XYLEM_HDMI_TV] = "tv", [JW_XYLEM_HDMI_BOTH] = "both",
+};
+
+/* The choice a word names, which ends at a space or the end of its line; -1
+   for any other. */
+static int jw__display_hdmi_word(const char *text) {
+    size_t len = strcspn(text, " \r\n");
+    for (int i = 0; i < (int)(sizeof(kHdmiWords) / sizeof(kHdmiWords[0])); i++) {
+        if (strlen(kHdmiWords[i]) == len && strncmp(text, kHdmiWords[i], len) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool jw_xylem_display_hdmi_offered(void) {
+    if (s_hdmi_asked) {
+        return s_hdmi_choice >= 0;
+    }
+    s_hdmi_asked = true;
+    char info[1024];
+    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+        return false;
+    }
+    /* A line that starts "hdmi=": the choice. */
+    for (const char *line = info; line && *line; ) {
+        if (strncmp(line, "hdmi=", 5) == 0) {
+            s_hdmi_choice = jw__display_hdmi_word(line + 5);
+            break;
+        }
+        line = strchr(line, '\n');
+        if (line) {
+            line++;
+        }
+    }
+    if (s_hdmi_choice >= 0) {
+        jw_log_info("display: the OS offers HDMI output (%s)", kHdmiWords[s_hdmi_choice]);
+    }
+    return s_hdmi_choice >= 0;
+}
+
+int jw_xylem_display_hdmi(void) {
+    return jw_xylem_display_hdmi_offered() ? s_hdmi_choice : -1;
+}
+
+int jw_xylem_display_set_hdmi(int choice) {
+    if (choice < JW_XYLEM_HDMI_OFF || choice > JW_XYLEM_HDMI_BOTH ||
+        !jw_xylem_display_hdmi_offered()) {
+        return -1;
+    }
+    char said[256];
+    if (jw__display_ask("hdmi", kHdmiWords[choice], true, said, sizeof(said))) {
+        s_hdmi_choice = choice;
+        return 0;
+    }
+    said[strcspn(said, "\r\n")] = '\0';
+    jw_log_warn("display: hdmi %s failed: %s", kHdmiWords[choice], said[0] ? said : "no answer");
+    /* The compositor didn't take it, but the OS may have kept it. */
+    int kept = -1;
+    if (jw__display_ask("hdmi", NULL, false, said, sizeof(said))) {
+        kept = jw__display_hdmi_word(said);
+    }
+    if (kept >= 0) {
+        s_hdmi_choice = kept;
+    }
+    return -1;
+}
+
+void jw_xylem_display_hdmi_now(jw_xylem_hdmi_now *out) {
+    memset(out, 0, sizeof(*out));
+    FILE *fp = fopen(jw__display_hdmi_file(), "re");
+    if (!fp) {
+        return;
+    }
+    char line[64] = "";
+    if (!fgets(line, sizeof(line), fp)) {
+        line[0] = '\0';
+    }
+    fclose(fp);
+    int active = jw__display_hdmi_word(line);
+    if (active <= JW_XYLEM_HDMI_OFF) {
+        return;
+    }
+    out->active = (jw_xylem_hdmi)active;
+    int width = 0, height = 0, hz = 0;
+    if (sscanf(line + strlen(kHdmiWords[active]), " %dx%d@%d", &width, &height, &hz) == 3 &&
+        width > 0 && height > 0 && hz > 0) {
+        out->width = width;
+        out->height = height;
+        out->hz = hz;
+    }
+}
+
+bool jw_xylem_display_tv_alone(void) {
+    jw_xylem_hdmi_now now;
+    jw_xylem_display_hdmi_now(&now);
+    return now.active == JW_XYLEM_HDMI_TV;
 }
