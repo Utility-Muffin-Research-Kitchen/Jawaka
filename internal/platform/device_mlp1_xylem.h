@@ -80,9 +80,14 @@ bool jw_mlp1_xylem_sink_open(void);
    filesystem rather than a card of its own. The second slot's card has one
    mount point, $UMRK_SECONDARY_SDCARD_PATH, else /roms. */
 const char *jw_mlp1_xylem_secondary_mount(void);
-/* The first partition of the card in the second slot, found by its SD
-   controller, as /dev/mmcblkNp1; false when the slot is empty. */
+/* The volume of the card in the second slot, found by its SD controller: its
+   first partition (/dev/mmcblkNp1), or the whole card (/dev/mmcblkN) when it
+   has no partitions; false when the slot is empty. */
 bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size);
+/* The same for the slot at `slot_dir` (its controller's mmc_host folder), with
+   device nodes in `dev_dir`: for the test. */
+bool jw_mlp1_xylem_slot_block(const char *slot_dir, const char *dev_dir,
+                              char *out, size_t out_size);
 /* The device of the mount holding `path` (the longest mount point that is
    `path` or one of its parents); false when /proc/mounts can't be read. */
 bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t device_size);

@@ -1502,8 +1502,8 @@ pakrat-catalog-xylem-test: | $(BUILD)/bin
 
 # xylem's radios and Bluetooth audio against fake commands (the OS's radio
 # script, wpa_cli, bluetoothctl, pactl) in a scratch directory. Linux only.
-.PHONY: xylem-radio-tests xylem-power-test
-xylem-radio-tests: xylem-power-test | $(BUILD)/bin
+.PHONY: xylem-radio-tests xylem-power-test xylem-second-card-test
+xylem-radio-tests: xylem-power-test xylem-second-card-test | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -DJW_POWER_SUPPLY_SYSFS_DIR='"power_supply"' \
 		-o $(BUILD)/bin/xylem-radio-test internal/platform/xylem_radio_test.c \
 		internal/platform/xylem_radio.c internal/core/log.c -lpthread
@@ -1530,6 +1530,15 @@ xylem-power-test: | $(BUILD)/bin
 		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/xylem-power-test
+
+xylem-second-card-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-second-card-test \
+		internal/platform/xylem_second_card_test.c internal/platform/device_mlp1_xylem.c \
+		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_radio.c internal/platform/platform_common.c \
+		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-second-card-test
 
 # xylem's refresh rate against a fake display script (the OS's xylem-display)
 # in a scratch directory. Linux only.
