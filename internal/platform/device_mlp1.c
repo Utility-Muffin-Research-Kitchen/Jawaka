@@ -10,9 +10,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
-#include <drm/drm.h>
 #include <linux/fs.h>
-#include <drm/drm_mode.h>
 #include <linux/netlink.h>
 #include <linux/input.h>
 #include <sys/inotify.h>
@@ -129,11 +127,6 @@ static int jw__mlp1_get_bluealsa_volume_percent(void);
 static int jw__mlp1_set_bluealsa_volume_percent(int percent);
 static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx);
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason);
-
-/* HDMI output mode (0 off / 1 4:3 / 2 stretch); -1: none is set on xylem. */
-enum { JW_MLP1_HDMI_OFF = 0, JW_MLP1_HDMI_4_3 = 1, JW_MLP1_HDMI_STRETCH = 2 };
-static int s_mlp1_hdmi_mode = -1;
-
 
 static long long jw__monotonic_ms(void) {
     struct timespec ts;
@@ -1016,76 +1009,6 @@ static int jw__mlp1_set_volume_percent(int percent) {
     jw__mlp1_volume_cache_set(percent);
     return 0;
 }
-
-
-
-/* ── The display mode, from the DRM core ─────────────────────────────────
-   The kernel uapi headers (<drm/drm.h>) provide the ioctl structs, so there is
-   no libdrm header/link dependency in the cross build. */
-#define JW_MLP1_DRM_CARD "/dev/dri/card0"
-
-/* Find the CRTC that has a valid mode and copy its state (the core GETCRTC ioctl)
-   to *out. MLP1 exposes a single CRTC that DSI and HDMI share. Returns 0, or -1
-   when none has a valid mode. */
-static int jw__mlp1_drm_active_crtc(int fd, struct drm_mode_crtc *out) {
-    struct drm_mode_card_res res;
-    memset(&res, 0, sizeof(res));
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) != 0 || res.count_crtcs == 0) {
-        return -1;
-    }
-    uint32_t n = res.count_crtcs;
-    uint32_t *ids = calloc(n, sizeof(*ids));
-    if (!ids) {
-        return -1;
-    }
-    memset(&res, 0, sizeof(res));
-    res.crtc_id_ptr = (uint64_t)(uintptr_t)ids;
-    res.count_crtcs = n;
-    int rc = -1;
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0) {
-        uint32_t got = res.count_crtcs < n ? res.count_crtcs : n;
-        for (uint32_t i = 0; i < got; i++) {
-            struct drm_mode_crtc c;
-            memset(&c, 0, sizeof(c));
-            c.crtc_id = ids[i];
-            if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &c) != 0) {
-                continue;
-            }
-            if (c.mode_valid) {
-                *out = c;
-                rc = 0;
-                break;
-            }
-        }
-    }
-    free(ids);
-    return rc;
-}
-
-/* Current mode of the active output, from the DRM core. This deliberately does not
-   read /sys/kernel/debug/dri/0/summary: on this vendor kernel the summary dump
-   (vop2_crtc_debugfs_dump) dereferences NULL when it runs during a CRTC state
-   change, which oopsed the kernel and left the display dead until a hard reset
-   (the daemon read it every second). */
-static int jw__mlp1_get_display_mode(jw_platform_context *ctx, int *width, int *height,
-                                     int *hz) {
-    (void)ctx;
-    int fd = open(JW_MLP1_DRM_CARD, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
-        return -1;
-    }
-    struct drm_mode_crtc c;
-    int rc = jw__mlp1_drm_active_crtc(fd, &c);
-    close(fd);
-    if (rc != 0) {
-        return -1;
-    }
-    if (width) *width = (int)c.mode.hdisplay;
-    if (height) *height = (int)c.mode.vdisplay;
-    if (hz) *hz = (int)c.mode.vrefresh;
-    return 0;
-}
-
 
 static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) {
     if (!out) {
@@ -2139,28 +2062,21 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
 
 static void jw__mlp1_game_display_begin(jw_platform_context *ctx,
                                         jw_platform_game_display *gd) {
-    /* No HDMI output support yet, so nothing to hide or put back; the game
-       keeps whatever display the compositor has. */
+    /* Nothing to hide or put back: every game is a client of the OS's
+       compositor and draws for the panel, and the OS puts the picture on a TV. */
     (void)ctx;
     gd->mode = JW_GAME_DISPLAY_PANEL;
 }
 
 static void jw__mlp1_game_display_end(jw_platform_context *ctx,
                                       jw_platform_game_display *gd,
-                                      int hdmi_setting, bool compositor_stopped,
+                                      bool compositor_stopped,
                                       jw_platform_game_display_result *out) {
-    out->mode = s_mlp1_hdmi_mode;
     /* The session owns Weston, so there is nothing for the backend to restart. */
     (void)ctx;
     (void)gd;
-    (void)hdmi_setting;
     (void)compositor_stopped;
     out->mode = JW_GAME_DISPLAY_PANEL;
-}
-
-static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
-    /* begin never hides HDMI on xylem, so no earlier daemon left it hidden. */
-    (void)ctx;
 }
 
 const jw_platform_backend *jw_platform_get_backend(void) {
@@ -2208,10 +2124,8 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .storage_repair_capability = jw__mlp1_storage_repair_capability,
         .safe_unmount_storage = jw__mlp1_safe_unmount_storage,
         .set_led = jw__mlp1_set_led,
-        .get_display_mode = jw__mlp1_get_display_mode,
         .game_display_begin = jw__mlp1_game_display_begin,
         .game_display_end = jw__mlp1_game_display_end,
-        .game_display_recover = jw__mlp1_game_display_recover,
         .set_power_hard_cut = jw__mlp1_set_power_hard_cut,
     };
     return &backend;

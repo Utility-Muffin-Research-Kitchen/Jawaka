@@ -2400,10 +2400,6 @@ msgstr "Behouden mislukt"
 msgid "Keep mGBA BFI off: the no-shader core path already falls below full speed at 120Hz with BFI."
 msgstr "Laat BFI uit voor mGBA: zelfs zonder shader zakt de core met BFI op 120 Hz al onder de volle snelheid."
 
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "Deze weergavemodus voor de tv behouden?\n\n1080p120 wordt via HDMI verstuurd. Blijft uw tv zwart, dan kan hij deze modus niet tonen - laat het toestel met rust en Leaf schakelt terug naar een veilig beeld."
-
 #: internal/retroarch/shader_strings.c
 msgid "Keeps pixel art crisp at integer and non-integer scaling without adding a CRT effect."
 msgstr "Houdt pixelart scherp bij gehele en niet-gehele schaling, zonder CRT-effect."
@@ -3361,10 +3357,6 @@ msgid "Preparing to save"
 msgstr "Opslaan voorbereiden"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "Druk op L1 en dan R1 om te behouden"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Druk op MENU om af te sluiten"
 
@@ -3839,18 +3831,6 @@ msgstr "Terug naar Leaf?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "Keer terug naar de launcher voordat u ROM's verwijdert."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Terugzetten"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "Terugzetten over %d seconde"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "Terugzetten over %d seconden"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"

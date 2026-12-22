@@ -380,16 +380,11 @@ int jw_ipc_platform_action(const char *socket_path, const char *action, int valu
  * the one-value forms. Either output may be NULL; -1 means unknown. */
 int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
                            int *out_volume);
-/* The same, plus the seconds left on an armed HDMI 1080p120 revert (0 = none;
-   -1 = the daemon does not say, ask jw_ipc_hdmi_revert_status). */
-int jw_ipc_platform_levels_full(const char *socket_path, int *out_brightness,
-                                int *out_volume, int *out_hdmi_revert_seconds);
 int jw_ipc_platform_brightness(const char *socket_path, int *out_percent);
-/* platform-status's battery, charging, volume and HDMI revert seconds in one
-   request; each -1 when unknown. Any output may be NULL. */
+/* platform-status's battery, charging and volume in one request; each -1 when
+   unknown. Any output may be NULL. */
 int jw_ipc_platform_power_status_full(const char *socket_path, int *out_battery_percent,
-                                      int *out_charging, int *out_volume_percent,
-                                      int *out_hdmi_revert_seconds);
+                                      int *out_charging, int *out_volume_percent);
 int jw_ipc_platform_power_status(const char *socket_path,
                                  int *out_battery_percent,
                                  int *out_charging);
@@ -397,10 +392,6 @@ int jw_ipc_set_brightness(const char *socket_path, int percent,
                           int *out_percent, char *status, int status_len);
 
 int jw_ipc_platform_volume(const char *socket_path, int *out_percent);
-/* HDMI 1080p120 auto-revert: seconds left before revert (0 = none pending), and
-   the user's "keep this mode" confirmation that cancels the revert. */
-int jw_ipc_hdmi_revert_status(const char *socket_path, int *out_seconds);
-int jw_ipc_hdmi_revert_keep(const char *socket_path);
 int jw_ipc_set_volume(const char *socket_path, int percent,
                       int *out_percent, char *status, int status_len);
 int jw_ipc_platform_audio_status(const char *socket_path,

@@ -327,12 +327,6 @@ void jw_platform_get_storage_repair_capability(jw_platform_context *ctx,
 
 const char *jw_led_mode_name(jw_led_mode mode);     /* "FOREVER"/"BREATH"/"RAINBOW" */
 bool        jw_led_mode_parse(const char *name, jw_led_mode *out);
-/* Current mode of the active display output (width, height, refresh in Hz), read
-   from the DRM core. Returns 0 and fills the outputs, or -1 when it is unknown or
-   the platform cannot report it. */
-int  jw_platform_get_display_mode(jw_platform_context *ctx, int *width, int *height,
-                                  int *hz);
-
 /* Standalone games and the display (internal/platform/game_display.h). jawakad
    calls begin before every standalone game, and end after it exits or after a
    launch that failed once begin had run. Outputs: 0 panel, 1 TV 4:3, 2 TV
@@ -350,7 +344,6 @@ typedef struct {
 typedef struct {
     bool compositor_restarted;  /* Weston was (re)started: respawn its clients */
     bool output_changed;        /* the output differs from the one before the game */
-    int  hdmi_connected;        /* cable after the game: -1 unknown, 0 no, 1 yes */
     int  mode;                  /* output now */
 } jw_platform_game_display_result;
 
@@ -359,19 +352,12 @@ typedef struct {
    on the built-in screen. */
 void jw_platform_game_display_begin(jw_platform_context *ctx,
                                     jw_platform_game_display *gd);
-/* Show a hidden external display again and put the compositor back on the
-   output that `hdmi_setting` (the saved HDMI Output mode) and the cable call
-   for. Weston is restarted when `compositor_stopped`, when the output changes,
-   or when the game left another scanout size behind. No-op when begin did not
-   run and the compositor is up. */
+/* Take the display back after the game. No-op when begin did not run and the
+   compositor is up. */
 void jw_platform_game_display_end(jw_platform_context *ctx,
-                                  jw_platform_game_display *gd, int hdmi_setting,
+                                  jw_platform_game_display *gd,
                                   bool compositor_stopped,
                                   jw_platform_game_display_result *out);
-/* At daemon start: show an external display that an earlier daemon hid for a
-   game and never showed again. */
-void jw_platform_game_display_recover(jw_platform_context *ctx);
-
 void jw_platform_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
                          jw_platform_result *out);
 /* Force-off hold: how long the power button must stay down before the PMIC

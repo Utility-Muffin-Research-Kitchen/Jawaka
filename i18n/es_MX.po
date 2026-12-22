@@ -2538,10 +2538,6 @@ msgstr ""
 "Mantener BFI desactivado en mGBA: la ruta del núcleo sin shader cae por "
 "debajo de la velocidad completa a 120Hz con BFI."
 
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "¿Mantener este modo de pantalla de TV?\n\nEnviando 1080p120 por HDMI. Si tu TV se queda en blanco, no puede mostrar este modo - déjalo y Leaf volverá a una imagen segura."
-
 #: internal/retroarch/shader_strings.c
 msgid ""
 "Keeps pixel art crisp at integer and non-integer scaling without adding a "
@@ -3522,10 +3518,6 @@ msgid "Preparing to save"
 msgstr "Preparando para guardar"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "Presiona L1 y luego R1 para mantener"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Presiona MENÚ para salir"
 
@@ -4007,18 +3999,6 @@ msgstr "¿Volver a Leaf?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "Regresa al lanzador antes de eliminar ROMs."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Revertir"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "Revirtiendo en %d segundo"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "Revirtiendo en %d segundos"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"

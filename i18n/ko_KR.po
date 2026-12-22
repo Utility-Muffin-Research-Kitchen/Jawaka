@@ -2409,10 +2409,6 @@ msgstr "유지 실패"
 msgid "Keep mGBA BFI off: the no-shader core path already falls below full speed at 120Hz with BFI."
 msgstr "mGBA BFI를 끄세요. 셰이더 없는 코어 경로에서도 120Hz BFI 사용 시 최고 속도에 도달하지 못합니다."
 
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "이 TV 화면 모드를 유지할까요?\n\nHDMI로 1080p 120Hz를 출력합니다. TV 화면이 계속 검게 나오면 이 모드를 지원하지 않는 것입니다. 아무 조작도 하지 않으면 Leaf가 안전한 화면 모드로 되돌립니다."
-
 #: internal/retroarch/shader_strings.c
 msgid "Keeps pixel art crisp at integer and non-integer scaling without adding a CRT effect."
 msgstr "CRT 효과 없이 정수 및 비정수 배율에서 도트 그래픽을 선명하게 유지합니다."
@@ -3370,10 +3366,6 @@ msgid "Preparing to save"
 msgstr "저장 준비 중"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "유지하려면 L1을 누른 뒤 R1을 누르세요"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "종료하려면 MENU를 누르세요"
 
@@ -3848,18 +3840,6 @@ msgstr "Leaf로 돌아가시겠습니까?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "ROM을 삭제하기 전에 런처로 돌아가세요."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "되돌리기"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "%d초 후 되돌립니다"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "%d초 후 되돌립니다"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"

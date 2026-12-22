@@ -2309,10 +2309,6 @@ msgstr "返回启动器"
 msgid "Return to Leaf?"
 msgstr "返回 Leaf？"
 
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "还原"
-
 #: internal/settings/settings.c
 msgid "Round Cover Art"
 msgstr "圆角封面"
@@ -5356,9 +5352,6 @@ msgstr "游戏标识无效。"
 msgid "Keep failed"
 msgstr "保留失败"
 
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "保留此电视显示模式？\n\n正在通过 HDMI 发送 1080p120。如果电视黑屏，说明它无法显示此模式 —— 不操作的话 Leaf 会恢复到安全的画面。"
-
 msgid "Kept as Slot %d"
 msgstr "已保留为存档位 %d"
 
@@ -5511,9 +5504,6 @@ msgstr "播放列表中有未闭合的引号"
 
 msgid "Power off failed"
 msgstr "关机失败"
-
-msgid "Press L1 then R1 to keep"
-msgstr "按 L1 再按 R1 保留"
 
 #~ msgid "Queued %d artwork job%s"
 #~ msgstr "%d 个封面任务%s已排队"
@@ -6811,14 +6801,6 @@ msgstr "无法重新安装：目录历史中缺少版本 %s。"
 #: cmd/jawaka-launcher/main.c
 msgid "Restore unavailable: version %s is missing from catalog history."
 msgstr "无法恢复：目录历史中缺少版本 %s。"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "%d 秒后恢复"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "%d 秒后恢复"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Scraping %d game in %.140s"

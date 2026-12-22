@@ -630,14 +630,6 @@ typedef struct {
     char test_source_fingerprint[JW_BOOT_RESUME_FINGERPRINT_MAX];
     jw_suspend_inhibitor suspend_inhibitor;
     jw_suspend_policy    suspend_policy;
-    int       hdmi_last_connected;        /* -1 unknown, 0/1; for hotplug edge detection */
-    long long hdmi_next_poll_ms;          /* throttle for the HDMI hotplug poll */
-    long long hdmi_revert_deadline_ms;    /* 0 = none; auto-revert 1080p120 if not kept */
-    int       hdmi_was_120;               /* live-1080p120 edge tracker */
-    int       hdmi_tv_lost_polls;         /* disconnected polls in a row while a
-                                             standalone game has the TV */
-    long long hdmi_tv_lost_quit_ms;       /* 0 = none; when the TV-lost quit
-                                             was sent to the standalone game */
     jw_platform_perf_profile perf_global_profile;
     jw_platform_perf_profile perf_active_profile;
     jw_platform_perf_profile perf_session_profile;
@@ -708,8 +700,8 @@ typedef struct {
     jw_db_file_sig mutation_recovery_db_sig;  /* library.db when no uninstall was pending */
     jw_db_file_sig autosleep_db_sig;          /* library.db when the setting was read */
     /* The running launcher said in its hello that it handles SIGUSR2 as
-       "re-read platform-levels": the volume changed or an HDMI revert was
-       armed (see jw__notify_launcher_levels). */
+       "re-read platform-levels": the volume changed (see
+       jw__notify_launcher_levels). */
     bool launcher_levels_signal;
     bool reap_by_signal;   /* the SIGCHLD pipe is installed */
     bool sigchld_seen;     /* a SIGCHLD arrived since the last exit check */
@@ -2743,11 +2735,10 @@ static void jw__platform_sleep_with_performance(jw_daemon_state *state,
     jw_platform_wake_audio(&state->platform);
 }
 
-/* The launcher's status bar shows the volume, and the launcher puts up the
-   HDMI keep-or-revert prompt; it re-reads both from platform-levels when told
-   to, otherwise its status worker checks only every 5 s. Only a launcher whose
-   hello said it handles SIGUSR2 is told (the signal would kill one that does
-   not). */
+/* The launcher's status bar shows the volume; it re-reads it from
+   platform-levels when told to, otherwise its status worker checks only every
+   5 s. Only a launcher whose hello said it handles SIGUSR2 is told (the signal
+   would kill one that does not). */
 static void jw__notify_launcher_levels(jw_daemon_state *state) {
     if (state && state->launcher_levels_signal && state->child_pid > 0 &&
         state->child_kind == JW_CHILD_LAUNCHER) {
@@ -3103,17 +3094,6 @@ static void jw__publish_display_env(jw_daemon_state *state) {
     jw__publish_language_env(state);
 }
 
-/* Seconds left before an armed 1080p120 revert, 0 when none is armed. The
-   launcher's status worker reads it from platform-levels and platform-status,
-   so it does not have to ask hdmi-revert-status every second. */
-static int jw__hdmi_revert_seconds(const jw_daemon_state *state) {
-    long long now = jw__monotonic_ms();
-    if (state->hdmi_revert_deadline_ms == 0 || state->hdmi_revert_deadline_ms <= now) {
-        return 0;
-    }
-    return (int)((state->hdmi_revert_deadline_ms - now + 999) / 1000);
-}
-
 static int jw__reply_platform_status(jw_daemon_state *state, jw_ipc_client *client) {
     jw_platform_status status;
     jw_platform_get_status(&state->platform, &status);
@@ -3140,7 +3120,6 @@ static int jw__reply_platform_status(jw_daemon_state *state, jw_ipc_client *clie
         cJSON_AddItemToObject(status_json, "led", led);
     }
     cJSON_AddItemToObject(root, "status", status_json);
-    cJSON_AddNumberToObject(root, "hdmi_revert_seconds", jw__hdmi_revert_seconds(state));
     return jw__reply_json(client, root);
 }
 
@@ -3164,7 +3143,6 @@ static int jw__reply_platform_levels(jw_daemon_state *state, jw_ipc_client *clie
     cJSON_AddStringToObject(root, "type", "platform-levels");
     cJSON_AddNumberToObject(root, "brightness_percent", state->cached_brightness_percent);
     cJSON_AddNumberToObject(root, "volume_percent", state->cached_volume_percent);
-    cJSON_AddNumberToObject(root, "hdmi_revert_seconds", jw__hdmi_revert_seconds(state));
     return jw__reply_json(client, root);
 }
 
@@ -8264,23 +8242,8 @@ static void jw__apply_persisted_brightness(jw_daemon_state *state) {
     }
 }
 
-/* The persisted HDMI Output setting: 0 off, 1 4:3, 2 stretch. */
-static int jw__hdmi_output_setting(const jw_daemon_state *state) {
-    int mode = 0;
-    if (state && state->db_path) {
-        char val[16];
-        if (jw_db_get_setting(state->db_path, "hdmi_output_mode", val, sizeof(val)) == 0) {
-            mode = atoi(val);
-            if (mode < 0 || mode > 2) mode = 0;
-        }
-    }
-    return mode;
-}
-
 /* Put the display back after a standalone game, or after a launch that failed
-   once jw_platform_game_display_begin ran: show a TV hidden for the game and
-   bring Weston back on the output the HDMI Output setting and the cable call
-   for. Safe to call twice. */
+   once jw_platform_game_display_begin ran. Safe to call twice. */
 static void jw__game_display_end(jw_daemon_state *state) {
     bool stopped = state->direct_drm_weston_stopped;
     if (!state->game_display.active && !stopped) {
@@ -8291,8 +8254,7 @@ static void jw__game_display_end(jw_daemon_state *state) {
         jw_log_info("direct DRM handoff ended; restarting Weston");
     }
     jw_platform_game_display_result result;
-    jw_platform_game_display_end(&state->platform, &state->game_display,
-                                 jw__hdmi_output_setting(state), stopped, &result);
+    jw_platform_game_display_end(&state->platform, &state->game_display, stopped, &result);
     state->direct_drm_active = false;
     state->direct_drm_weston_stopped = false;
     if (result.compositor_restarted) {
@@ -8302,21 +8264,10 @@ static void jw__game_display_end(jw_daemon_state *state) {
            for the handoff. */
         jw__stop_osd_child(state);
     }
-    if (result.hdmi_connected >= 0) {
-        /* The output matches the cable now: no hotplug edge is left to act on. */
-        state->hdmi_last_connected = result.hdmi_connected;
-    }
     if ((stopped || result.compositor_restarted) &&
         !state->shutdown_requested && !g_shutdown_requested) {
         jw__spawn_osd(state);
     }
-}
-
-/* A standalone game has the display: it may draw on it itself, and the TV may
-   be hidden for it. */
-static bool jw__standalone_owns_display(const jw_daemon_state *state) {
-    return jw__has_standalone_session(state) || state->direct_drm_active ||
-           state->game_display.active;
 }
 
 static void jw__persist_volume(jw_daemon_state *state, int percent) {
@@ -10326,9 +10277,7 @@ static int jw__spawn_standalone_emulator(jw_daemon_state *state,
                     "Flycast is updated");
     }
 
-    /* Every standalone game: an emulator may drive the display itself, beside
-       Weston or after the handoff below, and must not land on a TV that HDMI
-       Output does not use. Ended by jw__game_display_end. */
+    /* Every standalone game. Ended by jw__game_display_end. */
     jw_platform_game_display_begin(&state->platform, &state->game_display);
 
     if (direct_drm) {
@@ -11606,161 +11555,6 @@ static void jw__tick_suspend_inhibitors(jw_daemon_state *state) {
         jw_log_info("sleep: performing pending %s suspend after last inhibitor release",
                     pending == JW_SUSPEND_PENDING_EXPLICIT ? "explicit" : "automatic");
         jw__deep_suspend(state);
-    }
-}
-
-/* HDMI hotplug: on plug, apply the persisted HDMI output mode (4:3/stretch); on
-   unplug, revert to the panel (single-head TV mode would otherwise leave the
-   device black). Reads the cable status straight from the DRM connector and the
-   chosen mode from the settings DB (shared with the launcher). ~1s poll. */
-#define JW_HDMI_POLL_MS 1000
-static int jw__hdmi_connected_now(void) {
-    FILE *fp = fopen("/sys/class/drm/card0-HDMI-A-1/status", "r");
-    if (!fp) {
-        return 0;
-    }
-    char s[32] = { 0 };
-    char *got = fgets(s, sizeof(s), fp);
-    fclose(fp);
-    if (!got) {
-        return 0;
-    }
-    s[strcspn(s, "\r\n")] = '\0';
-    return strcmp(s, "connected") == 0 ? 1 : 0;
-}
-
-/* Is the live HDMI scanout 1080p120? 120Hz only exists at 1080p on this chain, so
-   a 1920x1080 mode at ~120Hz is unique to an HDMI 120Hz output. */
-static int jw__hdmi_live_is_1080p120(jw_daemon_state *state) {
-    /* Asked from the platform (the DRM core), never from the DRM debugfs summary:
-       this runs every poll, and reading that file during a mode change crashed the
-       kernel (see jw__mlp1_get_display_mode). */
-    int width = 0, height = 0, hz = 0;
-    if (!state ||
-        jw_platform_get_display_mode(&state->platform, &width, &height, &hz) != 0) {
-        return 0;
-    }
-    return width == 1920 && height == 1080 && hz >= 119;
-}
-
-/* A standalone game that lost its TV gets this long to save and exit after
-   SIGTERM before it is killed. Longer than the menu-tap quit's 2 s: nobody is
-   waiting on a button, and a memory card or SRAM flush must not be cut short. */
-#define JW_HDMI_TV_LOST_GRACE_MS 8000
-
-/* The cable was pulled under a standalone game that was drawing on the TV (see
-   jw_game_display_tv_lost_polls). Close the game as the in-game menu would; the
-   after-game restore (jw__game_display_end) then rebuilds Weston on the panel,
-   where the launcher comes back upright. Called from the HDMI poll while a
-   standalone game owns the display. */
-static void jw__tick_standalone_tv_lost(jw_daemon_state *state, long long now) {
-    if (!jw__has_standalone_session(state) || !state->game_display.active ||
-        state->shutdown_requested || g_shutdown_requested) {
-        state->hdmi_tv_lost_polls = 0;
-        state->hdmi_tv_lost_quit_ms = 0;
-        return;
-    }
-    if (state->hdmi_tv_lost_quit_ms != 0) {
-        if (now - state->hdmi_tv_lost_quit_ms >= JW_HDMI_TV_LOST_GRACE_MS) {
-            jw_log_warn("HDMI hotplug: standalone game still running %d ms after the TV was "
-                        "lost; forcing it pid=%d", JW_HDMI_TV_LOST_GRACE_MS,
-                        (int)state->retroarch_session.pid);
-            if (state->standalone_quit_request_ms == 0) {
-                /* A Menu tap forwarded to the emulator in between cleared it. */
-                state->standalone_quit_request_ms = state->hdmi_tv_lost_quit_ms;
-            }
-            jw__standalone_quit(state, true, "HDMI hotplug");
-            state->hdmi_tv_lost_quit_ms = now;
-        }
-        return;
-    }
-    const jw_platform_game_display *gd = &state->game_display;
-    state->hdmi_tv_lost_polls = jw_game_display_tv_lost_polls(
-        gd->mode, gd->external_hidden, jw__hdmi_connected_now(), state->hdmi_tv_lost_polls);
-    if (!jw_game_display_tv_lost(state->hdmi_tv_lost_polls)) {
-        return;
-    }
-    jw_log_info("HDMI hotplug: disconnected under a standalone game on the TV "
-                "(core_id=%s pid=%d); closing it so the panel can take over",
-                state->retroarch_session.core_id, (int)state->retroarch_session.pid);
-    state->standalone_quit_request_ms = 0;
-    jw__standalone_quit(state, false, "HDMI hotplug");
-    state->hdmi_tv_lost_quit_ms = now;
-}
-
-static void jw__tick_hdmi(jw_daemon_state *state) {
-    long long now = jw__monotonic_ms();
-    if (now < state->hdmi_next_poll_ms) {
-        return;
-    }
-    state->hdmi_next_poll_ms = now + JW_HDMI_POLL_MS;
-
-    /* Leave the cable alone while a standalone game has the display; the
-       output is put back for the cable as it is then once the game exits
-       (jw__game_display_end). Acting now restarted Weston under the game,
-       blanked it, and left a second Weston behind at exit. A hidden TV also
-       reads disconnected here. The one exception is the TV the game itself
-       was drawing on going away: the game is closed then. */
-    if (jw__standalone_owns_display(state)) {
-        jw__tick_standalone_tv_lost(state, now);
-        return;
-    }
-    state->hdmi_tv_lost_polls = 0;
-    state->hdmi_tv_lost_quit_ms = 0;
-
-    /* ── Auto-revert safety for 1080p120 ──
-       A 1080p120 switch can black out a TV/cable that can't carry the 297MHz signal,
-       stranding the user on a screen they can't see to navigate back. When 1080p120
-       goes live by a deliberate change (skip the boot-apply window), arm a 15s
-       deadline; the launcher's "keep" press clears it, otherwise revert to the safe,
-       universal 720p60 and drop the saved rate to 60 so it sticks. */
-    /* Only ask the display for its mode when a cable is in: 1080p120 exists only on
-       HDMI, and the query opens the DRM device, so a unit with nothing plugged in
-       should not do that every second. */
-    int cur = jw__hdmi_connected_now();
-    int is120 = cur == 1 ? jw__hdmi_live_is_1080p120(state) : 0;
-    if (is120 && !state->hdmi_was_120 && now > 30000) {
-        state->hdmi_revert_deadline_ms = now + 15000;
-        jw_log_info("HDMI 1080p120 live -> auto-revert armed (15s)");
-        jw__notify_launcher_levels(state);   /* it shows the keep-or-revert prompt */
-    } else if (!is120) {
-        state->hdmi_revert_deadline_ms = 0;
-    }
-    state->hdmi_was_120 = is120;
-    if (state->hdmi_revert_deadline_ms != 0 && now > state->hdmi_revert_deadline_ms) {
-        state->hdmi_revert_deadline_ms = 0;
-        state->hdmi_was_120 = 0;
-        jw_log_info("HDMI 1080p120 not kept -> reverting to 720p60");
-        jw_platform_result rres;
-        jw_platform_perform_action(&state->platform,
-                                   JW_PLATFORM_ACTION_SET_REFRESH_RATE, 60, &rres);
-        if (state->db_path) {
-            jw_db_set_setting(state->db_path, "refresh_rate_hz", "60");
-        }
-    }
-
-    int prev = state->hdmi_last_connected;
-    if (cur == prev) {
-        return;
-    }
-    state->hdmi_last_connected = cur;
-
-    int mode = jw__hdmi_output_setting(state);
-    if (mode == 0) {
-        return;   /* feature disabled -> ignore plug/unplug */
-    }
-
-    jw_platform_result res;
-    if (cur == 1) {
-        /* plugged in (incl. the first poll after boot) -> apply the chosen mode */
-        jw_platform_perform_action(&state->platform,
-                                   JW_PLATFORM_ACTION_SET_HDMI_OUTPUT, mode, &res);
-        jw_log_info("HDMI hotplug: connected -> applying mode %d", mode);
-    } else if (prev == 1) {
-        /* was connected, now unplugged -> back to the panel */
-        jw_platform_perform_action(&state->platform,
-                                   JW_PLATFORM_ACTION_SET_HDMI_OUTPUT, 0, &res);
-        jw_log_info("HDMI hotplug: disconnected -> reverting to panel");
     }
 }
 
@@ -15563,23 +15357,6 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         return jw__reply_hello_ok(client);
     }
 
-    if (strcmp(type->valuestring, "hdmi-revert-status") == 0) {
-        int secs = jw__hdmi_revert_seconds(state);
-        cJSON_Delete(root);
-        cJSON *reply = cJSON_CreateObject();
-        cJSON_AddStringToObject(reply, "type", "ok");
-        cJSON_AddNumberToObject(reply, "seconds", secs);
-        return jw__reply_json(client, reply);
-    }
-    if (strcmp(type->valuestring, "hdmi-revert-keep") == 0) {
-        state->hdmi_revert_deadline_ms = 0;
-        jw_log_info("HDMI 1080p120 kept by user");
-        cJSON_Delete(root);
-        cJSON *reply = cJSON_CreateObject();
-        cJSON_AddStringToObject(reply, "type", "ok");
-        return jw__reply_json(client, reply);
-    }
-
     if (strcmp(type->valuestring, "set-input-shortcuts") == 0) {
         /* Settings pushes the complete snapshot after persisting it, so a
            rebind takes effect without restarting the daemon.
@@ -19140,14 +18917,6 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    /* A daemon that died during a game can leave the TV hidden; show it again
-       before the first poll reads the cable. */
-    jw_platform_game_display_recover(&state.platform);
-    /* HDMI boot-apply happens via the first hotplug poll; defer it a few seconds
-       so the launcher + OSD are up before any TV-switch weston restart. */
-    state.hdmi_last_connected = -1;
-    state.hdmi_next_poll_ms = jw__monotonic_ms() + 4000;
-
     if (jw_ipc_server_listen(state.socket_path, &state.server) != 0) {
         jw_log_error("could not bind socket: %s", state.socket_path);
         jw__cleanup(&state);
@@ -19421,7 +19190,6 @@ int main(int argc, char *argv[]) {
         jw__tick_wifi_result(&state);
         jw__tick_second_screen(&state);
 #endif
-        jw__tick_hdmi(&state);
         jw__tick_storage_health(&state);
         if (jw_platform_storage_tick(&state.platform)) {
             if (state.services) {

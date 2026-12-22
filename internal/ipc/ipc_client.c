@@ -1628,16 +1628,13 @@ int jw_ipc_frontend_ready(const char *socket_path, const char *role) {
     return ok ? 0 : -1;
 }
 
-int jw_ipc_platform_levels_full(const char *socket_path, int *out_brightness,
-                                int *out_volume, int *out_hdmi_revert_seconds) {
+int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
+                           int *out_volume) {
     if (out_brightness) {
         *out_brightness = -1;
     }
     if (out_volume) {
         *out_volume = -1;
-    }
-    if (out_hdmi_revert_seconds) {
-        *out_hdmi_revert_seconds = -1;
     }
 
     cJSON *req = cJSON_CreateObject();
@@ -1651,7 +1648,6 @@ int jw_ipc_platform_levels_full(const char *socket_path, int *out_brightness,
     int rc = -1;
     const cJSON *brightness = cJSON_GetObjectItemCaseSensitive(resp, "brightness_percent");
     const cJSON *volume = cJSON_GetObjectItemCaseSensitive(resp, "volume_percent");
-    const cJSON *revert = cJSON_GetObjectItemCaseSensitive(resp, "hdmi_revert_seconds");
     if (cJSON_IsNumber(brightness) && cJSON_IsNumber(volume)) {
         if (out_brightness) {
             *out_brightness = brightness->valueint;
@@ -1659,19 +1655,11 @@ int jw_ipc_platform_levels_full(const char *socket_path, int *out_brightness,
         if (out_volume) {
             *out_volume = volume->valueint;
         }
-        if (out_hdmi_revert_seconds && cJSON_IsNumber(revert)) {
-            *out_hdmi_revert_seconds = revert->valueint;
-        }
         rc = 0;
     }
 
     cJSON_Delete(resp);
     return rc;
-}
-
-int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
-                           int *out_volume) {
-    return jw_ipc_platform_levels_full(socket_path, out_brightness, out_volume, NULL);
 }
 
 int jw_ipc_platform_brightness(const char *socket_path, int *out_percent) {
@@ -1682,15 +1670,11 @@ int jw_ipc_platform_power_status(const char *socket_path,
                                  int *out_battery_percent,
                                  int *out_charging) {
     return jw_ipc_platform_power_status_full(socket_path, out_battery_percent,
-                                             out_charging, NULL, NULL);
+                                             out_charging, NULL);
 }
 
 int jw_ipc_platform_power_status_full(const char *socket_path, int *out_battery_percent,
-                                      int *out_charging, int *out_volume_percent,
-                                      int *out_hdmi_revert_seconds) {
-    if (out_hdmi_revert_seconds) {
-        *out_hdmi_revert_seconds = -1;
-    }
+                                      int *out_charging, int *out_volume_percent) {
     if (out_battery_percent) {
         *out_battery_percent = -1;
     }
@@ -1725,10 +1709,6 @@ int jw_ipc_platform_power_status_full(const char *socket_path, int *out_battery_
     }
     if (out_volume_percent && cJSON_IsNumber(volume)) {
         *out_volume_percent = volume->valueint;
-    }
-    const cJSON *revert = cJSON_GetObjectItemCaseSensitive(resp, "hdmi_revert_seconds");
-    if (out_hdmi_revert_seconds && cJSON_IsNumber(revert)) {
-        *out_hdmi_revert_seconds = revert->valueint;
     }
 
     cJSON_Delete(resp);
@@ -1782,39 +1762,6 @@ int jw_ipc_set_brightness(const char *socket_path, int percent,
 
 int jw_ipc_platform_volume(const char *socket_path, int *out_percent) {
     return jw_ipc_platform_levels(socket_path, NULL, out_percent);
-}
-
-int jw_ipc_hdmi_revert_status(const char *socket_path, int *out_seconds) {
-    if (out_seconds) {
-        *out_seconds = 0;
-    }
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "type", "hdmi-revert-status");
-    cJSON *resp = NULL;
-    if (ipc__request(socket_path, req, &resp) != 0) {
-        return -1;
-    }
-    int rc = -1;
-    const cJSON *secs = cJSON_GetObjectItemCaseSensitive(resp, "seconds");
-    if (cJSON_IsNumber(secs)) {
-        if (out_seconds) {
-            *out_seconds = secs->valueint;
-        }
-        rc = 0;
-    }
-    cJSON_Delete(resp);
-    return rc;
-}
-
-int jw_ipc_hdmi_revert_keep(const char *socket_path) {
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "type", "hdmi-revert-keep");
-    cJSON *resp = NULL;
-    if (ipc__request(socket_path, req, &resp) != 0) {
-        return -1;
-    }
-    cJSON_Delete(resp);
-    return 0;
 }
 
 int jw_ipc_set_volume(const char *socket_path, int percent,

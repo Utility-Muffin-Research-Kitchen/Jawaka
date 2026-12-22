@@ -2463,10 +2463,6 @@ msgid ""
 "120Hz with BFI."
 msgstr ""
 
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr ""
-
 #: internal/retroarch/shader_strings.c
 msgid ""
 "Keeps pixel art crisp at integer and non-integer scaling without adding a "
@@ -3435,10 +3431,6 @@ msgid "Preparing to save"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "終了するには MENU を押す"
 
@@ -3916,18 +3908,6 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "元に戻す"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
 msgstr ""
 
 #: internal/settings/settings.c
