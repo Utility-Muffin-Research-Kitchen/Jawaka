@@ -410,8 +410,8 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
 
     /* xylem: a card a computer formatted exFAT, as most cards over 32 GB
        come, as well as FAT. The OS's boot mount (/etc/init.d/storage) takes
-       both; this is a card put in after boot. The FAT mount's options below,
-       less the ones exFAT doesn't have (short names). */
+       both; this is a card put in after boot. exFAT looks names up through
+       its own upcase table, so iocharset=utf8 is fine here. */
     if (jw__mlp1_device_is_exfat(device)) {
         snprintf(command, sizeof(command),
                  "mount -t exfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
@@ -419,9 +419,12 @@ static int jw__mlp1_mount_secondary_if_needed(jw_platform_context *ctx) {
                  "%s %s >/dev/null 2>&1", device, mount);
         return jw__exec_shell(command);
     }
+    /* utf8, as the boot mount has it, and not iocharset=utf8: with that one
+       vfat compares names byte by byte, and a .cue that names its .bin in
+       another case no longer finds it. */
     snprintf(command, sizeof(command),
              "mount -t vfat -o rw,exec,nosuid,nodev,noatime,nodiratime,"
-             "fmask=0022,dmask=0022,iocharset=utf8,shortname=mixed,"
+             "fmask=0022,dmask=0022,utf8,shortname=mixed,"
              "errors=remount-ro %s %s >/dev/null 2>&1", device, mount);
     return jw__exec_shell(command);
 }
@@ -1809,6 +1812,8 @@ static bool jw__mlp1_storage_tick(jw_platform_context *ctx) {
         if (data->secondary_removed) {
             data->secondary_removed = false;
             jw__mlp1_drop_removed_secondary(ctx);
+            /* Its mount made it read as present until now */
+            present = jw__mlp1_block_present(ctx) ? 1 : 0;
         }
         if (present) {
             if (jw__mlp1_mount_secondary_if_needed(ctx) == 0) {
