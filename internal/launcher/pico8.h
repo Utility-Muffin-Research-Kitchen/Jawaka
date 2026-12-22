@@ -1,11 +1,14 @@
 #ifndef JW_PICO8_H
 #define JW_PICO8_H
 
+#include "internal/platform/platform_id.h"
 #include "internal/storage/sources.h"
 #include <sqlite3.h>
 
 #define JW_PICO8_CORE "pico8_native"
-#define JW_PICO8_PROVIDER "mlp1/PICO8.pak"
+/* The pak in the board's own Apps folder: Apps/mlp1/ on the MLP1,
+   Apps/rgdsplus/ on the RG DS Plus (host builds stand in for the MLP1). */
+#define JW_PICO8_PROVIDER JW_LEAF_DEVICE_ID "/PICO8.pak"
 #define JW_PICO8_ENTRY "launch-cart.sh"
 #define JW_PICO8_CAPABILITY "native-pico8-v1"
 #define JW_PICO8_EXIT_CONFIRM_MS 4000
