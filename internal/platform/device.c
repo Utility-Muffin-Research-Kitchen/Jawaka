@@ -109,8 +109,8 @@ static void jw__platform_status_init(jw_platform_status *out) {
     out->refresh_rate_hz = -1;
     out->screens = -1;
     out->color_temp_kelvin = -1;
-    out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
+    out->hdmi_active = -1;
 }
 
 void jw_platform_get_status(jw_platform_context *ctx, jw_platform_status *out) {

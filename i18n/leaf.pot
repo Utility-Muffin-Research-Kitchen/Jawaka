@@ -957,6 +957,10 @@ msgid "Black Frame Insertion"
 msgstr ""
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Black Frame Insertion needs 100 or 120 Hz"
 msgstr ""
 
@@ -2176,12 +2180,12 @@ msgstr ""
 msgid "Grid Size"
 msgstr ""
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
+#: internal/settings/settings.c
+msgid "HDMI Output"
 msgstr ""
 
 #: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
+msgid "HDMI output change failed"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -3070,6 +3074,10 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Not now"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -4798,6 +4806,14 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Systems"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -6618,10 +6634,6 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

@@ -637,6 +637,10 @@ msgid "ADB unavailable"
 msgstr "ADB は利用できません"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr ""
 
@@ -657,7 +661,27 @@ msgid "Couldn't turn ADB on"
 msgstr "ADB をオンにできませんでした"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI 出力"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI 出力の変更に失敗しました"
+
+#: internal/settings/settings.c
 msgid "Neutral"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -2205,14 +2229,6 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "Grid Size"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
@@ -6788,10 +6804,6 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

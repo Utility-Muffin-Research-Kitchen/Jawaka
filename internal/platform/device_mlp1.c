@@ -485,6 +485,7 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
        second panel: a board with one never pays for the question. */
     ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
                                     jw_xylem_display_screens_offered();
+    ctx->capabilities.hdmi_output = jw_xylem_display_hdmi_offered();
     return 0;
 }
 
@@ -1336,6 +1337,12 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (ctx && ctx->capabilities.two_screens) {
         out->screens = jw_xylem_display_screens();
     }
+    if (ctx && ctx->capabilities.hdmi_output) {
+        jw_xylem_hdmi_now now;
+        jw_xylem_display_hdmi_now(&now);
+        out->hdmi_output_mode = jw_xylem_display_hdmi();
+        out->hdmi_active = now.active;
+    }
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
     if (jw_xylem_radio_present()) {
@@ -1471,8 +1478,7 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
-    /* Stock's auto-sleep and HDMI output: device_mlp1_xylem.c has why each
-       is refused. */
+    /* Stock's auto-sleep: device_mlp1_xylem.c has why it is refused. */
     if (jw_mlp1_xylem_action_unsupported(action)) {
         jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
@@ -1598,6 +1604,27 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
                                value == 2 ? JW_UI("switching to both screens")
                                           : JW_UI("switching to one screen"));
+        return;
+    }
+
+    if (action == JW_PLATFORM_ACTION_SET_HDMI_OUTPUT) {
+        if (!jw_xylem_display_hdmi_offered()) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (value < JW_XYLEM_HDMI_OFF || value > JW_XYLEM_HDMI_BOTH) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "HDMI output is 0, 1 or 2");
+            return;
+        }
+        /* Nothing restarts: the OS switches the screens under its clients. */
+        if (jw_xylem_display_set_hdmi(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   JW_UI("HDMI output change failed"));
+            return;
+        }
+        jw_log_info("display: HDMI output -> %d", value);
+        jw_platform_result_set_value(out, JW_PLATFORM_RESULT_OK, "HDMI output set", value);
         return;
     }
 
@@ -2084,9 +2111,8 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
         /* Base capabilities. Wi-Fi and Bluetooth depend on the image's radio
-           script, and refresh rate, colour temperature and two screens on its
-           display script: init sets those. HDMI output is not implemented on
-           xylem (see jw_mlp1_xylem_action_unsupported). */
+           script, and refresh rate, colour temperature, two screens and HDMI
+           output on its display script: init sets those. */
         .capabilities = {
             .battery = true,
             .charging = true,

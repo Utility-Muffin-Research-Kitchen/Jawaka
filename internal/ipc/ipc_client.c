@@ -2466,19 +2466,6 @@ static int ipc__parse_color_temp(const cJSON *resp, int *out_kelvin, bool *out_s
     return rc;
 }
 
-static int ipc__parse_hdmi_status(const cJSON *resp, int *out_connected, int *out_mode,
-                                  bool *out_supported) {
-    const cJSON *cap = cJSON_GetObjectItemCaseSensitive(resp, "capabilities");
-    const cJSON *hdmi_cap = cJSON_GetObjectItemCaseSensitive(cap, "hdmi_output");
-    const cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
-    const cJSON *conn = cJSON_GetObjectItemCaseSensitive(status, "hdmi_connected");
-    const cJSON *mode = cJSON_GetObjectItemCaseSensitive(status, "hdmi_output_mode");
-    if (out_supported) *out_supported = cJSON_IsTrue(hdmi_cap);
-    if (out_connected && cJSON_IsNumber(conn)) *out_connected = conn->valueint;
-    if (out_mode && cJSON_IsNumber(mode)) *out_mode = mode->valueint;
-    return cJSON_IsBool(hdmi_cap) ? 0 : -1;
-}
-
 int jw_ipc_get_refresh_rate(const char *socket_path, int *out_hz,
                             bool *out_supported) {
     if (out_hz) {
@@ -2509,8 +2496,8 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
     out->refresh_rate_supported = false;
     out->color_temp_kelvin = -1;
     out->color_temp_supported = false;
-    out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
+    out->hdmi_active = -1;
     out->hdmi_supported = false;
     out->screens = -1;
     out->screens_supported = false;
@@ -2525,8 +2512,6 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
 
     (void)ipc__parse_refresh_rate(resp, &out->refresh_rate_hz, &out->refresh_rate_supported);
     (void)ipc__parse_color_temp(resp, &out->color_temp_kelvin, &out->color_temp_supported);
-    (void)ipc__parse_hdmi_status(resp, &out->hdmi_connected, &out->hdmi_output_mode,
-                                 &out->hdmi_supported);
     {
         const cJSON *cap = cJSON_GetObjectItemCaseSensitive(resp, "capabilities");
         const cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
@@ -2535,6 +2520,16 @@ int jw_ipc_get_display_status(const char *socket_path, jw_ipc_display_status *ou
             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cap, "two_screens"));
         if (cJSON_IsNumber(screens)) {
             out->screens = screens->valueint;
+        }
+        const cJSON *hdmi = cJSON_GetObjectItemCaseSensitive(status, "hdmi_output_mode");
+        const cJSON *active = cJSON_GetObjectItemCaseSensitive(status, "hdmi_active");
+        out->hdmi_supported =
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cap, "hdmi_output"));
+        if (cJSON_IsNumber(hdmi)) {
+            out->hdmi_output_mode = hdmi->valueint;
+        }
+        if (cJSON_IsNumber(active)) {
+            out->hdmi_active = active->valueint;
         }
     }
     cJSON_Delete(resp);
@@ -2720,25 +2715,6 @@ int jw_ipc_set_language_ex(const char *socket_path, const char *lang,
     return ok ? 0 : -1;
 }
 
-int jw_ipc_get_hdmi_status(const char *socket_path, int *out_connected,
-                           int *out_mode, bool *out_supported) {
-    if (out_connected) *out_connected = -1;
-    if (out_mode) *out_mode = -1;
-    if (out_supported) *out_supported = false;
-
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "type", "platform-status");
-
-    cJSON *resp = NULL;
-    if (ipc__request(socket_path, req, &resp) != 0) {
-        return -1;
-    }
-
-    int rc = ipc__parse_hdmi_status(resp, out_connected, out_mode, out_supported);
-    cJSON_Delete(resp);
-    return rc;
-}
-
 int jw_ipc_set_hdmi_output(const char *socket_path, int mode,
                            char *status, int status_len) {
     cJSON *req = cJSON_CreateObject();
@@ -2750,7 +2726,7 @@ int jw_ipc_set_hdmi_output(const char *socket_path, int mode,
     if (ipc__request(socket_path, req, &resp) != 0) {
         if (status && status_len > 0) {
             snprintf(status, (size_t)status_len, "%s",
-                     JW_UI("HDMI output failed: daemon unavailable"));
+                     JW_UI("HDMI output change failed"));
         }
         return -1;
     }
@@ -2761,7 +2737,7 @@ int jw_ipc_set_hdmi_output(const char *socket_path, int mode,
         snprintf(status, (size_t)status_len, "%s",
                  (cJSON_IsString(message) && message->valuestring)
                      ? message->valuestring
-                     : (ok ? JW_UI("switching HDMI output") : JW_UI("HDMI output failed")));
+                     : (ok ? "" : JW_UI("HDMI output change failed")));
     }
 
     cJSON_Delete(resp);

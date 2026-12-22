@@ -610,6 +610,10 @@ msgid "ADB unavailable"
 msgstr "ADB를 사용할 수 없음"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "색온도"
 
@@ -630,8 +634,28 @@ msgid "Couldn't turn ADB on"
 msgstr "ADB를 켤 수 없습니다"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI 출력"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI 출력 변경 실패"
+
+#: internal/settings/settings.c
 msgid "Neutral"
 msgstr "중립"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -2156,14 +2180,6 @@ msgstr "격자"
 #: internal/settings/settings.c
 msgid "Grid Size"
 msgstr "격자 크기"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "HDMI 출력 실패"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI 출력 실패: 데몬을 사용할 수 없음"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -6660,10 +6676,6 @@ msgstr "전환 실패: 게임이 없습니다."
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "게임 전환 실패"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "HDMI 출력 전환 중"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"

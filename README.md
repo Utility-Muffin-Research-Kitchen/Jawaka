@@ -259,10 +259,10 @@ The current Settings tree includes:
 ```text
 Appearance       color scheme, colors, layout (list style, fonts, font size,
                  tab switching), status bar
-Display & Sound  brightness, refresh rate (60/90/120, also picks the HDMI mode),
-                 black frame insertion (120Hz, incl. over HDMI), HDMI output
-                 (off/4:3/stretch, auto-switch; 720p60 or 1080p120 per refresh,
-                 1080p120 auto-reverts unless kept), volume, audio output, test sound
+Display & Sound  brightness, color temperature, refresh rate, black frame
+                 insertion (100/120 Hz, not on a TV), volume, audio output,
+                 test sound, HDMI output (TV/TV and screen/off, only on a
+                 device whose OS offers it)
 Lighting         MLP1 LED enable/mode/color/brightness/speed
 Network          Wi-Fi scan/connect/forget and ADB enable/disable
 Bluetooth        scan, pair/connect, disconnect/forget

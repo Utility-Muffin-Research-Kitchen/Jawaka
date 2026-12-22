@@ -48,8 +48,8 @@ void jw_mlp1_xylem_second_panel(bool shows);
 /* The first panel's new raw level, for the second one while it is lit. */
 void jw_mlp1_xylem_second_panel_level(int raw);
 
-/* Actions that are not implemented on xylem (auto-sleep and HDMI output);
-   the backend answers UNSUPPORTED. */
+/* Actions that are not implemented on xylem (auto-sleep); the backend answers
+   UNSUPPORTED. */
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action);
 
 /* Audio: speaker and wired headphones on the rk817, and a Bluetooth headset as

@@ -749,6 +749,10 @@ msgid "Black Frame Insertion"
 msgstr "黑帧插入"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Black Frame Insertion needs 100 or 120 Hz"
 msgstr "黑帧插入需要 100 或 120 Hz"
 
@@ -1313,6 +1317,14 @@ msgstr "网格"
 #: internal/settings/settings.c
 msgid "Grid Size"
 msgstr "网格大小"
+
+#: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI 输出"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI 输出切换失败"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -1883,6 +1895,10 @@ msgstr "未挂载"
 #: cmd/jawaka-launcher/main.c
 msgid "Not now"
 msgstr "暂不"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Now"
@@ -2846,6 +2862,14 @@ msgstr "系统更新"
 #: cmd/jawaka-launcher/main.c
 msgid "Systems"
 msgstr "返回平台列表"
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tab"
@@ -5322,12 +5346,6 @@ msgstr "游戏启动被拦截。\n\n上一个游戏可能仍在写入存档或�
 #~ msgid "HDMI output %s"
 #~ msgstr "HDMI 输出 %s"
 
-msgid "HDMI output failed"
-msgstr "HDMI 输出失败"
-
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI 输出失败：守护进程不可达"
-
 msgid "Image decode failed (stb_image)"
 msgstr "图像解码失败（stb_image）"
 
@@ -6464,9 +6482,6 @@ msgstr "切换失败：缺少游戏"
 
 msgid "switch-game failed"
 msgstr "切换游戏失败"
-
-msgid "switching HDMI output"
-msgstr "正在切换 HDMI 输出"
 
 #~ msgid "switching to %d Hz"
 #~ msgstr "正在切换到 %d Hz"

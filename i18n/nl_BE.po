@@ -601,6 +601,10 @@ msgid "ADB unavailable"
 msgstr "ADB niet beschikbaar"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "Kleurtemperatuur"
 
@@ -621,8 +625,28 @@ msgid "Couldn't turn ADB on"
 msgstr "Kon ADB niet inschakelen"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI-uitvoer"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI-uitvoer wijzigen mislukt"
+
+#: internal/settings/settings.c
 msgid "Neutral"
 msgstr "Neutraal"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -2147,14 +2171,6 @@ msgstr "Raster"
 #: internal/settings/settings.c
 msgid "Grid Size"
 msgstr "Rastergrootte"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "HDMI-uitvoer mislukt"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI-uitvoer mislukt: daemon niet beschikbaar"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -6651,10 +6667,6 @@ msgstr "wisselen mislukt: game ontbreekt"
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "switch-game mislukt"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "HDMI-uitvoer wordt gewisseld"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"

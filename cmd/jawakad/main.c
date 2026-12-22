@@ -2301,8 +2301,8 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "bluetooth_connected", status->bluetooth_connected);
     jw__json_add_int_or_null(root, "refresh_rate_hz", status->refresh_rate_hz);
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
-    jw__json_add_int_or_null(root, "hdmi_connected", status->hdmi_connected);
     jw__json_add_int_or_null(root, "hdmi_output_mode", status->hdmi_output_mode);
+    jw__json_add_int_or_null(root, "hdmi_active", status->hdmi_active);
     jw__json_add_int_or_null(root, "screens", status->screens);
     return root;
 }

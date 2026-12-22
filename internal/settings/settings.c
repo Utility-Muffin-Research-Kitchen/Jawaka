@@ -178,7 +178,6 @@ typedef enum {
     JW_SETTING_REFRESH_RATE_HZ,
     JW_SETTING_COLOR_TEMP_K,
     JW_SETTING_BFI_ENABLED,
-    JW_SETTING_HDMI_OUTPUT_MODE,
     JW_SETTING_HOME_TAB_ORDER,
     JW_SETTING_SYSTEM_ICON_PACK_INDEX,
     JW_SETTING_USER_THEME,
@@ -239,7 +238,6 @@ static const char *const kSettingKeys[JW_SETTING_COUNT] = {
     [JW_SETTING_REFRESH_RATE_HZ] = "refresh_rate_hz",
     [JW_SETTING_COLOR_TEMP_K] = "color_temp_k",
     [JW_SETTING_BFI_ENABLED] = "bfi_enabled",
-    [JW_SETTING_HDMI_OUTPUT_MODE] = "hdmi_output_mode",
     [JW_SETTING_HOME_TAB_ORDER] = "home_tab_order",
     [JW_SETTING_SYSTEM_ICON_PACK_INDEX] = "system_icon_pack_index",
     [JW_SETTING_USER_THEME] = "user_theme",
@@ -511,6 +509,11 @@ static int jw__bfi_fps(const jw_settings_ui *ui) {
     return jw_bfi_content_fps(ui->refresh_rate_hz);
 }
 
+/* A TV shows the picture, alone or beside the screen. */
+static bool jw__tv_on(const jw_settings_ui *ui) {
+    return ui->hdmi_supported && ui->hdmi_active > 0;
+}
+
 /* Index of the offered rate closest to hz, so a rate that is no longer offered
    (a device carried over from when 90 Hz was on the menu) still cycles somewhere
    sensible: from 90, one step down lands on 60 and one step up on 100. */
@@ -772,6 +775,28 @@ static void jw__refresh_rumble(jw_settings_ui *ui) {
 
 static bool jw__color_temp_sending(void);
 
+/* HDMI Output's values, by jw_ipc_set_hdmi_output's numbers. */
+static const char *const kHdmiOutputLabels[] = {
+    JW_UI("Off"), JW_UI("TV"), JW_UI("TV and Screen"),
+};
+#define JW_HDMI_CHOICES (int)(sizeof(kHdmiOutputLabels) / sizeof(kHdmiOutputLabels[0]))
+/* The order they are stepped through: the default first. */
+static const int kHdmiOutputOrder[JW_HDMI_CHOICES] = { 1, 2, 0 };
+
+/* The page's rows on this device: Use Both Screens only where there is a
+   second one, and HDMI Output after it only where the OS can use a TV. */
+int jw_settings_display_hdmi_row(const jw_settings_ui *ui) {
+    return ui->hdmi_supported
+               ? JW_DISPLAY_ROW_COUNT + (ui->both_screens_supported ? 1 : 0)
+               : -1;
+}
+
+static int jw__display_row_count(const jw_settings_ui *ui) {
+    return JW_DISPLAY_ROW_COUNT + (ui->both_screens_supported ? 1 : 0) +
+           (ui->hdmi_supported ? 1 : 0);
+}
+#define JW__DISPLAY_ROWS(ui) jw__display_row_count(ui)
+
 /* Refresh Rate, Color Temperature and HDMI Output all come from platform-status,
    which costs jawakad several process spawns to answer, so fetch it once for the
    three rows rather than once per row on every page open. */
@@ -782,7 +807,7 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
     ui->refresh_rate_supported = false;
     ui->color_temp_supported = false;
     ui->hdmi_supported = false;
-    ui->hdmi_connected = -1;
+    ui->hdmi_active = -1;
     ui->both_screens_supported = false;
     if (!ui->socket_path[0]) {
         return;
@@ -797,10 +822,16 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
        the OS's to keep, and it may have been made in its setup file. */
     ui->both_screens_supported = status.screens_supported;
     ui->both_screens = status.screens_supported && status.screens == 2;
-    /* The row comes and goes with the answer; the cursor never points past
+    ui->hdmi_supported = status.hdmi_supported;
+    ui->hdmi_active = status.hdmi_active;
+    /* The OS's to keep too, so nothing of it is persisted here. */
+    if (status.hdmi_output_mode >= 0 && status.hdmi_output_mode < JW_HDMI_CHOICES) {
+        ui->hdmi_output_mode = status.hdmi_output_mode;
+    }
+    /* These rows come and go with the answer; the cursor never points past
        the last one drawn. */
-    if (!ui->both_screens_supported && ui->display_list.cursor >= JW_DISPLAY_ROW_COUNT) {
-        ui->display_list.cursor = JW_DISPLAY_ROW_COUNT - 1;
+    if (ui->display_list.cursor >= JW__DISPLAY_ROWS(ui)) {
+        ui->display_list.cursor = JW__DISPLAY_ROWS(ui) - 1;
     }
     ui->refresh_rate_supported = status.refresh_rate_supported;
     /* Reflect the panel's actual current rate when the daemon reports it
@@ -818,14 +849,6 @@ static void jw__refresh_display_modes(jw_settings_ui *ui) {
        unless a change from this page is still on its way there. */
     if (status.color_temp_kelvin > 0 && !jw__color_temp_sending()) {
         ui->color_temp_kelvin = jw_platform_clamp_color_temp_k(status.color_temp_kelvin);
-    }
-
-    ui->hdmi_supported = status.hdmi_supported;
-    ui->hdmi_connected = status.hdmi_connected;
-    /* The persisted setting is the source of truth for the chosen mode; only
-       adopt the daemon's live mode when it actually has one applied. */
-    if (status.hdmi_output_mode >= 0 && status.hdmi_output_mode <= 2) {
-        ui->hdmi_output_mode = status.hdmi_output_mode;
     }
 }
 
@@ -1784,10 +1807,6 @@ static void jw__settings_read_values(jw_settings_ui *ui, const char *db_path,
     }
     if (jw__setting_has(values, found, JW_SETTING_BFI_ENABLED))
         ui->bfi_enabled = (strcmp(values[JW_SETTING_BFI_ENABLED], "0") != 0);
-    if (jw__setting_has(values, found, JW_SETTING_HDMI_OUTPUT_MODE)) {
-        int m = atoi(values[JW_SETTING_HDMI_OUTPUT_MODE]);
-        if (m >= 0 && m <= 2) ui->hdmi_output_mode = m;
-    }
     if (jw__setting_has(values, found, JW_SETTING_GAME_PERFORMANCE_PROFILE)) {
         jw_platform_perf_profile profile;
         if (jw_platform_parse_perf_profile(
@@ -1933,8 +1952,8 @@ void jw_settings_ui_init_read(jw_settings_ui *ui, const char *db_path,
     ui->color_temp_kelvin = JW_PLATFORM_COLOR_TEMP_NEUTRAL_K;
     ui->color_temp_supported = false;
     ui->bfi_enabled       = false;
-    ui->hdmi_output_mode  = 0;       /* off */
-    ui->hdmi_connected    = -1;
+    ui->hdmi_output_mode  = 1;       /* the TV, until the OS says */
+    ui->hdmi_active       = -1;
     ui->hdmi_supported    = false;
     ui->game_perf_profile = JW_GAME_PERF_PROFILE_DEFAULT;
     ui->performance_supported = false;
@@ -2540,13 +2559,6 @@ static void jw__render_list_row_vc(const cat_list_state *list, int x, int y,
    the glyphs — the rows are padding-heavy (28 units against the 12 a plain nav
    row uses), so there is a lot to give back before that floor is reached.
    Pass avail_h <= 0 to ask for the natural pitch without any fitting. */
-/* The page's rows on this device: Use Both Screens only where there is a
-   second one. */
-static int jw__display_row_count(const jw_settings_ui *ui) {
-    return JW_DISPLAY_ROW_COUNT + (ui->both_screens_supported ? 1 : 0);
-}
-#define JW__DISPLAY_ROWS(ui) jw__display_row_count(ui)
-
 static int jw__display_row_h_fit(int avail_h, int rows) {
     int natural = TTF_FontHeight(cat_get_font(CAT_FONT_MEDIUM)) + cat_scale(12);
     if (avail_h <= 0 || rows * natural <= avail_h) {
@@ -3133,19 +3145,21 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
                           ui->refresh_rate_supported, item_h);
     /* Black Frame Insertion (RetroArch strobing) — cuts motion blur by blanking
        one refresh per emulated frame, so it needs a rate that is twice a content
-       rate. Greyed with a "100/120 Hz only" hint elsewhere.
+       rate. Greyed with a "100/120 Hz only" hint elsewhere, and while a TV is
+       on: it shows 60 frames a second, so it would show half of them black.
        When it IS on, the value names the content rate it is currently set up for
        (50 fps at 100Hz, 60 fps at 120Hz). That matters because BFI is a GLOBAL
        setting with no per-game override: left on at 100Hz, a 60fps game is paced
        to 50 and runs at 83% speed. Naming the rate makes the row say what it is
        for instead of a bare "On" that hides the pairing. */
     int bfi_fps = jw__bfi_fps(ui);
-    bool bfi_avail = (bfi_fps > 0);
-    char bfi_val[24];
+    bool bfi_avail = bfi_fps > 0 && !jw__tv_on(ui);
+    char bfi_val[64];
     if (!ui->refresh_rate_supported) {
         snprintf(bfi_val, sizeof(bfi_val), "%s", T("Unavailable"));
-    } else
-    if (!bfi_avail) {
+    } else if (jw__tv_on(ui)) {
+        snprintf(bfi_val, sizeof(bfi_val), "%s", T("Not on a TV"));
+    } else if (!bfi_avail) {
         snprintf(bfi_val, sizeof(bfi_val), "%s", T("100/120 Hz only"));
     } else if (ui->bfi_enabled) {
         snprintf(bfi_val, sizeof(bfi_val), T("On (%d fps)"), bfi_fps);
@@ -3171,6 +3185,13 @@ static void jw__render_display(const jw_settings_ui *ui, int x, int y, int w, in
                                  JW_UI("Use Both Screens"),
                                  ui->both_screens ? "On" : "Off", true, item_h,
                                  NULL, ui->both_screens ? 1 : 0);
+    }
+    /* What a TV on the HDMI port shows. Always a choice, cable or not: the OS
+       keeps it for the next TV and switches by itself when one comes or goes. */
+    if (ui->hdmi_supported) {
+        jw__render_list_row_h(&ui->display_list, x, y_base, w,
+                              jw_settings_display_hdmi_row(ui), "HDMI Output",
+                              kHdmiOutputLabels[ui->hdmi_output_mode], true, item_h);
     }
 }
 
@@ -7362,6 +7383,35 @@ static void jw__set_both_screens(jw_settings_ui *ui, bool both,
 }
 
 
+/* Step HDMI Output through TV, TV and Screen, and Off. The OS switches the
+   screens at once and keeps the choice, so nothing restarts and nothing is
+   persisted here. */
+static void jw__step_hdmi_output(jw_settings_ui *ui, int dir,
+                                 char *status_buf, size_t status_size) {
+    if (!ui || !status_buf || status_size == 0 || !ui->hdmi_supported) {
+        return;
+    }
+    int at = 0;
+    while (at < JW_HDMI_CHOICES - 1 && kHdmiOutputOrder[at] != ui->hdmi_output_mode) {
+        at++;
+    }
+    int choice = kHdmiOutputOrder[(at + dir + JW_HDMI_CHOICES) % JW_HDMI_CHOICES];
+    status_buf[0] = '\0';
+    if (jw_ipc_set_hdmi_output(ui->socket_path, choice, status_buf, (int)status_size) != 0) {
+        if (!status_buf[0]) {
+            snprintf(status_buf, status_size, "%s", T("HDMI output change failed"));
+        }
+        /* The OS may have kept it all the same: show what it has. */
+        jw__refresh_display_modes(ui);
+        return;
+    }
+    status_buf[0] = '\0';   /* the row says it */
+    ui->hdmi_output_mode = choice;
+    if (ui->hdmi_active > 0) {
+        ui->hdmi_active = choice;   /* the TV that is on follows it */
+    }
+}
+
 static void jw__safe_unmount_secondary_sd(jw_settings_ui *ui,
                                           char *status_buf, size_t status_size) {
     if (!ui || !status_buf || status_size == 0) {
@@ -7875,12 +7925,8 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         status_buf, status_size);
                 }
                 else if (ui->display_list.cursor == JW_DISPLAY_REFRESH_RATE) {
-                    /* Cycle the refresh rate (left/right step, A advances). On a TV,
-                       HDMI has no 100Hz mode and both it and 60 render as 720p60, so
-                       the live-rate cycler would stick at 60 - offer just {60,120}
-                       there (the two distinct HDMI modes). The internal panel does
-                       every rate in kPanelRefreshHz. */
-                    /* No HDMI. */
+                    /* Cycle the panel's refresh rate (left/right step, A advances).
+                       A TV keeps its own mode, whatever this says. */
                     const int *rates = kPanelRefreshHz;
                     int n = JW_PANEL_REFRESH_COUNT;
                     int cur = jw__nearest_refresh_index(rates, n, ui->refresh_rate_hz);
@@ -7895,7 +7941,10 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                        turning it on at 100Hz reads as "for 50 fps" rather than an
                        unqualified "on" the user has to pair up themselves. */
                     int fps = jw__bfi_fps(ui);
-                    if (fps <= 0) {
+                    if (fps > 0 && jw__tv_on(ui)) {
+                        snprintf(status_buf, status_size, "%s",
+                                 T("Black Frame Insertion doesn't work with a TV on"));
+                    } else if (fps <= 0) {
                         snprintf(status_buf, status_size, "%s",
                                  T("Black Frame Insertion needs 100 or 120 Hz"));
                     } else {
@@ -7932,6 +7981,9 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                          ui->both_screens_supported) {
                     /* Left, right and A all flip it. */
                     jw__set_both_screens(ui, !ui->both_screens, status_buf, status_size);
+                }
+                else if (ui->display_list.cursor == jw_settings_display_hdmi_row(ui)) {
+                    jw__step_hdmi_output(ui, dir, status_buf, status_size);
                 }
                 break;
             }

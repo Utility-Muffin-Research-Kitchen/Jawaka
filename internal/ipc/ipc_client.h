@@ -449,17 +449,16 @@ int jw_ipc_update_install(const char *socket_path,
 int jw_ipc_get_refresh_rate(const char *socket_path, int *out_hz,
                             bool *out_supported);
 
-/* The rows jw_ipc_get_refresh_rate(), jw_ipc_get_color_temp() and
- * jw_ipc_get_hdmi_status() each answer, from one platform-status round trip
- * instead of three. Returns 0 when the daemon answered; unknown values stay
- * -1 / false. */
+/* The rows jw_ipc_get_refresh_rate() and jw_ipc_get_color_temp() each answer,
+ * and the other display choices, from one platform-status round trip. Returns
+ * 0 when the daemon answered; unknown values stay -1 / false. */
 typedef struct {
     int  refresh_rate_hz;
     bool refresh_rate_supported;
     int  color_temp_kelvin;
     bool color_temp_supported;
-    int  hdmi_connected;
-    int  hdmi_output_mode;
+    int  hdmi_output_mode;    /* the choice: 0 off, 1 the TV alone, 2 TV and screen */
+    int  hdmi_active;         /* what shows the picture now, in the same numbers */
     bool hdmi_supported;
     int  screens;             /* panels the display runs on: 1 or 2 */
     bool screens_supported;   /* the device has a second one to choose */
@@ -498,9 +497,8 @@ int jw_ipc_refresh_osd_appearance(const char *socket_path);
    "wifi-off-failed", the only ones jawakad takes from a client.
    Fire-and-forget. */
 int jw_ipc_show_notice(const char *socket_path, const char *stage);
-/* HDMI output: status (connected/current mode/supported) + set (0 off/1 4:3/2 stretch). */
-int jw_ipc_get_hdmi_status(const char *socket_path, int *out_connected,
-                           int *out_mode, bool *out_supported);
+/* Where the picture goes with a TV on the HDMI port: 0 the screen alone, 1 the
+   TV alone, 2 both. Nothing restarts. */
 int jw_ipc_set_hdmi_output(const char *socket_path, int mode,
                            char *status, int status_len);
 
