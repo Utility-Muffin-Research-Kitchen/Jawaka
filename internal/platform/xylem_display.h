@@ -47,10 +47,16 @@
  *   xylem-display hdmi WORD      choose tv (the TV alone, the panel off), both
  *                                or off (the port isn't used); kept by the OS
  *                                and taken by the running compositor at once
+ *   xylem-display hdmi-picture WORD
+ *                                off: no signal to the TV, and no screen is
+ *                                turned on, until on. Not kept: a compositor
+ *                                starts with it on. "hdmi-picture=" in info
+ *                                says which. Programs go on as with it on
  *
  * What the screens show now is one line in /run/xylem/display/hdmi-active:
  * "off", or "tv 1280x720@60" / "both 1280x720@60" with the TV's mode. Each
- * change replaces the file, and there is none on a board without a port.
+ * change replaces the file, and there is none on a board without a port. With
+ * the picture off it still says what would be shown.
  * Weston's clients never hear of a TV: they keep drawing for the panel, and
  * the TV shows that picture in its middle. The OS turns the panel and its
  * backlight off and on again. Contract: leaf-contracts docs/xylem-os.md, "A TV
@@ -151,8 +157,22 @@ void jw_xylem_display_hdmi_now(jw_xylem_hdmi_now *out);
  * the two while both show it, and the panel's otherwise. */
 int  jw_xylem_hdmi_frame_rate(const jw_xylem_hdmi_now *now, int panel_hz);
 
-/* The TV shows the picture and the panel is off, so its backlight must stay
+/* The TV has the picture and the panel is off, so its backlight must stay
  * off too. */
 bool jw_xylem_display_tv_alone(void);
+
+/* Turn the TV's picture off with the screen, or on again, whether or not a TV
+ * is there: one that comes later takes it too. Returns at once. A thread runs
+ * the script, one word at a time and the last one wins; a failure is logged
+ * and tried twice more. Nothing where HDMI isn't offered. */
+void jw_xylem_display_set_picture(bool on);
+
+/* Wait at most `wait_ms` for the OS to have taken the last word; false when it
+ * hasn't. */
+bool jw_xylem_display_settle_picture(int wait_ms);
+
+/* For a start: the picture on again when the OS said it was off, which an
+ * earlier jawakad that ended in the dark leaves behind. */
+void jw_xylem_display_recover_picture(void);
 
 #endif /* JW_PLATFORM_XYLEM_DISPLAY_H */

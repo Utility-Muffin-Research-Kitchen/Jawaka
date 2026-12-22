@@ -38,6 +38,16 @@ static const char fake[] =
     "  echo $2 > $T/hdmi-chosen\n"
     "  [ ! -e $T/hdmi-not-taken ] || { echo 'xylem-display: not taken' >&2; exit 1; }\n"
     "  ;;\n"
+    /* Slow enough for the next word to come while one is being taken. */
+    "hdmi-picture)\n"
+    "  echo \"start $2\" >> $T/picture-log\n"
+    "  sleep 0.2\n"
+    "  [ ! -e $T/picture-refuse ] || {\n"
+    "    rm $T/picture-refuse; echo 'refused' >> $T/picture-log\n"
+    "    echo \"xylem-display: Weston didn't take it\" >&2; exit 1\n"
+    "  }\n"
+    "  echo \"end $2\" >> $T/picture-log\n"
+    "  ;;\n"
     "*) exit 2 ;;\n"
     "esac\n";
 
@@ -104,36 +114,44 @@ static const struct {
     { "no-choice", "rates=\nrate=\nrunning=\n", -1, NULL, { 0 }, -1, -1 },
     { "hdmi-no-tv",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=tv\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\n",
+      "hdmi=tv\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_TV, "off\n", { 0 }, 60, 60 },
     { "hdmi-tv-alone",
       "rates=60 100 120\nrate=120\nrunning=120\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\n",
+      "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_TV, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 }, 120, 60 },
     { "hdmi-both",
       "rates=60 100 120\nrate=120\nrunning=120\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=both\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\n",
+      "hdmi=both\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_BOTH, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 }, 120, 120 },
     { "hdmi-off",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=off\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\n",
+      "hdmi=off\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_OFF, "off\n", { 0 }, 60, 60 },
     { "hdmi-tv-not-usable",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=tv\nhdmi-connected=1\nhdmi-active=off\nhdmi-mode=\n",
+      "hdmi=tv\nhdmi-connected=1\nhdmi-active=off\nhdmi-mode=\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_TV, "off\n", { 0 }, 60, 60 },
     { "hdmi-choice-ahead",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=both\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\n",
+      "hdmi=both\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_BOTH, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 }, 60, 60 },
     { "hdmi-other-mode",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1920x1080@50\n",
+      "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1920x1080@50\nhdmi-picture=on\n",
       JW_XYLEM_HDMI_TV, "tv 1920x1080@50\n", { JW_XYLEM_HDMI_TV, 1920, 1080, 50 }, 60, 50 },
+    { "hdmi-picture-off",
+      "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
+      "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\nhdmi-picture=off\n",
+      JW_XYLEM_HDMI_TV, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 }, 60, 60 },
+    { "hdmi-picture-off-tv-gone",
+      "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
+      "hdmi=tv\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\nhdmi-picture=off\n",
+      JW_XYLEM_HDMI_TV, "off\n", { 0 }, 60, 60 },
     /* The OS's bug: no choice Leaf knows how to show. */
     { "hdmi-unknown-choice",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
-      "hdmi=mirror\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\n",
+      "hdmi=mirror\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\nhdmi-picture=on\n",
       -1, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 }, 60, 60 },
 };
 
@@ -150,6 +168,7 @@ static void check_hdmi_fixtures(void) {
         if (hdmi_fixtures[i].active_line) {
             t_write("hdmi-active", hdmi_fixtures[i].active_line);
         }
+        t_write("picture-log", "");
         pid_t pid = fork();
         CHECK(pid >= 0);
         if (pid == 0) {
@@ -162,6 +181,14 @@ static void check_hdmi_fixtures(void) {
                   hdmi_fixtures[i].client_rate);
             CHECK(jw_xylem_display_tv_alone() ==
                   (hdmi_fixtures[i].now.active == JW_XYLEM_HDMI_TV));
+            /* A picture left off is turned on at a start, once. */
+            bool was_off = strstr(hdmi_fixtures[i].info, "hdmi-picture=off") != NULL;
+            for (int start = 0; start < 2; start++) {
+                jw_xylem_display_recover_picture();
+                CHECK(jw_xylem_display_settle_picture(5000));
+                CHECK(strcmp(t_read("picture-log"),
+                             was_off ? "start on\nend on\n" : "") == 0);
+            }
             _exit(0);
         }
         int status = 0;
@@ -172,6 +199,80 @@ static void check_hdmi_fixtures(void) {
         }
     }
     CHECK(unlink(t_path("info")) == 0);
+}
+
+static void check_no_picture(void) {
+    /* Not offered: the script isn't asked. */
+    t_write("picture-log", "");
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        CHECK(!jw_xylem_display_hdmi_offered());
+        jw_xylem_display_set_picture(false);
+        jw_xylem_display_set_picture(true);
+        CHECK(jw_xylem_display_settle_picture(0));
+        t_nap(300);
+        CHECK(t_read("picture-log")[0] == '\0');
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+/* On an image with HDMI. The caller never waits, and the script never runs
+   twice at once. */
+static void check_picture_order(void) {
+    t_write("picture-log", "");
+    CHECK(jw_xylem_display_settle_picture(0));   /* nothing asked yet */
+    long long t0 = t_ms();
+    jw_xylem_display_set_picture(false);
+    CHECK(!jw_xylem_display_settle_picture(20));
+    CHECK(t_ms() - t0 < 150);
+    WAIT_FOR(t_has("picture-log", "start off"));
+
+    /* Three more while the first is being taken: only the last is asked. */
+    t0 = t_ms();
+    jw_xylem_display_set_picture(true);
+    jw_xylem_display_set_picture(false);
+    jw_xylem_display_set_picture(true);
+    CHECK(t_ms() - t0 < 100);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture-log"), "start off\nend off\nstart on\nend on\n") == 0);
+
+    /* A last word like the one being taken still comes last. */
+    t_write("picture-log", "");
+    jw_xylem_display_set_picture(false);
+    WAIT_FOR(t_has("picture-log", "start off"));
+    jw_xylem_display_set_picture(true);
+    jw_xylem_display_set_picture(false);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture-log"), "start off\nend off\nstart off\nend off\n") == 0);
+
+    /* Every word goes to the OS, also one it had: a compositor that started
+       again in between has the picture on. */
+    t_write("picture-log", "");
+    jw_xylem_display_set_picture(false);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture-log"), "start off\nend off\n") == 0);
+
+    /* Not taken: tried again. */
+    t_write("picture-log", "");
+    t_write("picture-refuse", "");
+    jw_xylem_display_set_picture(true);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture-log"), "start on\nrefused\nstart on\nend on\n") == 0);
+
+    /* Not taken, and another word meanwhile: that one, with no wait. */
+    t_write("picture-log", "");
+    t_write("picture-refuse", "");
+    jw_xylem_display_set_picture(false);
+    WAIT_FOR(t_has("picture-log", "refused"));
+    t0 = t_ms();
+    jw_xylem_display_set_picture(true);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(t_ms() - t0 < 900);
+    CHECK(strcmp(t_read("picture-log"), "start off\nrefused\nstart on\nend on\n") == 0);
 }
 
 static void check_hdmi(void) {
@@ -192,6 +293,8 @@ static void check_hdmi(void) {
     CHECK(!t_has("log", "hdmi"));
 
     check_hdmi_fixtures();
+    check_no_picture();
+    t_write("log", "");
 
     /* The file, where no fixture goes: junk is off, a TV with no mode is
        still a TV. */
@@ -358,6 +461,7 @@ int main(void) {
     CHECK(unlink(t_path("temp-refuse")) == 0);
 
     check_hdmi();
+    check_picture_order();
 
     printf("xylem-display-test: ok\n");
     return 0;

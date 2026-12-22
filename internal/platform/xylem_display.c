@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -26,6 +27,10 @@ extern char **environ;
 #define JW_XYLEM_DISPLAY_HDMI_FILE  "/run/xylem/display/hdmi-active"
 #define JW_XYLEM_DISPLAY_ASK_MS     2000
 #define JW_XYLEM_DISPLAY_MAX_RATES  8
+/* A picture the OS didn't turn on or off is asked for this often in all, this
+   far apart. */
+#define JW_XYLEM_PICTURE_TRIES      3
+#define JW_XYLEM_PICTURE_RETRY_MS   1000
 
 static bool s_display_asked;
 static int s_display_rates[JW_XYLEM_DISPLAY_MAX_RATES];
@@ -37,6 +42,7 @@ static bool s_temp_offered;
 static int s_temp_kelvin = -1;
 static bool s_hdmi_asked;
 static int s_hdmi_choice = -1;   /* a jw_xylem_hdmi; -1 = not offered */
+static bool s_hdmi_found_dark;   /* that answer had the picture off */
 
 static const char *jw__display_bin(void) {
     const char *path = getenv("LEAF_XYLEM_DISPLAY");
@@ -367,11 +373,12 @@ bool jw_xylem_display_hdmi_offered(void) {
     if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
         return false;
     }
-    /* A line that starts "hdmi=": the choice. */
+    /* A line that starts "hdmi=": the choice. "hdmi-picture=": on or off. */
     for (const char *line = info; line && *line; ) {
         if (strncmp(line, "hdmi=", 5) == 0) {
             s_hdmi_choice = jw__display_hdmi_word(line + 5);
-            break;
+        } else if (strncmp(line, "hdmi-picture=", 13) == 0) {
+            s_hdmi_found_dark = jw__display_hdmi_word(line + 13) == JW_XYLEM_HDMI_OFF;
         }
         line = strchr(line, '\n');
         if (line) {
@@ -450,4 +457,130 @@ bool jw_xylem_display_tv_alone(void) {
     jw_xylem_hdmi_now now;
     jw_xylem_display_hdmi_now(&now);
     return now.active == JW_XYLEM_HDMI_TV;
+}
+
+/* ── The TV's picture, off with the screen ──────────────────────────────── */
+
+/* One thread runs the script for this, so an off and an on can't overtake each
+   other and nobody who turns the screen off or on waits for them. It asks for
+   the last wish each time: one replaced before its turn never reaches the OS. */
+static pthread_mutex_t s_picture_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_picture_changed;   /* a new wish, or one done */
+static bool s_picture_running;             /* the thread, and s_picture_changed */
+static bool s_picture_on = true;           /* the last wish */
+static unsigned s_picture_wished;          /* counts the wishes ... */
+static unsigned s_picture_done;            /* ... and is the last one seen to */
+
+/* Wait, with the lock held, for a change until `until_ms`; false once that
+   has passed. */
+static bool jw__picture_wait(long long until_ms) {
+    struct timespec ts = {
+        .tv_sec = (time_t)(until_ms / 1000LL),
+        .tv_nsec = (long)(until_ms % 1000LL) * 1000000L,
+    };
+    return pthread_cond_timedwait(&s_picture_changed, &s_picture_lock, &ts) != ETIMEDOUT;
+}
+
+static bool jw__picture_ask(bool on) {
+    char said[256];
+    if (jw__display_ask("hdmi-picture", on ? "on" : "off", true, said, sizeof(said))) {
+        return true;
+    }
+    said[strcspn(said, "\r\n")] = '\0';
+    jw_log_warn("display: hdmi-picture %s failed: %s", on ? "on" : "off",
+                said[0] ? said : "no answer");
+    return false;
+}
+
+static void *jw__picture_main(void *arg) {
+    (void)arg;
+    int tries = 0;
+    pthread_mutex_lock(&s_picture_lock);
+    for (;;) {
+        while (s_picture_done == s_picture_wished) {
+            pthread_cond_wait(&s_picture_changed, &s_picture_lock);
+        }
+        unsigned wish = s_picture_wished;
+        bool on = s_picture_on;
+        pthread_mutex_unlock(&s_picture_lock);
+        bool taken = jw__picture_ask(on);
+        pthread_mutex_lock(&s_picture_lock);
+
+        if (wish != s_picture_wished) {
+            tries = 0;   /* another wish since: that one now */
+        } else if (taken || ++tries >= JW_XYLEM_PICTURE_TRIES) {
+            tries = 0;
+            s_picture_done = wish;
+            pthread_cond_broadcast(&s_picture_changed);
+        } else {
+            long long until = jw__display_now_ms() + JW_XYLEM_PICTURE_RETRY_MS;
+            while (wish == s_picture_wished && jw__picture_wait(until)) {
+            }
+        }
+    }
+    return NULL;
+}
+
+/* With the lock held. */
+static bool jw__picture_start_thread(void) {
+    if (s_picture_running) {
+        return true;
+    }
+    pthread_condattr_t attr;
+    if (pthread_condattr_init(&attr) != 0) {
+        return false;
+    }
+    /* The clock jw__display_now_ms reads: it doesn't jump, and stands still
+       while the device sleeps. */
+    int rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    if (rc == 0) {
+        rc = pthread_cond_init(&s_picture_changed, &attr);
+    }
+    pthread_condattr_destroy(&attr);
+    if (rc != 0) {
+        return false;
+    }
+    pthread_t thread;
+    rc = pthread_create(&thread, NULL, jw__picture_main, NULL);
+    if (rc != 0) {
+        pthread_cond_destroy(&s_picture_changed);
+        jw_log_warn("display: no thread for the TV's picture: %s", strerror(rc));
+        return false;
+    }
+    pthread_detach(thread);
+    s_picture_running = true;
+    return true;
+}
+
+void jw_xylem_display_set_picture(bool on) {
+    if (!jw_xylem_display_hdmi_offered()) {
+        return;
+    }
+    pthread_mutex_lock(&s_picture_lock);
+    if (jw__picture_start_thread()) {
+        s_picture_on = on;
+        s_picture_wished++;
+        pthread_cond_broadcast(&s_picture_changed);
+    }
+    pthread_mutex_unlock(&s_picture_lock);
+}
+
+bool jw_xylem_display_settle_picture(int wait_ms) {
+    long long until = jw__display_now_ms() + wait_ms;
+    bool in_time = true;
+    pthread_mutex_lock(&s_picture_lock);
+    while (s_picture_running && s_picture_done != s_picture_wished && in_time) {
+        in_time = jw__picture_wait(until);
+    }
+    bool settled = s_picture_done == s_picture_wished;
+    pthread_mutex_unlock(&s_picture_lock);
+    return settled;
+}
+
+void jw_xylem_display_recover_picture(void) {
+    if (jw_xylem_display_hdmi_offered() && s_hdmi_found_dark) {
+        s_hdmi_found_dark = false;
+        jw_log_info("display: the TV's picture was left off, turning it on");
+        jw_xylem_display_set_picture(true);
+    }
 }

@@ -1538,7 +1538,7 @@ xylem-power-test: | $(BUILD)/bin
 xylem-display-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-display-test \
 		internal/platform/xylem_display_test.c internal/platform/xylem_display.c \
-		internal/core/log.c
+		internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-display-test
 
 # What Settings and Info > Device ask xylem: the OS's SSH and USB/ADB scripts

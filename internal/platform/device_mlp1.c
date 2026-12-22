@@ -486,6 +486,7 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
     ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
                                     jw_xylem_display_screens_offered();
     ctx->capabilities.hdmi_output = jw_xylem_display_hdmi_offered();
+    jw_xylem_display_recover_picture();
     return 0;
 }
 

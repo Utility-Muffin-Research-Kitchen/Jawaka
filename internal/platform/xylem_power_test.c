@@ -2,6 +2,7 @@
  * for xylem (device_mlp1_xylem.c, power_supply_sysfs.h). Linux only. */
 #include "internal/platform/device_mlp1_xylem.h"
 #include "internal/platform/power_supply_sysfs.h"
+#include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_test_util.h"
 
 #include <errno.h>
@@ -859,6 +860,69 @@ static void test_awake_voltage_cutoff(void) {
     CHECK(jw_power_supply_awake_voltage_step(&samples, 3500000L, true, -1, true, 3490000L));
 }
 
+/* The OS's display script, with an HDMI port. */
+static const char fake_display[] =
+    "#!/bin/sh\n"
+    "case \"$1\" in\n"
+    "info) echo hdmi=tv; echo hdmi-picture=on ;;\n"
+    "hdmi-picture) sleep 0.2; echo $2 >> $T/picture ;;\n"
+    "*) exit 2 ;;\n"
+    "esac\n";
+
+static int test_picture_mem_cb(const char *power_state_path, void *userdata) {
+    CHECK(strcmp(t_read("picture"), "off\n") == 0);
+    return test_write_mem_cb(power_state_path, userdata);
+}
+
+/* A TV's picture goes off and on with the screen. A sleep starts with it off,
+   keeps it so through a battery check, and turns it on only when the screen is
+   lit: not after a failed `mem` or on a low battery. */
+static void test_tv_picture_with_the_screen(void) {
+    /* No panel here: only the TV's part can succeed. */
+    CHECK(jw_xylem_display_settle_picture(5000));
+    t_write("picture", "");
+    (void)jw_mlp1_xylem_blank(true);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture"), "off\n") == 0);
+    (void)jw_mlp1_xylem_blank(false);
+    CHECK(jw_xylem_display_settle_picture(5000));
+    CHECK(strcmp(t_read("picture"), "off\non\n") == 0);
+
+    static const struct { const char *name; long voltage; int fail, rc; const char *after; } cases[] = {
+        { "tv_sleep", 3750000L, -1, 0, "off\non\n" },
+        { "tv_sleep_fail", 3750000L, 1, -1, "off\n" },
+        { "tv_sleep_low", 3300000L, -1, 0, "off\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char ps[256], state[256], epoch[256], alarm[256], bl[256];
+        jw_mlp1_xylem_suspend_paths paths;
+        init_sysfs_dir(cases[i].name, true, &paths, ps, state, epoch, alarm);
+        init_backlight_dir(cases[i].name, "backlight", "40\n", "0\n", bl, sizeof(bl));
+        test_suspend_ctx ctx = {
+            .epoch = 1000000,
+            .step_per_cycle = { 5400, 120 },
+            .voltage_after = { 3750000L, cases[i].voltage },
+            .fail_on_cycle = cases[i].fail,
+            .fail_errno = EBUSY,
+            .ps_dir = ps,
+            .since_epoch_path = epoch,
+            .wakealarm_path = alarm,
+            .backlight_dir = bl,
+            .has_charger_supply = true,
+        };
+        paths.write_mem = test_picture_mem_cb;
+        paths.write_mem_userdata = &ctx;
+        paths.backlight_dir = bl;
+        paths.restore_brightness_raw = 30;
+        t_write("picture", "");
+        (void)jw_mlp1_xylem_blank(true);
+        CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, NULL) == cases[i].rc);
+        CHECK(ctx.cycle == 2);
+        CHECK(jw_xylem_display_settle_picture(5000));
+        CHECK(strcmp(t_read("picture"), cases[i].after) == 0);
+    }
+}
+
 /* While a TV has the picture alone the panel stays dark, at a wake and when
    the screen is lit; its brightness is put back all the same, for when the TV
    goes. */
@@ -911,6 +975,8 @@ static void test_backlight_with_a_tv(void) {
 int main(void) {
     t_init();
     setenv("LEAF_XYLEM_DISPLAY_HDMI_ACTIVE", t_path("hdmi-active"), 1);
+    setenv("LEAF_XYLEM_DISPLAY", t_path("xylem-display"), 1);
+    t_script("xylem-display", fake_display);
     test_voltage_parsing();
     test_awake_voltage_cutoff();
     test_user_wake_and_missing_rtc();
@@ -924,6 +990,7 @@ int main(void) {
     test_backlight_two_cycle_and_second_panel();
     test_backlight_saved_fallback_low_batt_and_fail();
     test_backlight_with_a_tv();
+    test_tv_picture_with_the_screen();
     printf("xylem-power-test: ok\n");
     return 0;
 }
