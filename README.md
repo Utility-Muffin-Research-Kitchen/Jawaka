@@ -350,7 +350,9 @@ both `<board>` and `<board>-xylem`, xylem takes the `-xylem` one only.
 Apps that need stock LoongOS (the stock PortMaster manager, Video From Hell)
 are not listed or installed on xylem, and the library hides a copy already on
 the card: by its `pak.json` `id`, the store id Pak Rat installed it under, or,
-for the stock PortMaster, its name with a plain `<board>` platform.
+for the stock PortMaster, its name with a plain `<board>` platform. That is about
+stock's packages: a `<board>-xylem` package of the same app is listed and shown
+like any other.
 
 ### Package replacement barrier
 
