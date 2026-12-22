@@ -291,6 +291,11 @@ int main(void) {
             NULL);
     add_pak("ByMarker.pak", "{\"name\":\"Video\",\"platform\":\"mlp1\"}",
             "{\"schema\":1,\"store_id\":\"org.umrk.videofromhell\"}");
+    /* The same app made for xylem, as Pak Rat would install it. */
+    add_pak("VideoXylem.pak",
+            "{\"name\":\"Video\",\"platform\":\"mlp1-xylem\","
+            "\"id\":\"org.umrk.videofromhell\"}",
+            "{\"schema\":1,\"store_id\":\"org.umrk.videofromhell\"}");
     add_pak("ByRecord.pak", "{\"name\":\"Renamed\",\"platform\":\"mlp1\"}", NULL);
     add_pak("Flycastrophe.pak", "{\"name\":\"Flycastrophe\",\"platform\":\"mlp1\"}", NULL);
     add_pak("DSperate.pak", "{\"name\":\"DSperate\",\"platform\":\"mlp1\"}", NULL);
@@ -318,11 +323,12 @@ int main(void) {
     assert(listed("PortMaster.pak") == 0);
     assert(listed("ById.pak") == 0);
     assert(listed("ByMarker.pak") == 0);
+    assert(listed_on_board("VideoXylem.pak") == 1);
     assert(listed("ByRecord.pak") == 0);
     assert(listed("Flycastrophe.pak") == 0);
     assert(listed("DSperate.pak") == 0);
     assert(listed("Yabadabadoo.pak") == 0);
-    assert(scalar("SELECT COUNT(*) FROM apps") == 4);
+    assert(scalar("SELECT COUNT(*) FROM apps") == 5);
 
     jw_db_close(g_db);
 

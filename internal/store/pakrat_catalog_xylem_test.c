@@ -74,6 +74,16 @@ static const char *catalog_twin =
           PACKAGE("rgdsplus-xylem", "TwinXylem.pak"))
     "]}";
 
+/* A left-out app that has come to xylem: its -xylem packages are listed, on a
+   board stock's never ran on too; stock's own stays out. */
+static const char *catalog_left_out_twin =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.umrk.videofromhell", "Video From Hell",
+          PACKAGE("mlp1", "VideoFromHell.pak") ","
+          PACKAGE("mlp1-xylem", "VideoXylem.pak") ","
+          PACKAGE("rgdsplus-xylem", "VideoXylem.pak"))
+    "]}";
+
 static const char *catalog_gated_stock =
     "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
       APP("org.example.stock", "Stock", GATED_PACKAGE("mlp1", "Stock.pak"))
@@ -177,6 +187,18 @@ int main(void) {
                                               out, 8, &count) == 0);
     assert(count == 1);
     check_xylem_package(&out[0].package, "rgdsplus", "rgdsplus/TwinXylem.pak");
+
+    assert(jw_pakrat_catalog_parse_and_select(catalog_left_out_twin, "mlp1", "v0.14.0",
+                                              0, out, 8, &count) == 0);
+    assert(count == 1);
+    check_xylem_package(&out[0].package, "mlp1", "mlp1/VideoXylem.pak");
+    assert(jw_pakrat_catalog_find_exact(catalog_left_out_twin, "mlp1", video,
+                                        "0.3.3", &exact) == 0);
+    check_xylem_package(&exact, "mlp1", "mlp1/VideoXylem.pak");
+    assert(jw_pakrat_catalog_parse_and_select(catalog_left_out_twin, "rgdsplus",
+                                              "v0.14.0", 0, out, 8, &count) == 0);
+    assert(count == 1);
+    check_xylem_package(&out[0].package, "rgdsplus", "rgdsplus/VideoXylem.pak");
 
     printf("pakrat_catalog_xylem_test: ok\n");
     return 0;

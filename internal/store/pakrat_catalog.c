@@ -465,6 +465,13 @@ static int jw__catalog_root_valid(const cJSON *root) {
                : -1;
 }
 
+/* A left-out app's packages are stock's; one made for xylem is not among them,
+   as in discovery. */
+static int jw__xylem_leaves_out_package(const char *app_id,
+                                        const char *pkg_platform) {
+    return !jw_platform_xylem_target(pkg_platform) && jw_xylem_leaves_out(app_id);
+}
+
 /* An app may carry a package for the board and one for <board>-xylem; xylem
    takes the -xylem one and passes over the other. */
 static int jw__xylem_twin_hides(const cJSON *packages, const char *pkg_platform,
@@ -543,9 +550,6 @@ int jw_pakrat_catalog_parse_and_select(
                 cJSON_Delete(root);
                 return -1;
             }
-            if (jw_xylem_leaves_out(app_id)) {
-                continue;
-            }
             if (lanes[l].kind == JW_PAKRAT_LANE_THEMES) {
                 /* One entry is one package on every platform. */
                 if (*out_count >= max_count) {
@@ -590,7 +594,8 @@ int jw_pakrat_catalog_parse_and_select(
                 if (!jw_platform_target_matches(pkg_platform, platform)) {
                     continue;
                 }
-                if (jw__xylem_twin_hides(packages, pkg_platform, platform)) {
+                if (jw__xylem_leaves_out_package(app_id, pkg_platform) ||
+                    jw__xylem_twin_hides(packages, pkg_platform, platform)) {
                     continue;
                 }
                 if (*out_count >= max_count) {
@@ -662,9 +667,6 @@ int jw_pakrat_catalog_find_exact(
         if (strcmp(jw__json_string(app, "id"), store_id) != 0) {
             continue;
         }
-        if (jw_xylem_leaves_out(store_id)) {
-            continue;
-        }
         if (lane_list[l] == themes) {
             int found = jw__find_in_history(app, app, JW_PAKRAT_LANE_THEMES,
                                             requested_version, out);
@@ -687,7 +689,9 @@ int jw_pakrat_catalog_find_exact(
                                             platform)) {
                 continue;
             }
-            if (jw__xylem_twin_hides(packages,
+            if (jw__xylem_leaves_out_package(
+                    store_id, jw__json_string(package, "platform")) ||
+                jw__xylem_twin_hides(packages,
                                      jw__json_string(package, "platform"),
                                      platform)) {
                 continue;

@@ -29,7 +29,9 @@ static inline int jw_platform_target_matches(const char *target,
    vendor MPP stack and stock PortMaster needs stock's runtime) plus emulators
    that Leaf 1.0 ships built in (Flycastrophe, DSperate, Yabadabadoo). Pak Rat
    neither lists nor installs them on xylem, and discovery skips copies already
-   on the card; the files themselves are left alone. */
+   on the card; the files themselves are left alone. This is about stock's
+   packages: one of the same app made for <board>-xylem is taken as any other,
+   so an app can come to xylem later under the id it has. */
 static inline int jw_xylem_leaves_out(const char *store_id) {
     static const char *const left_out[] = {
         "org.umrk.videofromhell",
