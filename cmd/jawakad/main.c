@@ -628,6 +628,9 @@ typedef struct {
     /* Host-build test hook (scripts/boot-resume-ipc-smoke.sh): the mock card
        has no uuid:/fat: identity, so the primary source reads as this one. */
     char test_source_fingerprint[JW_BOOT_RESUME_FINGERPRINT_MAX];
+#ifdef JW_LEAF_DEVICE
+    long long tv_next_look_ms;   /* jw__tick_tv */
+#endif
     jw_suspend_inhibitor suspend_inhibitor;
     jw_suspend_policy    suspend_policy;
     jw_platform_perf_profile perf_global_profile;
@@ -18617,6 +18620,17 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
     }
 }
 
+/* A TV on the HDMI port comes and goes on its own (xylem_display.h). */
+#define JW_TV_LOOK_MS 500LL
+static void jw__tick_tv(jw_daemon_state *state) {
+    long long now = jw__monotonic_ms();
+    if (!state->platform.capabilities.hdmi_output || now < state->tv_next_look_ms) {
+        return;
+    }
+    state->tv_next_look_ms = now + JW_TV_LOOK_MS;
+    jw_mlp1_xylem_follow_tv();
+}
+
 /* A Wi-Fi switch jawakad started (5-Game Mode, jawaka-platformctl) runs on a
    thread and can fail long after the request returned: say so on the OSD.
    The launcher reports its own the same way (show-notice). */
@@ -19188,6 +19202,7 @@ int main(int argc, char *argv[]) {
         jw__tick_lid(&state);
         jw__tick_low_battery(&state);   /* loong_power's job on stock */
         jw__tick_wifi_result(&state);
+        jw__tick_tv(&state);
         jw__tick_second_screen(&state);
 #endif
         jw__tick_storage_health(&state);

@@ -859,8 +859,58 @@ static void test_awake_voltage_cutoff(void) {
     CHECK(jw_power_supply_awake_voltage_step(&samples, 3500000L, true, -1, true, 3490000L));
 }
 
+/* While a TV has the picture alone the panel stays dark, at a wake and when
+   the screen is lit; its brightness is put back all the same, for when the TV
+   goes. */
+static void test_backlight_with_a_tv(void) {
+    static const struct { const char *active; bool dark; } cases[] = {
+        { "tv 1280x720@60\n", true },
+        { "both 1280x720@60\n", false },
+        { "off\n", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char ps[256], state[256], epoch[256], alarm[256], bl[256], name[32];
+        jw_mlp1_xylem_suspend_paths paths;
+        snprintf(name, sizeof(name), "bl_tv_%d", (int)i);
+        init_sysfs_dir(name, true, &paths, ps, state, epoch, alarm);
+        init_backlight_dir(name, "backlight", "40\n", "0\n", bl, sizeof(bl));
+        t_write("hdmi-active", cases[i].active);
+
+        test_suspend_ctx ctx = {
+            .epoch = 1000000,
+            .step_per_cycle = { 120 },
+            .voltage_after = { 3750000L },
+            .fail_on_cycle = -1,
+            .ps_dir = ps,
+            .since_epoch_path = epoch,
+            .wakealarm_path = alarm,
+            .backlight_dir = bl,
+            .simulate_drm_resume = true,
+            .has_charger_supply = true,
+        };
+        paths.write_mem = test_write_mem_cb;
+        paths.write_mem_userdata = &ctx;
+        paths.backlight_dir = bl;
+        paths.restore_brightness_raw = 30;
+        CHECK(jw_mlp1_xylem_suspend_loop(&paths, test_wake_pending_cb, &ctx, NULL) == 0);
+        CHECK(bl_attr_eq(bl, "brightness", "30\n"));
+        CHECK(bl_attr_eq(bl, "bl_power", cases[i].dark ? "4\n" : "0\n"));
+
+        /* Lighting the screen, and the TV going after it. */
+        CHECK(jw_mlp1_xylem_panel_power(bl, false) == 0);
+        CHECK(bl_attr_eq(bl, "bl_power", cases[i].dark ? "4\n" : "0\n"));
+        CHECK(unlink(t_path("hdmi-active")) == 0);
+        CHECK(jw_mlp1_xylem_panel_power(bl, false) == 0);
+        CHECK(bl_attr_eq(bl, "bl_power", "0\n"));
+        CHECK(bl_attr_eq(bl, "brightness", "30\n"));
+        CHECK(jw_mlp1_xylem_panel_power(bl, true) == 0);
+        CHECK(bl_attr_eq(bl, "bl_power", "4\n"));
+    }
+}
+
 int main(void) {
     t_init();
+    setenv("LEAF_XYLEM_DISPLAY_HDMI_ACTIVE", t_path("hdmi-active"), 1);
     test_voltage_parsing();
     test_awake_voltage_cutoff();
     test_user_wake_and_missing_rtc();
@@ -873,6 +923,7 @@ int main(void) {
     test_missing_since_epoch_never_arms_wakealarm();
     test_backlight_two_cycle_and_second_panel();
     test_backlight_saved_fallback_low_batt_and_fail();
+    test_backlight_with_a_tv();
     printf("xylem-power-test: ok\n");
     return 0;
 }

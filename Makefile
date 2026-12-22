@@ -1518,7 +1518,7 @@ xylem-radio-tests: xylem-power-test | $(BUILD)/bin
 	$(BUILD)/bin/bluetooth-xylem-test
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-bt-audio-test \
 		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
-		internal/platform/xylem_board.c \
+		internal/platform/xylem_board.c internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
 
@@ -1526,6 +1526,7 @@ xylem-power-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-power-test \
 		internal/platform/xylem_power_test.c internal/platform/device_mlp1_xylem.c \
 		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/platform/platform_common.c \
 		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread

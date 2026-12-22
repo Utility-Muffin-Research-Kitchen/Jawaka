@@ -36,8 +36,19 @@ void jw_mlp1_xylem_get_power_status(jw_platform_status *out);
    Good until this thread's next call. */
 const char *jw_mlp1_xylem_backlight(const char *attr);
 /* Blank the screen, or light it again. A second panel goes dark with it, and
-   is lit again only while something shows there (below). 0 on success. */
+   is lit again only while something shows there (below). While a TV has the
+   picture alone the panel stays dark whatever is asked: the OS has turned it
+   off, and it is lit once the TV is gone. 0 on success. */
 int  jw_mlp1_xylem_blank(bool blank);
+/* The same for the panel whose backlight is `backlight_dir`: its bl_power and
+   nothing else. */
+int  jw_mlp1_xylem_panel_power(const char *backlight_dir, bool blank);
+/* A TV may come or go at any time, and the OS turns the panel off and on with
+   it. Put the backlight where the screen's blanking and the TV have it, once
+   per change: a wake may have lit the panel just before the TV took over, and
+   the OS lights a panel Leaf had blanked. One read of a small file; call it
+   from jawakad's loop. */
+void jw_mlp1_xylem_follow_tv(void);
 /* A board with a second panel, while the display runs on both: whether
    something shows on the second one now. It is lit while that is so and the
    screen isn't blanked, at the first panel's level, and dark otherwise. Writes
