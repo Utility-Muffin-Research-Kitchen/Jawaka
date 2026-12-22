@@ -120,6 +120,7 @@ typedef struct {
     int wifi_strength;         /* -1 unknown, 0 off/disconnected, 1..3 strength */
     int bluetooth_connected;   /* -1 unknown, 0 no, 1 yes */
     int refresh_rate_hz;       /* current panel refresh in Hz; -1 unknown/unsupported */
+    int frame_rate_hz;         /* what programs' frames follow: the panel's rate, or a TV's; -1 unknown */
     int color_temp_kelvin;     /* last panel color-temperature target applied, in K; -1 not applied yet/unsupported.
                                   The panel's alone: a TV isn't corrected. */
     int hdmi_output_mode;      /* the choice: 0 off, 1 the TV alone, 2 TV and screen; -1 where there is none */

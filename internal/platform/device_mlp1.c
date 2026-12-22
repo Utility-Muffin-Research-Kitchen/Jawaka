@@ -1331,6 +1331,7 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (ctx && ctx->capabilities.refresh_rate) {
         out->refresh_rate_hz = jw_xylem_display_rate();
     }
+    out->frame_rate_hz = out->refresh_rate_hz;
     if (ctx && ctx->capabilities.color_temperature) {
         out->color_temp_kelvin = jw_xylem_display_temperature();
     }
@@ -1342,6 +1343,7 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
         jw_xylem_display_hdmi_now(&now);
         out->hdmi_output_mode = jw_xylem_display_hdmi();
         out->hdmi_active = now.active;
+        out->frame_rate_hz = jw_xylem_hdmi_frame_rate(&now, out->refresh_rate_hz);
     }
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();

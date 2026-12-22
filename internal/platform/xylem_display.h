@@ -146,6 +146,11 @@ typedef struct {
  * write. Off when there is no file or it names nothing known. */
 void jw_xylem_display_hdmi_now(jw_xylem_hdmi_now *out);
 
+/* The rate programs' frames follow, in Hz, on a panel running at `panel_hz`
+ * (-1 when unknown): the TV's while it has the picture alone, the faster of
+ * the two while both show it, and the panel's otherwise. */
+int  jw_xylem_hdmi_frame_rate(const jw_xylem_hdmi_now *now, int panel_hz);
+
 /* The TV shows the picture and the panel is off, so its backlight must stay
  * off too. */
 bool jw_xylem_display_tv_alone(void);

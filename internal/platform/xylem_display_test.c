@@ -98,42 +98,43 @@ static const struct {
     int choice;               /* -1 = not offered */
     const char *active_line;  /* /run/xylem/display/hdmi-active then; NULL = no file */
     jw_xylem_hdmi_now now;
+    int panel_hz, client_rate;   /* `running`, and the rate its programs get */
 } hdmi_fixtures[] = {
-    { "three-rates", "rates=60 100 120\nrate=120\nrunning=120\n", -1, NULL, { 0 } },
-    { "no-choice", "rates=\nrate=\nrunning=\n", -1, NULL, { 0 } },
+    { "three-rates", "rates=60 100 120\nrate=120\nrunning=120\n", -1, NULL, { 0 }, 120, 120 },
+    { "no-choice", "rates=\nrate=\nrunning=\n", -1, NULL, { 0 }, -1, -1 },
     { "hdmi-no-tv",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=tv\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\n",
-      JW_XYLEM_HDMI_TV, "off\n", { 0 } },
+      JW_XYLEM_HDMI_TV, "off\n", { 0 }, 60, 60 },
     { "hdmi-tv-alone",
       "rates=60 100 120\nrate=120\nrunning=120\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\n",
-      JW_XYLEM_HDMI_TV, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 } },
+      JW_XYLEM_HDMI_TV, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 }, 120, 60 },
     { "hdmi-both",
       "rates=60 100 120\nrate=120\nrunning=120\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=both\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\n",
-      JW_XYLEM_HDMI_BOTH, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 } },
+      JW_XYLEM_HDMI_BOTH, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 }, 120, 120 },
     { "hdmi-off",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=off\nhdmi-connected=0\nhdmi-active=off\nhdmi-mode=\n",
-      JW_XYLEM_HDMI_OFF, "off\n", { 0 } },
+      JW_XYLEM_HDMI_OFF, "off\n", { 0 }, 60, 60 },
     { "hdmi-tv-not-usable",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=tv\nhdmi-connected=1\nhdmi-active=off\nhdmi-mode=\n",
-      JW_XYLEM_HDMI_TV, "off\n", { 0 } },
+      JW_XYLEM_HDMI_TV, "off\n", { 0 }, 60, 60 },
     { "hdmi-choice-ahead",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=both\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1280x720@60\n",
-      JW_XYLEM_HDMI_BOTH, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 } },
+      JW_XYLEM_HDMI_BOTH, "tv 1280x720@60\n", { JW_XYLEM_HDMI_TV, 1280, 720, 60 }, 60, 60 },
     { "hdmi-other-mode",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=tv\nhdmi-connected=1\nhdmi-active=tv\nhdmi-mode=1920x1080@50\n",
-      JW_XYLEM_HDMI_TV, "tv 1920x1080@50\n", { JW_XYLEM_HDMI_TV, 1920, 1080, 50 } },
+      JW_XYLEM_HDMI_TV, "tv 1920x1080@50\n", { JW_XYLEM_HDMI_TV, 1920, 1080, 50 }, 60, 50 },
     /* The OS's bug: no choice Leaf knows how to show. */
     { "hdmi-unknown-choice",
       "rates=60 100 120\nrate=60\nrunning=60\ntemperature=6500\ntemperature-applied=\n"
       "hdmi=mirror\nhdmi-connected=1\nhdmi-active=both\nhdmi-mode=1280x720@60\n",
-      -1, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 } },
+      -1, "both 1280x720@60\n", { JW_XYLEM_HDMI_BOTH, 1280, 720, 60 }, 60, 60 },
 };
 
 static bool same_now(const jw_xylem_hdmi_now *a, const jw_xylem_hdmi_now *b) {
@@ -157,6 +158,8 @@ static void check_hdmi_fixtures(void) {
             CHECK(jw_xylem_display_hdmi() == hdmi_fixtures[i].choice);
             jw_xylem_display_hdmi_now(&now);
             CHECK(same_now(&now, &hdmi_fixtures[i].now));
+            CHECK(jw_xylem_hdmi_frame_rate(&now, hdmi_fixtures[i].panel_hz) ==
+                  hdmi_fixtures[i].client_rate);
             CHECK(jw_xylem_display_tv_alone() ==
                   (hdmi_fixtures[i].now.active == JW_XYLEM_HDMI_TV));
             _exit(0);
@@ -201,6 +204,7 @@ static void check_hdmi(void) {
     jw_xylem_display_hdmi_now(&now);
     CHECK(now.active == JW_XYLEM_HDMI_TV && now.width == 0 && now.hz == 0);
     CHECK(jw_xylem_display_tv_alone());
+    CHECK(jw_xylem_hdmi_frame_rate(&now, 120) == 120);   /* no rate to give instead */
 
     /* Choosing: the script's words, and the choice kept from then on. */
     t_write("info", hdmi_fixtures[2].info);

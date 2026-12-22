@@ -107,6 +107,7 @@ static void jw__platform_status_init(jw_platform_status *out) {
     out->wifi_strength = -1;
     out->bluetooth_connected = -1;
     out->refresh_rate_hz = -1;
+    out->frame_rate_hz = -1;
     out->screens = -1;
     out->color_temp_kelvin = -1;
     out->hdmi_output_mode = -1;

@@ -231,6 +231,7 @@ typedef struct {
     int resident_switches;
     bool persist_config;
     bool audio_bluetooth;
+    int frame_rate_hz;   /* RetroArch started with this video_refresh_rate; 0 unknown */
     bool warning_pending;
     int warning_attempts;
     long long warning_next_ms;
@@ -630,6 +631,7 @@ typedef struct {
     char test_source_fingerprint[JW_BOOT_RESUME_FINGERPRINT_MAX];
 #ifdef JW_LEAF_DEVICE
     long long tv_next_look_ms;   /* jw__tick_tv */
+    bool tv_alone;               /* as last seen there */
 #endif
     jw_suspend_inhibitor suspend_inhibitor;
     jw_suspend_policy    suspend_policy;
@@ -2303,6 +2305,7 @@ static cJSON *jw__platform_status_json(const jw_platform_status *status) {
     jw__json_add_int_or_null(root, "wifi_strength", status->wifi_strength);
     jw__json_add_int_or_null(root, "bluetooth_connected", status->bluetooth_connected);
     jw__json_add_int_or_null(root, "refresh_rate_hz", status->refresh_rate_hz);
+    jw__json_add_int_or_null(root, "frame_rate_hz", status->frame_rate_hz);
     jw__json_add_int_or_null(root, "color_temp_kelvin", status->color_temp_kelvin);
     jw__json_add_int_or_null(root, "hdmi_output_mode", status->hdmi_output_mode);
     jw__json_add_int_or_null(root, "hdmi_active", status->hdmi_active);
@@ -2383,11 +2386,12 @@ static jw_platform_perf_profile jw__perf_resolve_game_profile(
        preference, and the Dreamcast-family contract that performance wins over
        a session, game, system or global request for another profile. Every
        Flycast choice on DC, NAOMI and ATOMISWAVE resolves through here, which
-       is why the rule is keyed on the system and not the core. The live
-       refresh rate feeds AUTO: above 60 Hz every game gets performance. */
+       is why the rule is keyed on the system and not the core. The rate the
+       game's frames follow feeds AUTO: above 60 Hz every game gets
+       performance, and on a 60 Hz TV none needs it for that. */
     jw_platform_status status;
     jw_platform_get_status(&state->platform, &status);
-    return jw_platform_perf_game_profile(system, status.refresh_rate_hz, profile);
+    return jw_platform_perf_game_profile(system, status.frame_rate_hz, profile);
 }
 
 static jw_platform_perf_profile jw__perf_current_requested_profile(
@@ -3066,9 +3070,12 @@ static void jw__publish_display_env(jw_daemon_state *state) {
     }
     jw_platform_status status;
     jw_platform_get_status(&state->platform, &status);
-    if (status.refresh_rate_hz > 0) {
+    /* What frames will follow, not the panel's own rate: told 120 on a 60 Hz TV,
+       RetroArch shows each frame of a 60 fps game twice and runs it at half
+       speed. */
+    if (status.frame_rate_hz > 0) {
         char buf[16];
-        snprintf(buf, sizeof(buf), "%d", status.refresh_rate_hz);
+        snprintf(buf, sizeof(buf), "%d", status.frame_rate_hz);
         setenv("JAWAKA_REFRESH_RATE_HZ", buf, 1);
     } else {
         unsetenv("JAWAKA_REFRESH_RATE_HZ");
@@ -3079,7 +3086,9 @@ static void jw__publish_display_env(jw_daemon_state *state) {
        for 60fps NTSC, 100Hz for 50fps PAL). The RA config writer turns
        JAWAKA_BFI=1 into video_black_frame_insertion; RetroArch itself imposes no
        rate restriction, since it simply targets refresh/(bfi+1). At 60Hz there is
-       no spare refresh, so BFI stays off regardless of the setting. */
+       no spare refresh, so BFI stays off regardless of the setting. Nor with a
+       TV on, even beside the panel: a 60 Hz TV shows every other refresh, and
+       those may all be the black ones. */
     bool bfi_enabled = false;
     if (state->db_path) {
         char val[8] = "";
@@ -3088,7 +3097,8 @@ static void jw__publish_display_env(jw_daemon_state *state) {
             bfi_enabled = true;
         }
     }
-    if (bfi_enabled && jw_bfi_content_fps(status.refresh_rate_hz) > 0) {
+    if (bfi_enabled && status.hdmi_active <= 0 &&
+        jw_bfi_content_fps(status.refresh_rate_hz) > 0) {
         setenv("JAWAKA_BFI", "1", 1);
     } else {
         unsetenv("JAWAKA_BFI");
@@ -5342,6 +5352,8 @@ static void jw__retroarch_session_start(jw_daemon_state *state, pid_t pid,
              config_path ? config_path : "");
     session->persist_config = persist_config;
     session->audio_bluetooth = audio_bluetooth;
+    const char *rate = getenv("JAWAKA_REFRESH_RATE_HZ");
+    session->frame_rate_hz = rate ? atoi(rate) : 0;
     snprintf(session->warning, sizeof(session->warning), "%s",
              warning ? warning : "");
     session->warning_pending = session->warning[0] != '\0';
@@ -18622,6 +18634,37 @@ static void jw__tick_low_battery(jw_daemon_state *state) {
 
 /* A TV on the HDMI port comes and goes on its own (xylem_display.h). */
 #define JW_TV_LOOK_MS 500LL
+
+/* RetroArch takes its rate when it starts, and nothing changes it after. A game
+   started on a 60 Hz TV is still at full speed once the cable is out: each
+   frame is shown once and the sound paces it, on a panel of any rate. One
+   started at 100 or 120 Hz may show each frame twice, which a slower TV
+   plugged in later turns into half speed, so say what helps. Once per TV. */
+static void jw__tv_slows_game(jw_daemon_state *state) {
+    jw_xylem_hdmi_now now;
+    jw_xylem_display_hdmi_now(&now);
+    bool alone = now.active == JW_XYLEM_HDMI_TV;
+    if (alone == state->tv_alone) {
+        return;
+    }
+    state->tv_alone = alone;
+    jw_retroarch_session *session = &state->retroarch_session;
+    if (!alone || now.hz <= 0 || !session->active ||
+        state->child_kind != JW_CHILD_RETROARCH || session->frame_rate_hz <= now.hz) {
+        return;
+    }
+    jw_log_info("display: a %d Hz TV took over a game started at %d Hz",
+                now.hz, session->frame_rate_hz);
+    if (session->warning_pending) {
+        return;   /* the launch's own is still to be shown */
+    }
+    snprintf(session->warning, sizeof(session->warning), "%s",
+             "TV connected. If the game runs slowly, restart it.");
+    session->warning_pending = true;
+    session->warning_attempts = 0;
+    session->warning_next_ms = 0;
+}
+
 static void jw__tick_tv(jw_daemon_state *state) {
     long long now = jw__monotonic_ms();
     if (!state->platform.capabilities.hdmi_output || now < state->tv_next_look_ms) {
@@ -18629,6 +18672,7 @@ static void jw__tick_tv(jw_daemon_state *state) {
     }
     state->tv_next_look_ms = now + JW_TV_LOOK_MS;
     jw_mlp1_xylem_follow_tv();
+    jw__tv_slows_game(state);
 }
 
 /* A Wi-Fi switch jawakad started (5-Game Mode, jawaka-platformctl) runs on a

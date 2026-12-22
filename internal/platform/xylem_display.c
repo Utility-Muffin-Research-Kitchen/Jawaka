@@ -436,6 +436,16 @@ void jw_xylem_display_hdmi_now(jw_xylem_hdmi_now *out) {
     }
 }
 
+int jw_xylem_hdmi_frame_rate(const jw_xylem_hdmi_now *now, int panel_hz) {
+    if (now->active == JW_XYLEM_HDMI_OFF || now->hz <= 0) {
+        return panel_hz;
+    }
+    if (now->active == JW_XYLEM_HDMI_BOTH && panel_hz > now->hz) {
+        return panel_hz;
+    }
+    return now->hz;
+}
+
 bool jw_xylem_display_tv_alone(void) {
     jw_xylem_hdmi_now now;
     jw_xylem_display_hdmi_now(&now);
