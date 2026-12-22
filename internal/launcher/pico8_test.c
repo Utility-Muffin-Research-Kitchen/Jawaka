@@ -100,10 +100,10 @@ int main(void) {
     assert(!jw_pico8_exit_confirmed(&deadline, 1200));
     assert(!jw_pico8_exit_confirmed(&deadline, 5200)); /* Expired, even at boundary. */
     assert(jw_pico8_exit_confirmed(&deadline, 5300));
-    assert(jw_pico8_core_matches("pico8_native", "mlp1/PICO8.pak", "launch-cart.sh"));
+    assert(jw_pico8_core_matches("pico8_native", JW_PICO8_PROVIDER, "launch-cart.sh"));
     assert(!jw_pico8_core_matches("pico8_native", "shared/PICO8.pak", "launch-cart.sh"));
-    assert(!jw_pico8_core_matches("other", "mlp1/PICO8.pak", "launch-cart.sh"));
-    assert(!jw_pico8_core_matches("pico8_native", "mlp1/PICO8.pak", "other.sh"));
+    assert(!jw_pico8_core_matches("other", JW_PICO8_PROVIDER, "launch-cart.sh"));
+    assert(!jw_pico8_core_matches("pico8_native", JW_PICO8_PROVIDER, "other.sh"));
     assert(!jw_pico8_core_matches(NULL, NULL, NULL));
     jw_storage_source_list sources = { .count = 2 };
     jw_storage_source *a = &sources.sources[0], *b = &sources.sources[1];
@@ -140,8 +140,8 @@ int main(void) {
     assert(mkdtemp(dir));
     strcpy(a->apps_path, dir);
     char platform_dir[4096], pak_dir[4096], resolved[4096];
-    snprintf(platform_dir, sizeof(platform_dir), "%s/mlp1", dir);
-    snprintf(pak_dir, sizeof(pak_dir), "%s/mlp1/PICO8.pak", dir);
+    snprintf(platform_dir, sizeof(platform_dir), "%s/%s", dir, JW_LEAF_DEVICE_ID);
+    snprintf(pak_dir, sizeof(pak_dir), "%s/%s", dir, JW_PICO8_PROVIDER);
     assert(mkdir(platform_dir, 0700) == 0 && mkdir(pak_dir, 0700) == 0);
     assert(realpath(pak_dir, resolved));
     assert(jw_pico8_app_matches(a, resolved));
