@@ -3227,28 +3227,22 @@ bool jw_settings_ui_wants_wifi_poll(const jw_settings_ui *ui) {
     return ui && ui->open && ui->screen == JW_SETTINGS_WIFI;
 }
 
-/* Wi-Fi toggle alone, or Wi-Fi toggle plus ADB when the OS has the script. */
-static int jw__wifi_fixed_rows(const jw_settings_ui *ui) {
-    return (ui && ui->adb_available) ? 2 : 1;
-}
-
 /* Re-read the cached scan results into the ui (deduped/sorted by the module). */
 static void jw__refresh_wifi_scan(jw_settings_ui *ui) {
-    int fixed = jw__wifi_fixed_rows(ui);
     if (!jw_wifi_available()) {
         ui->wifi_network_count = 0;
-        if (ui->wifi_list.cursor >= fixed) {
-            ui->wifi_list.cursor = fixed - 1;
+        if (ui->wifi_list.cursor >= JW_WIFI_FIXED_ROWS) {
+            ui->wifi_list.cursor = JW_WIFI_ROW_RADIO;
         }
         return;
     }
     int n = jw_wifi_scan_results(ui->wifi.ssid, ui->wifi_networks,
                                  JW_WIFI_MAX_NETWORKS);
     ui->wifi_network_count = (n > 0) ? n : 0;
-    int row_count = fixed +
+    int row_count = JW_WIFI_FIXED_ROWS +
                     (ui->wifi_radio_on ? ui->wifi_network_count : 0);
-    if (row_count < fixed) {
-        row_count = fixed;
+    if (row_count < JW_WIFI_FIXED_ROWS) {
+        row_count = JW_WIFI_FIXED_ROWS;
     }
     if (ui->wifi_list.cursor >= row_count) {
         ui->wifi_list.cursor = row_count - 1;
@@ -3315,13 +3309,12 @@ void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     }
 
     if (!jw_wifi_available()) {
-        int fixed = jw__wifi_fixed_rows(ui);
         memset(&ui->wifi, 0, sizeof(ui->wifi));
         ui->wifi_radio_on = false;
         ui->wifi_strength_cached = 0;
         ui->wifi_network_count = 0;
-        if (ui->wifi_list.cursor >= fixed) {
-            ui->wifi_list.cursor = fixed - 1;
+        if (ui->wifi_list.cursor >= JW_WIFI_FIXED_ROWS) {
+            ui->wifi_list.cursor = JW_WIFI_ROW_RADIO;
         }
         ui->wifi_next_poll_ms = SDL_GetTicks() + 2000;
         return;
@@ -3341,11 +3334,10 @@ void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     ui->wifi_radio_on = jw_wifi_radio_is_on();
     if (!ui->wifi_radio_on) {
         /* Radio off — nothing to poll or scan; clear stale state. */
-        int fixed = jw__wifi_fixed_rows(ui);
         memset(&ui->wifi, 0, sizeof(ui->wifi));
         ui->wifi_network_count = 0;
-        if (ui->wifi_list.cursor >= fixed) {
-            ui->wifi_list.cursor = fixed - 1;
+        if (ui->wifi_list.cursor >= JW_WIFI_FIXED_ROWS) {
+            ui->wifi_list.cursor = JW_WIFI_ROW_RADIO;
         }
         ui->wifi_next_poll_ms = now + 2000;
         return;
@@ -3400,14 +3392,11 @@ void jw_settings_ui_refresh_wifi(jw_settings_ui *ui) {
     ui->wifi_next_poll_ms = now + 2000;
 }
 
-/* Fixed rows: Wi-Fi toggle, and ADB when available; scanned networks follow. */
+/* Fixed row: the Wi-Fi toggle; scanned networks follow. */
 typedef struct {
     const jw_wifi_network_t *nets;
     bool wifi_available;
     bool radio_on;
-    bool adb_available;
-    int adb_on;
-    int fixed_rows;
 } jw__wifi_list_ctx;
 
 static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
@@ -3441,20 +3430,7 @@ static void jw__draw_wifi_item(int idx, int ix, int iy, int iw, int ih,
         return;
     }
 
-    if (ctx->adb_available && idx == JW_WIFI_ROW_ADB) {
-        cat_draw_text(body, T("ADB"), ix + cat_scale(12), ty, label_c);
-        bool known = ctx->adb_on >= 0;
-        const char *value = known
-            ? (ctx->adb_on ? T("On") : T("Off"))
-            : T("Unavailable");
-        ap_color sw_c = known ? value_c : theme->disabled;
-        jw__draw_row_value_switch(ix, iw, ty, body, value,
-                                  ctx->adb_on == 1,
-                                  value_c, sw_c, focus);
-        return;
-    }
-
-    const jw_wifi_network_t *net = &ctx->nets[idx - ctx->fixed_rows];
+    const jw_wifi_network_t *net = &ctx->nets[idx - JW_WIFI_FIXED_ROWS];
 
     /* Left: SSID, with a leading "* " on the connected network. */
     char label[80];
@@ -3546,17 +3522,13 @@ static void jw__render_network(const jw_settings_ui *ui, int x, int y, int w, in
         dy += line_h + cat_scale(6);
     }
 
-    /* ── List: fixed controls first, then scanned networks ── */
-    int fixed = jw__wifi_fixed_rows(ui);
-    int count = fixed +
+    /* ── List: the Wi-Fi toggle first, then scanned networks ── */
+    int count = JW_WIFI_FIXED_ROWS +
                 ((wifi_available && ui->wifi_radio_on) ? ui->wifi_network_count : 0);
     jw__wifi_list_ctx ctx = {
         ui->wifi_networks,
         wifi_available,
         ui->wifi_radio_on,
-        ui->adb_available,
-        ui->adb_on,
-        fixed,
     };
     cat_box lb = { content.x, dy, content.w, (content.y + content.h) - dy, 0, 0, 0, 0 };
     int vis = 0;
@@ -3567,7 +3539,7 @@ static void jw__render_network(const jw_settings_ui *ui, int x, int y, int w, in
                            jw__draw_wifi_item, &ctx);
     if (wifi_available && ui->wifi_radio_on && ui->wifi_network_count == 0) {
         cat_draw_text(small, T("Scanning…"), x + cat_scale(12),
-                      dy + item_h * fixed, theme->hint);
+                      dy + item_h * JW_WIFI_FIXED_ROWS, theme->hint);
     }
 }
 
@@ -5657,12 +5629,13 @@ static bool jw__confirm_language(const char *code) {
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
-/* The visible System rows, in display order. Two are conditional: the Language
+/* The visible System rows, in display order. Three are conditional: the Language
    row exists only when there is something to switch to (a picker offering one
    option reads as broken, and hiding it means a translator makes the row appear
-   simply by dropping a .tsv on the card), and the Services row only when a
-   service is installed. Both render and input walk this same map, so a row is
-   described by what it IS and no index shifts when one disappears. */
+   simply by dropping a .tsv on the card), the ADB row only when the OS has the
+   switch, and the Services row only when a service is installed. Both render
+   and input walk this same map, so a row is described by what it IS and no
+   index shifts when one disappears. */
 static int jw__system_rows(const jw_settings_ui *ui, jw_system_row_kind *out) {
     int n = 0;
     if (ui->language_count > 1) out[n++] = JW_SYSTEM_ROW_LANGUAGE;
@@ -5670,6 +5643,7 @@ static int jw__system_rows(const jw_settings_ui *ui, jw_system_row_kind *out) {
     out[n++] = JW_SYSTEM_ROW_AUTO_SLEEP;
     out[n++] = JW_SYSTEM_ROW_FORCE_OFF_HOLD;
     out[n++] = JW_SYSTEM_ROW_SD_CARDS;
+    if (ui->adb_available) out[n++] = JW_SYSTEM_ROW_ADB;
     if (ui->services_count > 0) out[n++] = JW_SYSTEM_ROW_SERVICES;
     return n;
 }
@@ -5734,6 +5708,16 @@ static void jw__render_system(const jw_settings_ui *ui, int x, int y, int w, int
                                 ui->secondary_sd_status[0] ? ui->secondary_sd_status
                                                            : "Unavailable",
                                 true);
+            break;
+        case JW_SYSTEM_ROW_ADB:
+            /* Named for the cable: ewdbd serves USB only, never the network. */
+            if (ui->adb_on >= 0) {
+                jw__render_toggle_row(&ui->system_list, x, ly, w, row,
+                                      "ADB over USB", ui->adb_on ? "On" : "Off");
+            } else {
+                jw__render_list_row(&ui->system_list, x, ly, w, row,
+                                    "ADB over USB", "Unavailable", false);
+            }
             break;
         case JW_SYSTEM_ROW_SERVICES:
             jw__render_nav_row(&ui->system_list, x, ly, w, row, "Services");
@@ -6762,6 +6746,26 @@ static bool jw__confirm_adb_on(void) {
     return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
+/* The switch in the System page. Turning it on asks first, off doesn't. The
+   state is read back from the OS either way, so the row shows what it did. */
+static void jw__toggle_adb(jw_settings_ui *ui, char *status_buf, int status_size) {
+    const char *status = T("ADB unavailable");
+    if (ui->adb_on >= 0) {
+        bool turning_on = (ui->adb_on == 0);
+        if (turning_on && !jw__confirm_adb_on()) return;
+        int rc = jw_xylem_adb_set(turning_on);
+        jw__refresh_adb(ui);
+        if (rc == 0) {
+            status = turning_on ? T("ADB on") : T("ADB off");
+        } else {
+            status = turning_on ? T("Couldn't turn ADB on") : T("Couldn't turn ADB off");
+        }
+    }
+    if (status_buf && status_size > 0) {
+        snprintf(status_buf, (size_t)status_size, "%s", status);
+    }
+}
+
 
 static bool jw__confirm_update_install(const jw_ipc_update_status_info *u) {
     if (!u || u->candidate_what == JW_IPC_UPDATE_WHAT_NONE) {
@@ -7482,7 +7486,6 @@ static bool jw__enter_screen(jw_settings_ui *ui, jw_settings_screen screen,
         ui->wifi_list.scroll_offset = 0;
         ui->wifi_msg[0] = '\0';
         jw__wifi_attempt_clear(ui);
-        jw__refresh_adb(ui);
         ui->wifi_radio_on = jw_wifi_available() && jw_wifi_radio_is_on();
         jw__refresh_wifi(ui);          /* show status immediately */
         if (ui->wifi_radio_on) {
@@ -7521,8 +7524,9 @@ static bool jw__enter_screen(jw_settings_ui *ui, jw_settings_screen screen,
         ui->system_list.cursor = 0;
         ui->system_list.scroll_offset = 0;
         jw__refresh_secondary_sd_status(ui);
-        /* Decides whether the Services row exists at all, so it has to run
-           before the page is first drawn. */
+        /* These two decide whether the ADB and Services rows exist at all, so
+           they have to run before the page is first drawn. */
+        jw__refresh_adb(ui);
         (void)jw__services_available(ui);
         break;
     case JW_SETTINGS_CONTROLS:
@@ -7942,11 +7946,10 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
         }
         break;
 
-    /* ── Network (Wi-Fi scan/connect + ADB access) ───────────────────── */
+    /* ── Network (Wi-Fi scan/connect) ────────────────────────────────── */
     case JW_SETTINGS_WIFI: {
         bool wifi_available = jw_wifi_available();
-        int fixed = jw__wifi_fixed_rows(ui);
-        int row_count = fixed +
+        int row_count = JW_WIFI_FIXED_ROWS +
                         ((wifi_available && ui->wifi_radio_on) ? ui->wifi_network_count : 0);
         switch (button) {
             case CAT_BTN_UP:
@@ -7957,7 +7960,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                 break;
             case CAT_BTN_A: {
                 /* Row 0: toggle the radio. (Blocks briefly; turning OFF will drop
-                   an ADB-over-Wi-Fi session — expected.) */
+                   an SSH session over Wi-Fi — expected.) */
                 if (ui->wifi_list.cursor == JW_WIFI_ROW_RADIO) {
                     if (!wifi_available) {
                         jw__wifi_msg(ui, "Wi-Fi unavailable on this platform");
@@ -7978,41 +7981,9 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                     break;
                 }
 
-                if (ui->adb_available && ui->wifi_list.cursor == JW_WIFI_ROW_ADB) {
-                    if (ui->adb_on < 0) {
-                        jw__wifi_msg(ui, "ADB unavailable");
-                        if (status_buf && status_size > 0) {
-                            snprintf(status_buf, status_size, "%s", ui->wifi_msg);
-                        }
-                        break;
-                    }
-                    bool turning_on = (ui->adb_on == 0);
-                    if (turning_on && !jw__confirm_adb_on()) {
-                        break;
-                    }
-                    int rc = jw_xylem_adb_set(turning_on);
-                    jw__refresh_adb(ui);
-                    int new_rows = jw__wifi_fixed_rows(ui) +
-                                   ((wifi_available && ui->wifi_radio_on)
-                                        ? ui->wifi_network_count : 0);
-                    if (ui->wifi_list.cursor >= new_rows) {
-                        ui->wifi_list.cursor = new_rows - 1;
-                    }
-                    if (rc == 0) {
-                        jw__wifi_msg(ui, turning_on ? "ADB on" : "ADB off");
-                    } else {
-                        jw__wifi_msg(ui, turning_on ? "Couldn't turn ADB on"
-                                                    : "Couldn't turn ADB off");
-                    }
-                    if (status_buf && status_size > 0) {
-                        snprintf(status_buf, status_size, "%s", ui->wifi_msg);
-                    }
-                    break;
-                }
-
                 /* Later rows: connect the selected network (open/saved direct; a
                    secured network with no saved profile prompts for the key). */
-                int ni = ui->wifi_list.cursor - fixed;
+                int ni = ui->wifi_list.cursor - JW_WIFI_FIXED_ROWS;
                 if (!wifi_available || !ui->wifi_radio_on || ni < 0 ||
                     ni >= ui->wifi_network_count) {
                     break;
@@ -8066,7 +8037,7 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
             }
             case CAT_BTN_Y: {
                 /* Forget the selected network's saved profile (scan rows only). */
-                int ni = ui->wifi_list.cursor - fixed;
+                int ni = ui->wifi_list.cursor - JW_WIFI_FIXED_ROWS;
                 if (wifi_available && ui->wifi_radio_on &&
                     ni >= 0 && ni < ui->wifi_network_count) {
                     const jw_wifi_network_t *net = &ui->wifi_networks[ni];
@@ -9452,6 +9423,8 @@ static bool jw__settings_handle_button_inner(jw_settings_ui *ui, cat_button butt
                         else
                             jw__refresh_secondary_sd_status(ui);
                     }
+                } else if (kind == JW_SYSTEM_ROW_ADB) {
+                    jw__toggle_adb(ui, status_buf, status_size);
                 } else if (kind == JW_SYSTEM_ROW_SERVICES) {
                     if (button == CAT_BTN_A || button == CAT_BTN_RIGHT)
                         (void)jw__enter_screen(ui, JW_SETTINGS_SERVICES,

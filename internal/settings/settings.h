@@ -163,8 +163,7 @@ typedef enum {
    between the Wi-Fi toggle and the list of scanned Wi-Fi networks read as part
    of the Wi-Fi page rather than a way out of it. */
 #define JW_WIFI_ROW_RADIO  0
-/* Shown only when the OS ships /usr/sbin/xylem-usb. */
-#define JW_WIFI_ROW_ADB    1
+#define JW_WIFI_FIXED_ROWS 1
 
 /* Bluetooth page */
 #define JW_BLUETOOTH_ROW_POWER 0
@@ -208,18 +207,20 @@ typedef enum {
 /* Capacity for the priority editors (catalogs are 10 entries each today). */
 #define JW_SCRAPE_PRIO_SLOTS  16
 
-/* System page (was General). Two of its rows are conditional -- Language exists
-   only when a translation is installed, Services only when one is present -- so
-   the page is described by what each row IS rather than by a fixed index, and
-   jw_settings_system_rows() builds the visible order. That keeps the rows in a
-   sensible reading order instead of forcing every optional row to the bottom to
-   protect the indices of the rows above it. */
+/* System page (was General). Three of its rows are conditional -- Language
+   exists only when a translation is installed, ADB only when the OS has the
+   switch, Services only when one is present -- so the page is described by what
+   each row IS rather than by a fixed index, and jw_settings_system_rows() builds
+   the visible order. That keeps the rows in a sensible reading order instead of
+   forcing every optional row to the bottom to protect the indices of the rows
+   above it. */
 typedef enum {
     JW_SYSTEM_ROW_LANGUAGE = 0,   /* conditional: a translation is installed */
     JW_SYSTEM_ROW_TIMEZONE,       /* opens the Time Zone picker screen */
     JW_SYSTEM_ROW_AUTO_SLEEP,
     JW_SYSTEM_ROW_FORCE_OFF_HOLD, /* PMIC power-button cut; a cycler on MLP1, "Unavailable" elsewhere */
     JW_SYSTEM_ROW_SD_CARDS,
+    JW_SYSTEM_ROW_ADB,            /* conditional: the OS ships /usr/sbin/xylem-usb */
     JW_SYSTEM_ROW_SERVICES,       /* conditional: -> Services, was a category */
     JW_SYSTEM_ROW_KIND_COUNT
 } jw_system_row_kind;

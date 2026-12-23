@@ -264,13 +264,13 @@ Display & Sound  brightness, refresh rate (60/90/120, also picks the HDMI mode),
                  (off/4:3/stretch, auto-switch; 720p60 or 1080p120 per refresh,
                  1080p120 auto-reverts unless kept), volume, audio output, test sound
 Lighting         MLP1 LED enable/mode/color/brightness/speed
-Network          Wi-Fi scan/connect/forget and ADB enable/disable
+Network          Wi-Fi scan/connect/forget
 Bluetooth        scan, pair/connect, disconnect/forget
 Game Art         scrape artwork (all/per-system, missing or replace-all), live
                  scrape queue, artwork-type and region priority
 Accounts         ScreenScraper / RetroAchievements sign-in
 General          startup tab, auto-sleep, game performance, time zone,
-                 reset RetroArch config, unmount secondary SD
+                 reset RetroArch config, unmount secondary SD, ADB over USB
 Services         installed/retained service status, Run/Stop and persistent
                  Start with Leaf controls (hidden when no service is present)
 ```

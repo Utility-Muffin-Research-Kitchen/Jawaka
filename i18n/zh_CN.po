@@ -4914,8 +4914,8 @@ msgid "A game is being deleted. Try again when it finishes."
 msgstr "游戏正在删除。请等它完成后再试。"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "通过 USB 使用 ADB"
 
 #: internal/settings/settings.c
 msgid "ADB off"

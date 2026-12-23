@@ -668,8 +668,8 @@ msgid "A: On/Off   X: Grab to reorder"
 msgstr "A : Activé/Désactivé   X : Saisir pour réorganiser"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "ADB via USB"
 
 #: internal/settings/settings.c
 msgid "ADB off"
