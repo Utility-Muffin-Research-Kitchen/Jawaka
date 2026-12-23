@@ -621,8 +621,8 @@ msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: オン/オフ   X: つかんで並べ替え"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "USB 経由の ADB"
 
 #: internal/settings/settings.c
 msgid "ADB off"
