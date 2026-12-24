@@ -52,7 +52,7 @@ jw_osd_view_effect jw_osd_view_stage(jw_osd_view *view, jw_osd_game_stage stage,
     view->stage = stage;
     view->pending_items = pending_items;
     view->hide_at = JW_OSD_GAME_STAGE_IS_TRANSIENT(stage)
-                        ? now_ms + JW_OSD_GAME_TRANSIENT_MS
+                        ? now_ms + JW_OSD_GAME_STAGE_MS(stage)
                         : UINT64_MAX;
     return JW_OSD_VIEW_DRAW;
 }

@@ -44,11 +44,9 @@ make -C "$ROOT_DIR" jawakad jawaka-platformctl >/dev/null
 mkdir -p "$PRIMARY/Roms" "$PRIMARY/Apps" "$USERDATA" "$LOGS" "$RUNTIME" \
          "$STATE" "$PLATFORM_ROOT/defaults"
 
-# Seed a deliberately broken configuration: Screenshot's row is unreadable, and
-# Recording wants the button the Game Switcher already has. Startup must fail
-# closed on the first and name it, which is also how we observe that the load
-# ran. Recording has no button on xylem (no MPP encoder), so its stored value is
-# never read: it must not take the button or be reported as a clash.
+# Seed a deliberately broken configuration: Recording wants the button the Game
+# Switcher already has, and Screenshot's row is unreadable. Startup must fail
+# closed on both and name them, which is also how we observe that the load ran.
 # jw_state_dir() honours UMRK_INTERNAL_DATA_PATH, so the daemon's library.db
 # is $STATE/library.db -- not the .umrk/<platform>/ path a real card uses.
 DB="$STATE/library.db"
@@ -75,18 +73,17 @@ done
 [ -S "$SOCKET" ] || fail "daemon socket never appeared"
 
 # --- 1. startup load ---------------------------------------------------------
-# The warning proves the batched read happened AND that resolution was
+# The two warnings prove the batched read happened AND that resolution was
 # fail-closed: an unreadable value disabled its action rather than quietly
-# using the default. Recording's stored button was not read at all.
+# using the default, and the duplicate named both sides.
 for _ in $(seq 1 200); do
     grep -q 'input shortcuts:' "$LOG" && break
     sleep 0.02
 done
 grep -q 'input_shortcut_screenshot has an unreadable value' "$LOG" \
     || fail "startup did not report the unreadable screenshot value"
-if grep -q 'Recording and Game Switcher both want' "$LOG"; then
-    fail "startup read Recording's stored button"
-fi
+grep -qE 'Recording and Game Switcher both want select' "$LOG" \
+    || fail "startup did not name both sides of the duplicate"
 # The resolved state, including the two capture opt-ins. The warnings above
 # only prove the bindings were read; this proves the same batched open carried
 # the flags, and carried them the right way round.

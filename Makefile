@@ -268,6 +268,7 @@ DAEMON_SRCS := \
 	$(EXTERNAL_INPUT_SRC) \
 	internal/platform/calibration.c \
 	internal/platform/input_shortcuts.c \
+	internal/platform/game_recorder.c \
 	$(LEAF_VERSION_SRC) \
 	internal/platform/paths.c \
 	internal/platform/perf_boost.c \
@@ -786,6 +787,15 @@ ifeq ($(shell uname -s),Linux)
 endif
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/ledd-spawn-test internal/platform/ledd_spawn_test.c
 	$(BUILD)/bin/ledd-spawn-test $(BUILD)/bin/ledd-spawn-test-ledd
+
+# jawakad's side of leaf-recorder (game_recorder.h). The test plays the recorder
+# itself, so it needs no screen and no device.
+.PHONY: game-recorder-test
+game-recorder-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/game-recorder-test \
+		internal/platform/game_recorder_test.c internal/platform/game_recorder.c \
+		internal/core/log.c -lpthread
+	$(BUILD)/bin/game-recorder-test
 
 # Battery Level's reader, palette, and flash (battery.h) and the write decision
 # static, off, and battery share (steady.h), with temporary capacity files and
@@ -1471,10 +1481,6 @@ xylem-input-tests: app-settings-test pakrat-catalog-xylem-test jawaka-input-prox
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/leaf-gamepad-test-rgdsplus
 	$(BUILD)/bin/input-proxy-chord-test
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/input-shortcuts-test-xylem \
-		internal/platform/input_shortcuts_xylem_test.c \
-		internal/platform/input_shortcuts.c
-	$(BUILD)/bin/input-shortcuts-test-xylem
 	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-touch-watch-test \
 		internal/platform/xylem_touch_watch_test.c internal/platform/xylem_touch_watch.c \
 		internal/platform/xylem_board.c \

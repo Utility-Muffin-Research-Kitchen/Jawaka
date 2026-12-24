@@ -849,6 +849,10 @@ msgstr ""
 "遮罩和扫描线强度比原版默认值\n"
 "更柔和。"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Can't record"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Cancel"
 msgstr "取消"
@@ -1435,6 +1439,10 @@ msgstr ""
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "It may not have saved everything. Leaf is waiting for it."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "It stopped: your SD card is full"
 msgstr ""
 
 #: internal/settings/timezones.c
@@ -2140,6 +2148,14 @@ msgstr "重新连接蓝牙"
 msgid "Recording"
 msgstr "录制"
 
+#: internal/settings/settings.c
+msgid "Recording Hotkey"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Recording saved"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid "Refresh"
 msgstr "刷新"
@@ -2691,6 +2707,10 @@ msgstr ""
 msgid "Something is still saving to your SD card. Leaf will keep trying."
 msgstr ""
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Something went wrong"
+msgstr ""
+
 #: internal/platform/platform_common.c
 msgid "Speaker"
 msgstr "扬声器"
@@ -2905,6 +2925,10 @@ msgstr "无法读取该文件夹。"
 msgid "That folder name is too long to open."
 msgstr "该文件夹名过长，无法打开。"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "The MP4 is made after the game"
+msgstr ""
+
 #: cmd/jawaka-launcher/main.c
 msgid ""
 "The Themes folder already has %d themes, the most Leaf can list. Remove one "
@@ -2934,6 +2958,10 @@ msgid ""
 msgstr ""
 "上次检查或修复未能完成。请重启设备检查此卡\n"
 "，检查通过后才能再次保存文件。"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "The recording broke off"
+msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "The repair couldn't be started. Check the card on a computer instead."
@@ -3084,6 +3112,10 @@ msgstr ""
 #: cmd/jawaka-launcher/main.c
 msgid "This is your current theme."
 msgstr "这是当前主题。"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "This needs a newer xylem"
+msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid ""
@@ -3361,6 +3393,10 @@ msgstr "音量"
 msgid "Weak"
 msgstr "弱"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "What it had is saved"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Wi-Fi"
 msgstr ""
@@ -3408,6 +3444,10 @@ msgstr "已恢复文件保存功能。"
 #: internal/settings/storage_ui.c
 msgid "Your SD card check did not finish successfully."
 msgstr "SD 卡检查未能完成。"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Your SD card is full"
+msgstr ""
 
 #: internal/settings/storage_ui.c
 msgid "Your SD card is protected"

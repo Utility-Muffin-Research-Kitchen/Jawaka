@@ -107,6 +107,11 @@ static void transient_clears_progress(void) {
     assert(jw_osd_view_tick(&view, 5 + JW_OSD_GAME_TRANSIENT_MS) == JW_OSD_VIEW_HIDE);
     assert(view.kind == JW_OSD_VIEW_NONE);
 
+    /* The start of a recording is on screen briefly: it is in the clip. */
+    assert(jw_osd_view_stage(&view, JW_OSD_RECORDING_STARTED, 0, 7) == JW_OSD_VIEW_DRAW);
+    assert(jw_osd_view_timeout_ms(&view, 7) == JW_OSD_RECORDING_STARTED_MS);
+    assert(jw_osd_view_tick(&view, 7 + JW_OSD_RECORDING_STARTED_MS) == JW_OSD_VIEW_HIDE);
+
     /* Progress to progress simply replaces. */
     jw_osd_view_stage(&view, JW_OSD_GAME_CHECKING, 0, 0);
     assert(jw_osd_view_stage(&view, JW_OSD_GAME_SYNCING, 7, 1) == JW_OSD_VIEW_DRAW);
