@@ -76,8 +76,8 @@ int  jw_mlp1_xylem_jack_fd(void);
 /* Follow a jack edge, or a Bluetooth headset coming or going; returns
    JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_tick(void);
-/* Try again what PulseAudio refused because it wasn't up yet, on a board whose
-   outputs are sinks of its own: the route, and the level last asked for.
+/* Try again what PulseAudio refused because it wasn't up yet, where a route is
+   a sink: the route, and the level last asked for.
    Returns JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_retry(void);
 /* A level PulseAudio refused, for then; -1 once one is taken. */

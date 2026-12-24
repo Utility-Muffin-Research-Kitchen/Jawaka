@@ -228,6 +228,9 @@ static int s_xylem_jack_state = -1;   /* 1 plugged, 0 unplugged, -1 unknown */
 static long long s_xylem_jack_rescan_at_ms = 0;
 /* The route last applied, so status polls cost no amixer fork. */
 static jw_platform_audio_output s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+/* A board whose speaker and jack share one sink: another output's may be the
+   default, so the way back has to name that one again. */
+static bool s_xylem_own_sink_left = false;
 
 static void jw__xylem_jack_close(void) {
     if (s_xylem_jack_fd >= 0) {
@@ -349,9 +352,12 @@ static bool jw__xylem_headphones_in(void) {
    The sink may come a moment after the card; routing to it before then fails
    and the retry tick tries again. */
 #define JW_XYLEM_USB_SINK "leaf_usb"
+#ifndef JW_XYLEM_ASOUND_CARDS
+#define JW_XYLEM_ASOUND_CARDS "/proc/asound/cards"
+#endif
 
 static bool jw__xylem_usb_audio_present(void) {
-    FILE *fp = fopen("/proc/asound/cards", "r");
+    FILE *fp = fopen(JW_XYLEM_ASOUND_CARDS, "re");
     if (!fp) {
         return false;
     }
@@ -395,17 +401,23 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     return mask;
 }
 
-/* Two sinks: make the output's one the default and bring the streams playing
-   along. PulseAudio moves those that follow the default; one that is told to
+/* The one sink a board has for its speaker and jack: PulseAudio names it after
+   the card, so it is the one that is no other output's. */
+#define JW_XYLEM_OWN_SINK \
+    "$(pactl list short sinks | awk '$2 !~ /^(bluez_sink\\.|leaf_usb$|auto_null$)/ " \
+    "{ print $2; exit }')"
+
+/* Make the output's sink the default and bring the streams playing along.
+   PulseAudio moves those that follow the default; one that is told to
    move remembers the sink and would start there next time, so only what is
    left elsewhere is told. The level comes along too, since Leaf keeps one for
-   both outputs: the new sink would otherwise play at whatever it last had, full
+   its outputs: the new sink would otherwise play at whatever it last had, full
    by default. */
 static int jw__xylem_route_sink(const char *sink) {
-    char cmd[1024];
+    char cmd[1280];
     snprintf(cmd, sizeof(cmd),
              JW_XYLEM_PACTL_SH
-             "s=%s; exec 2>/dev/null; "
+             "exec 2>/dev/null; s=%s; [ -n \"$s\" ] || exit 1; "
              "cur=$(pactl get-default-sink) || exit 1; "
              "if [ \"$cur\" != \"$s\" ]; then "
              "v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
@@ -442,6 +454,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     }
     if (output == JW_PLATFORM_AUDIO_OUTPUT_USB) {
         static bool usb_warned = false;
+        s_xylem_own_sink_left = true;
         if (jw__xylem_route_sink(JW_XYLEM_USB_SINK) != 0) {
             if (!usb_warned) {
                 usb_warned = true;
@@ -491,11 +504,27 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
                     headphones ? "off" : "on");
         return -1;
     }
+    /* After the switch: what comes back must not blare past the headphones. */
+    if (s_xylem_own_sink_left) {
+        static bool own_warned = false;
+        if (jw__xylem_route_sink(JW_XYLEM_OWN_SINK) != 0) {
+            if (!own_warned) {
+                own_warned = true;
+                jw_log_warn("audio: could not make the board's own sink the default");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        own_warned = false;
+        s_xylem_own_sink_left = false;
+    }
     s_xylem_route = output;
     return 0;
 }
 
 void jw_mlp1_xylem_init(void) {
+    /* The jawakad before this one may have left another output's the default. */
+    s_xylem_own_sink_left = jw__xylem_usb_audio_present();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (jw_mlp1_xylem_route_audio(target) == 0) {
         jw_log_info("audio: %s, routed to %s",
@@ -588,8 +617,8 @@ void jw_mlp1_xylem_volume_refused(int percent) {
 
 unsigned jw_mlp1_xylem_audio_retry(void) {
     static long long retry_at_ms = 0;
-    if (!jw_xylem_board_current()->speaker_sink ||
-        s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN ||
+        (!jw_xylem_board_current()->speaker_sink && !s_xylem_own_sink_left)) {
         return 0;
     }
     long long now = jw__xylem_monotonic_ms();
