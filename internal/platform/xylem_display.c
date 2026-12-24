@@ -147,6 +147,17 @@ static bool jw__display_ask(const char *verb, const char *arg, bool want_stderr,
     return !timed_out && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+/* What `xylem-display info` said, asked once: it takes 70 ms on the MLP1, and
+   every start wants several of its lines. No answer isn't kept. */
+static const char *jw__display_info(void) {
+    static char info[1024];
+    static bool answered;
+    if (!answered) {
+        answered = jw__display_ask("info", NULL, false, info, sizeof(info));
+    }
+    return answered ? info : NULL;
+}
+
 static void jw__display_load(void) {
     if (s_display_asked) {
         return;
@@ -226,8 +237,8 @@ bool jw_xylem_display_temperature_offered(void) {
         return s_temp_offered;
     }
     s_temp_asked = true;
-    char info[1024];
-    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+    const char *info = jw__display_info();
+    if (!info) {
         return false;
     }
     /* A line that starts "temperature=": the chosen kelvin. Ignore
@@ -287,8 +298,8 @@ bool jw_xylem_display_screens_offered(void) {
         return s_screens_offered;
     }
     s_screens_asked = true;
-    char info[512];
-    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+    const char *info = jw__display_info();
+    if (!info) {
         return false;
     }
     /* A line that starts "screens=": the choice, 1 or 2. */
@@ -369,8 +380,8 @@ bool jw_xylem_display_hdmi_offered(void) {
         return s_hdmi_choice >= 0;
     }
     s_hdmi_asked = true;
-    char info[1024];
-    if (!jw__display_ask("info", NULL, false, info, sizeof(info))) {
+    const char *info = jw__display_info();
+    if (!info) {
         return false;
     }
     /* A line that starts "hdmi=": the choice. "hdmi-picture=": on or off. */
