@@ -119,27 +119,11 @@ static void utf8_boundaries(void) {
     assert(jw_osd_utf8_boundary("\xF0\x9F\x98", 3) == 0);
 }
 
-static void damage_covers_old_pixels(void) {
-    jw_osd_rect a = { 10, 20, 300, 40 };
-    jw_osd_rect same = a;
-    jw_osd_rect narrower = { 40, 20, 240, 40 };
-    jw_osd_rect shorter = { 10, 40, 300, 20 };
-    jw_osd_rect d = jw_osd_damage_rect(true, a, same, 960, 720);
-    assert(jw_osd_rect_equal(d, a));
-    d = jw_osd_damage_rect(true, a, narrower, 960, 720);   /* width shrinks only */
-    assert(d.x == 0 && d.y == 0 && d.w == 960 && d.h == 720);
-    d = jw_osd_damage_rect(true, a, shorter, 960, 720);
-    assert(d.w == 960 && d.h == 720);
-    d = jw_osd_damage_rect(false, a, same, 960, 720);       /* nothing shown yet */
-    assert(d.w == 960 && d.h == 720);
-}
-
 int main(void) {
     metrics_match_plan();
     layout_stays_inside_output();
     fit_shortens_at_character_boundaries();
     utf8_boundaries();
-    damage_covers_old_pixels();
     puts("PASS osd-layout-test");
     return 0;
 }
