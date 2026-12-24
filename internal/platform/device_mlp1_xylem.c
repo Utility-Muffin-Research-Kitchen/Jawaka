@@ -306,11 +306,37 @@ static bool jw__xylem_headphones_in(void) {
     return state >= 0 ? state == 1 : jw__xylem_jack_amixer();
 }
 
+/* A USB sound card (USB-C headphones, a DAC) plays through the sink the OS
+   names leaf_usb while the card is plugged in. Its card is in
+   /proc/asound/cards as "USB-Audio": a file read, cheap enough for every tick.
+   The sink may come a moment after the card; routing to it before then fails
+   and the retry tick tries again. */
+#define JW_XYLEM_USB_SINK "leaf_usb"
+
+static bool jw__xylem_usb_audio_present(void) {
+    FILE *fp = fopen("/proc/asound/cards", "r");
+    if (!fp) {
+        return false;
+    }
+    char line[256];
+    bool present = false;
+    while (fgets(line, sizeof(line), fp)) {
+        if (strstr(line, ": USB-Audio - ")) {
+            present = true;
+            break;
+        }
+    }
+    fclose(fp);
+    return present;
+}
+
 static jw_platform_audio_output jw__xylem_desired_output(void) {
-    /* A plugged headphone cable takes priority over a connected Bluetooth headset. */
-    return jw__xylem_headphones_in()      ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-           : jw_xylem_bt_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
-                                         : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
+    /* Wired before wireless: a plugged headphone cable, then a USB sound card,
+       then a connected Bluetooth headset, else the speaker. */
+    return jw__xylem_headphones_in()       ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
+           : jw__xylem_usb_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_USB
+           : jw_xylem_bt_audio_present()   ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
+                                           : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
 }
 
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void) {
@@ -322,6 +348,9 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     unsigned mask = JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
     if (jw__xylem_headphones_in()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
+    }
+    if (jw__xylem_usb_audio_present()) {
+        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_USB);
     }
     if (jw_xylem_bt_audio_present()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
@@ -357,9 +386,9 @@ static int jw__xylem_route_sink(const char *sink) {
    sink, onto that one. */
 static void jw__xylem_leave_bluetooth(jw_platform_audio_output output) {
     const jw_xylem_board *board = jw_xylem_board_current();
-    jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-                                ? board->headphone_sink
-                                : board->speaker_sink);
+    jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_USB      ? JW_XYLEM_USB_SINK
+                            : output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET ? board->headphone_sink
+                                                                         : board->speaker_sink);
 }
 
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
@@ -373,6 +402,20 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     }
     if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         jw__xylem_leave_bluetooth(output);
+    }
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_USB) {
+        static bool usb_warned = false;
+        if (jw__xylem_route_sink(JW_XYLEM_USB_SINK) != 0) {
+            if (!usb_warned) {
+                usb_warned = true;
+                jw_log_warn("audio: could not make " JW_XYLEM_USB_SINK " the default sink");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        usb_warned = false;
+        s_xylem_route = output;
+        return 0;
     }
     if (output != JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
         output != JW_PLATFORM_AUDIO_OUTPUT_HEADSET) {
@@ -466,9 +509,26 @@ static unsigned jw__xylem_bt_tick(void) {
            JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
+/* A USB sound card plugged in or pulled out: route to whatever comes first now. */
+static unsigned jw__xylem_usb_tick(void) {
+    static int last_usb = -1;
+    int usb = jw__xylem_usb_audio_present() ? 1 : 0;
+    int prev = last_usb;
+    last_usb = usb;
+    if (usb == prev || (!usb && prev < 0)) {
+        return 0;
+    }
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    (void)jw_mlp1_xylem_route_audio(target);
+    jw_log_info("audio: USB audio %s, routed to %s",
+                usb ? "connected" : "removed",
+                jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+}
+
 unsigned jw_mlp1_xylem_audio_tick(void) {
     static int last_present = -1;
-    unsigned events = jw__xylem_bt_tick();
+    unsigned events = jw__xylem_bt_tick() | jw__xylem_usb_tick();
     int present = jw__xylem_jack_state();
     if (present < 0 || present == last_present) {
         return events;
