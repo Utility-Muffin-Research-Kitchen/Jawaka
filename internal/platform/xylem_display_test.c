@@ -333,6 +333,105 @@ static void check_hdmi(void) {
     CHECK(jw_xylem_display_hdmi() == JW_XYLEM_HDMI_TV);
 }
 
+/* In a child: what the OS answered is kept for the process's life. */
+static void in_child(void (*part)(void)) {
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        part();
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static void check_screens(void) {
+    /* A device with two: what the running display started with comes from
+       the OS's file, and anything but 2 is one. */
+    t_write("two-panels", "");
+    CHECK(jw_xylem_display_screens_offered());
+    CHECK(jw_xylem_display_screens() == 1);
+    t_write("display-screens", "2\n");
+    CHECK(jw_xylem_display_screens() == 2);
+    t_write("display-screens", "junk\n");
+    CHECK(jw_xylem_display_screens() == 1);
+    t_write("display-screens", "1\n");
+
+    /* Only 1 or 2 reach the script. */
+    CHECK(jw_xylem_display_set_screens(0) == -1);
+    CHECK(jw_xylem_display_set_screens(3) == -1);
+    CHECK(!t_has("log", "screens"));
+
+    /* A refusal is one the caller hears about, and nothing restarts. */
+    t_write("refuse", "");
+    CHECK(jw_xylem_display_set_screens(2) == -1);
+    CHECK(t_has("log", "screens 2"));
+    t_nap(300);
+    CHECK(!t_has("log", "restart"));
+    CHECK(unlink(t_path("refuse")) == 0);
+
+    /* The choice is made before the call returns; the restart runs detached. */
+    long long t0 = t_ms();
+    CHECK(jw_xylem_display_set_screens(2) == 0);
+    CHECK(t_ms() - t0 < 1000);
+    CHECK(t_has("screens-chosen", "2"));
+    WAIT_FOR(t_has("log", "restart"));
+    WAIT_FOR(jw_xylem_display_screens() == 2);
+    CHECK(jw_xylem_display_set_screens(1) == 0);
+    WAIT_FOR(jw_xylem_display_screens() == 1);
+}
+
+static void check_temperature(void) {
+    /* Offered: info carries temperature= (after temperature-applied= and an
+       unknown key), kept without re-running the script on every read. */
+    t_write("temp-offered", "");
+    t_write("temp-applied", "5500\n");
+    t_write("temp-chosen", "5500\n");
+    CHECK(jw_xylem_display_temperature_offered());
+    CHECK(jw_xylem_display_temperature() == 5500);
+    t_write("log", "");
+    t_write("temp-chosen", "7000\n");
+    CHECK(jw_xylem_display_temperature() == 5500);
+    CHECK(t_read("log")[0] == '\0');
+
+    /* Set succeeds synchronously and updates the cached value. */
+    CHECK(jw_xylem_display_set_temperature(5000) == 0);
+    CHECK(t_has("log", "temperature 5000"));
+    CHECK(t_has("temp-chosen", "5000"));
+    CHECK(jw_xylem_display_temperature() == 5000);
+    CHECK(jw_xylem_display_set_temperature(6500) == 0);
+    CHECK(jw_xylem_display_temperature() == 6500);
+
+    /* Set failing leaves the cached value unchanged. */
+    t_write("temp-refuse", "");
+    CHECK(jw_xylem_display_set_temperature(4500) == -1);
+    CHECK(t_has("log", "temperature 4500"));
+    CHECK(jw_xylem_display_temperature() == 6500);
+    CHECK(unlink(t_path("temp-refuse")) == 0);
+}
+
+/* A start's three questions are one run of the script. */
+static void check_info_once(void) {
+    t_write("info", "screens=1\ntemperature=5000\nhdmi=both\nhdmi-picture=on\n");
+    t_write("log", "");
+    CHECK(jw_xylem_display_temperature() == 5000);
+    CHECK(jw_xylem_display_screens_offered());
+    CHECK(jw_xylem_display_hdmi() == JW_XYLEM_HDMI_BOTH);
+    CHECK(strcmp(t_read("log"), "info\n") == 0);
+    CHECK(unlink(t_path("info")) == 0);
+}
+
+/* No answer to one question: the next one asks again. */
+static void check_info_again(void) {
+    CHECK(rename(t_path("xylem-display"), t_path("away")) == 0);
+    CHECK(!jw_xylem_display_temperature_offered());
+    CHECK(rename(t_path("away"), t_path("xylem-display")) == 0);
+    t_write("info", "hdmi=tv\n");
+    CHECK(jw_xylem_display_hdmi() == JW_XYLEM_HDMI_TV);
+    CHECK(unlink(t_path("info")) == 0);
+}
+
 int main(void) {
     t_init();
     CHECK(chdir(t_dir) == 0);
@@ -394,72 +493,16 @@ int main(void) {
     CHECK(!t_has("log", "screens"));
     CHECK(!t_has("log", "restart"));
 
-    /* A device with two: what the running display started with comes from
-       the OS's file, and anything but 2 is one. */
-    t_write("two-panels", "");
-    CHECK(jw_xylem_display_screens_offered());
-    CHECK(jw_xylem_display_screens() == 1);
-    t_write("display-screens", "2\n");
-    CHECK(jw_xylem_display_screens() == 2);
-    t_write("display-screens", "junk\n");
-    CHECK(jw_xylem_display_screens() == 1);
-    t_write("display-screens", "1\n");
-
-    /* Only 1 or 2 reach the script. */
-    CHECK(jw_xylem_display_set_screens(0) == -1);
-    CHECK(jw_xylem_display_set_screens(3) == -1);
-    CHECK(!t_has("log", "screens"));
-
-    /* A refusal is one the caller hears about, and nothing restarts. */
-    t_write("refuse", "");
-    CHECK(jw_xylem_display_set_screens(2) == -1);
-    CHECK(t_has("log", "screens 2"));
-    t_nap(300);
-    CHECK(!t_has("log", "restart"));
-    CHECK(unlink(t_path("refuse")) == 0);
-
-    /* The choice is made before the call returns; the restart runs detached. */
-    t0 = t_ms();
-    CHECK(jw_xylem_display_set_screens(2) == 0);
-    CHECK(t_ms() - t0 < 1000);
-    CHECK(t_has("screens-chosen", "2"));
-    WAIT_FOR(t_has("log", "restart"));
-    WAIT_FOR(jw_xylem_display_screens() == 2);
-    CHECK(jw_xylem_display_set_screens(1) == 0);
-    WAIT_FOR(jw_xylem_display_screens() == 1);
+    in_child(check_screens);
 
     /* Colour temperature. An image whose info has no "temperature=" line:
        not offered, and sets never reach the script. */
     expect_no_temperature();
     CHECK(!t_has("log", "temperature"));
 
-    /* Offered: info carries temperature= (after temperature-applied= and an
-       unknown key), kept without re-running the script on every read. */
-    t_write("temp-offered", "");
-    t_write("temp-applied", "5500\n");
-    t_write("temp-chosen", "5500\n");
-    CHECK(jw_xylem_display_temperature_offered());
-    CHECK(jw_xylem_display_temperature() == 5500);
-    t_write("log", "");
-    t_write("temp-chosen", "7000\n");
-    CHECK(jw_xylem_display_temperature() == 5500);
-    CHECK(t_read("log")[0] == '\0');
-
-    /* Set succeeds synchronously and updates the cached value. */
-    CHECK(jw_xylem_display_set_temperature(5000) == 0);
-    CHECK(t_has("log", "temperature 5000"));
-    CHECK(t_has("temp-chosen", "5000"));
-    CHECK(jw_xylem_display_temperature() == 5000);
-    CHECK(jw_xylem_display_set_temperature(6500) == 0);
-    CHECK(jw_xylem_display_temperature() == 6500);
-
-    /* Set failing leaves the cached value unchanged. */
-    t_write("temp-refuse", "");
-    CHECK(jw_xylem_display_set_temperature(4500) == -1);
-    CHECK(t_has("log", "temperature 4500"));
-    CHECK(jw_xylem_display_temperature() == 6500);
-    CHECK(unlink(t_path("temp-refuse")) == 0);
-
+    in_child(check_temperature);
+    in_child(check_info_once);
+    in_child(check_info_again);
     check_hdmi();
     check_picture_order();
 
