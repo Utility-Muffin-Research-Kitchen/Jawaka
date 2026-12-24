@@ -153,8 +153,8 @@ and exposes it to clients as the virtual `Leaf Gamepad`.
 ### In-game shortcuts
 
 Leaf's in-game actions are Menu chords. **Menu is the modifier and is fixed**;
-the second button is the user's, set in **Settings -> Controls & Feedback ->
-In-game Shortcuts**, which also offers Disabled.
+the second button is the user's, set in **Settings -> Hotkeys & Rumble ->
+Hotkeys**, which also offers Disabled.
 
 | Action | Default |
 | --- | --- |
@@ -182,7 +182,8 @@ bound there.
 
 ### Game recording
 
-Recording is off until **In-game Shortcuts > Recording** turns it on. Menu + R1
+Recording is off until **Settings -> Hotkeys & Rumble ->
+Hotkeys -> Recording** turns it on. Menu + R1
 then starts and ends a recording in RetroArch, the standalone emulators, ports
 and PICO-8. `jawakad` runs `bin/leaf-recorder` from the platform folder (its own
 repo; Leaf stages it), which records the screen and the game's sound into
