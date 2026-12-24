@@ -9,11 +9,13 @@
 #include "internal/launcher/system_activity.h"
 
 #include "internal/db/db.h"
+#include "internal/ipc/ipc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int fail(const char *message) {
@@ -516,6 +518,98 @@ static bool text_cache_has(const char *want) {
     return false;
 }
 
+/* A daemon for HDMI Output: takes `sets` choices, and refuses the last of them
+   after having kept it, as the OS does when the compositor doesn't take one;
+   the page then asks for the status once. Exits 0 when the choices came in
+   this order. */
+static int hdmi_daemon(jw_ipc_server *server, const int *sets, int count) {
+    for (int i = 0; i <= count; ++i) {
+        jw_ipc_client *peer = NULL;
+        char *json = NULL;
+        size_t len = 0;
+        char want[64], answer[256];
+        if (jw_ipc_server_accept(server, &peer, 3000) != 0 ||
+            jw_ipc_client_recv(peer, &json, &len) != 0)
+            return 1;
+        if (i < count) {
+            snprintf(want, sizeof(want), "\"value\":%d", sets[i]);
+            if (!strstr(json, "set-hdmi-output") || !strstr(json, want)) return 1;
+            snprintf(answer, sizeof(answer), "%s",
+                     i < count - 1 ? "{\"type\":\"ok\",\"message\":\"HDMI output set\"}"
+                                   : "{\"type\":\"error\"}");
+        } else {
+            if (!strstr(json, "platform-status")) return 1;
+            snprintf(answer, sizeof(answer),
+                     "{\"type\":\"platform-status\","
+                     "\"capabilities\":{\"hdmi_output\":true,\"two_screens\":false},"
+                     "\"status\":{\"hdmi_output_mode\":%d,\"hdmi_active\":1}}",
+                     sets[count - 1]);
+        }
+        free(json);
+        if (jw_ipc_client_send(peer, answer, strlen(answer)) != 0) return 1;
+        jw_ipc_client_close(peer);
+    }
+    return 0;
+}
+
+/* HDMI Output: the last row, only where the OS offers it, stepped TV, TV and
+   Screen, Off. */
+static int check_hdmi_output_row(void) {
+    jw_settings_ui ui = {0};
+    char status[128] = "";
+    ui.open = true;
+    ui.screen = JW_SETTINGS_DISPLAY;
+    if (jw_settings_display_hdmi_row(&ui) != -1) return fail("HDMI Output shown without HDMI");
+    ui.both_screens_supported = true;
+    ui.hdmi_supported = true;
+    if (jw_settings_display_hdmi_row(&ui) != JW_DISPLAY_BOTH_SCREENS + 1)
+        return fail("HDMI Output did not follow Use Both Screens");
+    ui.both_screens_supported = false;
+    if (jw_settings_display_hdmi_row(&ui) != JW_DISPLAY_ROW_COUNT)
+        return fail("HDMI Output is not the last row");
+
+    char root[] = "/tmp/jawaka-hdmi-XXXXXX";
+    if (!mkdtemp(root)) return fail("could not create a socket root");
+    snprintf(ui.socket_path, sizeof(ui.socket_path), "%s/jawakad.sock", root);
+    jw_ipc_server *server = NULL;
+    if (jw_ipc_server_listen(ui.socket_path, &server) != 0) return fail("no test socket");
+    const int sets[] = { 2, 0, 1, 0 };   /* right, right, A, then left: refused, but kept */
+    pid_t child = fork();
+    if (child < 0) return fail("fork failed");
+    if (child == 0) _exit(hdmi_daemon(server, sets, 4));
+
+    ui.hdmi_output_mode = 1;
+    ui.hdmi_active = 1;
+    cat_list_state_init(&ui.display_list, JW_DISPLAY_ROW_COUNT);
+    ui.display_list.cursor = jw_settings_display_hdmi_row(&ui);
+    const cat_button buttons[] = { CAT_BTN_RIGHT, CAT_BTN_RIGHT, CAT_BTN_A };
+    for (int i = 0; i < 3; ++i) {
+        jw_settings_ui_handle_button(&ui, buttons[i], status, sizeof(status), NULL);
+        if (ui.hdmi_output_mode != sets[i] || status[0])
+            return fail("HDMI Output did not take a choice");
+    }
+    jw_settings_ui_handle_button(&ui, CAT_BTN_LEFT, status, sizeof(status), NULL);
+    if (strcmp(status, "HDMI output change failed") != 0)
+        return fail("a refused HDMI Output said nothing");
+    if (!ui.hdmi_supported || ui.hdmi_output_mode != 0 || ui.hdmi_active != 1)
+        return fail("a refused HDMI Output did not show what the OS kept");
+    int result = 0;
+    if (waitpid(child, &result, 0) != child || !WIFEXITED(result) || WEXITSTATUS(result) != 0)
+        return fail("HDMI Output sent something else");
+    jw_ipc_server_close(server);
+    (void)unlink(ui.socket_path);
+    (void)rmdir(root);
+
+    /* No Black Frame Insertion while a TV is on. */
+    ui.refresh_rate_supported = true;
+    ui.refresh_rate_hz = 120;
+    ui.display_list.cursor = JW_DISPLAY_BFI;
+    jw_settings_ui_handle_button(&ui, CAT_BTN_A, status, sizeof(status), NULL);
+    if (ui.bfi_enabled || !strstr(status, "TV"))
+        return fail("Black Frame Insertion turned on with a TV on");
+    return 0;
+}
+
 /* The Display page in a long-worded language at every font bump: a value
    reaches the renderer whole (no byte-truncated UTF-8 prefix), and nothing is
    drawn outside the page's viewport. Then in English: row order and count
@@ -557,6 +651,16 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
         }
         if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
             return fail("two-screen Display cursor did not wrap after 8 rows");
+
+        nav.both_screens_supported = false;
+        nav.hdmi_supported = true;
+        for (int i = 0; i < JW_DISPLAY_ROW_COUNT + 1; ++i) {
+            if (nav.display_list.cursor != i)
+                return fail("HDMI Display cursor missed a row");
+            jw_settings_ui_handle_button(&nav, CAT_BTN_DOWN, status, sizeof(status), NULL);
+        }
+        if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
+            return fail("HDMI Display cursor did not wrap after 8 rows");
     }
 
     setenv("UMRK_PLATFORM_PATH", platform, 1);
@@ -635,6 +739,24 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
             text_cache_has("Neutral") || text_cache_has("Unavailable") ||
             text_cache_has("Use Both Screens"))
             return fail("5000 K Color Temperature did not render 5000 K");
+        if (text_cache_has("HDMI Output")) return fail("HDMI Output rendered without HDMI");
+
+        /* The choice, whether or not a TV is there; and what a TV that is on
+           does to Black Frame Insertion. */
+        const char *const choices[] = { "Off", "TV", "TV and Screen" };
+        ui.hdmi_supported = true;
+        ui.refresh_rate_hz = 120;
+        for (int i = 0; i < 3; ++i) {
+            ui.hdmi_output_mode = i;
+            ui.hdmi_active = i == 1 ? 1 : 0;
+            cat__text_cache_clear();
+            SDL_RenderClear(renderer);
+            jw_settings_ui_render(&ui, 12, 60, 936, 620);
+            if (!text_cache_has("HDMI Output") || !text_cache_has(choices[i]))
+                return fail("HDMI Output did not render its choice");
+            if (text_cache_has("Not on a TV") != (i == 1))
+                return fail("Black Frame Insertion misread the TV");
+        }
     }
     return 0;
 }
@@ -1172,6 +1294,7 @@ int main(int argc, char **argv) {
     char status[64] = "Saved scrape order";
 
     if (check_back_targets()) return 1;
+    if (check_hdmi_output_row()) return 1;
     if (check_hidden_games()) return 1;
     if (check_leftover_disc_keys()) return 1;
     if (check_language_order()) return 1;

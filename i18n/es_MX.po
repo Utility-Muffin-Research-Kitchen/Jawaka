@@ -681,6 +681,10 @@ msgid "ADB unavailable"
 msgstr "ADB no disponible"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "Temperatura de color"
 
@@ -701,8 +705,28 @@ msgid "Couldn't turn ADB on"
 msgstr "No se pudo activar ADB"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "Salida HDMI"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "Error al cambiar la salida HDMI"
+
+#: internal/settings/settings.c
 msgid "Neutral"
 msgstr "Neutro"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -2277,14 +2301,6 @@ msgstr "Cuadrícula"
 msgid "Grid Size"
 msgstr "Tamaño de cuadrícula"
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "Falló la salida HDMI"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "Falló la salida HDMI: demonio no disponible"
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -2537,10 +2553,6 @@ msgid ""
 msgstr ""
 "Mantener BFI desactivado en mGBA: la ruta del núcleo sin shader cae por "
 "debajo de la velocidad completa a 120Hz con BFI."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "¿Mantener este modo de pantalla de TV?\n\nEnviando 1080p120 por HDMI. Si tu TV se queda en blanco, no puede mostrar este modo - déjalo y Leaf volverá a una imagen segura."
 
 #: internal/retroarch/shader_strings.c
 msgid ""
@@ -3522,10 +3534,6 @@ msgid "Preparing to save"
 msgstr "Preparando para guardar"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "Presiona L1 y luego R1 para mantener"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Presiona MENÚ para salir"
 
@@ -4007,18 +4015,6 @@ msgstr "¿Volver a Leaf?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "Regresa al lanzador antes de eliminar ROMs."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Revertir"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "Revirtiendo en %d segundo"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "Revirtiendo en %d segundos"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"
@@ -6965,10 +6961,6 @@ msgstr "falló el cambio: falta el juego"
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "falló la función switch-game"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "cambiando salida HDMI"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"

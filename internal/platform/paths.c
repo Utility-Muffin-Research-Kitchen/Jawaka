@@ -2455,10 +2455,11 @@ static int jw__write_retroarch_protected_config(FILE *fp, const char *sdroot_abs
         }
         jw__retroarch_cfg_string(fp, "user_language", retro_lang);
     }
-    /* Pin RA's reported refresh to the live panel rate the daemon read from the
-       active DRM mode. RA's frame pacing — and Black Frame Insertion's
-       refresh-aware cadence — misfire if it believes 60Hz while the panel runs
-       100/120. Written in the protected section so it's correct from the first
+    /* Pin RA's reported refresh to the rate its frames will follow: the panel's,
+       or a TV's (jawakad's jw__publish_display_env). RA's frame pacing — and
+       Black Frame Insertion's refresh-aware cadence — misfire if it believes
+       60Hz while the panel runs 100/120, and a 60 fps game runs at half speed
+       if it believes 120Hz while a 60Hz TV paces it. Written in the protected section so it's correct from the first
        frame of every launch, independent of save-on-exit; absent env (unknown
        rate) leaves whatever the merged config had. */
     {

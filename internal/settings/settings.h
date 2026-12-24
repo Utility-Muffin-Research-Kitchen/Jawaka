@@ -141,10 +141,9 @@ typedef enum {
 #define JW_STATUSBAR_ROW_COUNT 6
 
 /* Display & Sound page */
-/* xylem has no HDMI output yet, so its row is left off rather than shown
-   "Unavailable". Color Temperature, Refresh Rate and Black Frame Insertion
-   come from the OS (xylem_display.h), and read "Unavailable" on an image
-   that does not offer them. */
+/* Color Temperature, Refresh Rate and Black Frame Insertion come from the OS
+   (xylem_display.h), and read "Unavailable" on an image that does not offer
+   them. */
 #define JW_DISPLAY_BRIGHTNESS   0
 #define JW_DISPLAY_COLOR_TEMP   1   /* grouped with Brightness: both retune the panel image */
 #define JW_DISPLAY_REFRESH_RATE 2
@@ -157,6 +156,8 @@ typedef enum {
    can run the display on too (the RG DS Plus): the rows above keep their
    numbers on every board, and a device with one screen never sees it. */
 #define JW_DISPLAY_BOTH_SCREENS 7
+/* HDMI Output is the last row, only where the OS can put the picture on a TV
+   (the MLP1); jw_settings_display_hdmi_row() has its number. */
 
 /* Wi-Fi page. Bluetooth is its own top-level category rather than a row here:
    the two radios are what people look for by name, and a Bluetooth row sitting
@@ -478,9 +479,9 @@ typedef struct {
     int                color_temp_kelvin;   /* display color-temperature target in K (6500 = neutral) */
     bool               color_temp_supported; /* platform offers color-temperature correction */
     bool               bfi_enabled;         /* Black Frame Insertion (RA): 100/120Hz only */
-    int                hdmi_output_mode;    /* HDMI out: 0 off, 1 4:3 pillarbox, 2 stretch */
-    int                hdmi_connected;      /* HDMI cable: -1 unknown, 0 no, 1 yes */
-    bool               hdmi_supported;      /* platform offers HDMI output switching */
+    int                hdmi_output_mode;    /* HDMI Output: 0 off, 1 the TV alone, 2 TV and screen */
+    int                hdmi_active;         /* what shows the picture now, in the same numbers; -1 unknown */
+    bool               hdmi_supported;      /* the OS can put the picture on a TV */
     bool               led_enabled;
     int                led_mode;            /* jw_led_mode */
     ap_color           led_color;
@@ -549,6 +550,9 @@ void jw_settings_ui_enter(jw_settings_ui *ui);
 void jw_settings_ui_open(jw_settings_ui *ui, jw_settings_screen screen);
 void jw_settings_ui_close(jw_settings_ui *ui);
 bool jw_settings_ui_is_open(const jw_settings_ui *ui);
+
+/* HDMI Output's row on the Display & Sound page; -1 where there is none. */
+int jw_settings_display_hdmi_row(const jw_settings_ui *ui);
 /* Current sub-page, so the launcher can pick page-specific footer hints. */
 jw_settings_screen jw_settings_ui_screen(const jw_settings_ui *ui);
 bool jw_settings_show_hints(const jw_settings_ui *ui);

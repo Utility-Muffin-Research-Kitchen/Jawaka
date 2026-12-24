@@ -1457,13 +1457,17 @@ int main(void) {
     {
         if (write_text(shared_cfg, "menu_driver = \"rgui\"\n"
                                    "video_swap_interval = \"1\"\n"
+                                   "video_refresh_rate = \"120.000000\"\n"
                                    "video_bfi_dark_frames = \"0\"\n") != 0) {
             return fail("frame-pacing shared config write failed");
         }
         setenv("JAWAKA_BFI", "1", 1);
+        /* What frames follow now: a 60 Hz TV after a 120 Hz panel. */
+        setenv("JAWAKA_REFRESH_RATE_HZ", "60", 1);
         runtime_cfg = jw_prepare_retroarch_config(runtime, root, core, NULL,
                                                   true, false, error, sizeof(error));
         unsetenv("JAWAKA_BFI");
+        unsetenv("JAWAKA_REFRESH_RATE_HZ");
         if (!runtime_cfg) {
             return fail(error[0] ? error : "frame-pacing config failed");
         }
@@ -1471,7 +1475,10 @@ int main(void) {
         char *interval = ra_parse_value(pacing, "video_swap_interval");
         char *dark = ra_parse_value(pacing, "video_bfi_dark_frames");
         char *bfi = ra_parse_value(pacing, "video_black_frame_insertion");
+        char *rate = ra_parse_value(pacing, "video_refresh_rate");
         int pacing_ok = pacing &&
+                        key_count(pacing, "video_refresh_rate", NULL) == 1 &&
+                        rate && strcmp(rate, "60.000000") == 0 &&
                         key_count(pacing, "video_swap_interval", NULL) == 1 &&
                         key_count(pacing, "video_bfi_dark_frames", NULL) == 1 &&
                         interval && strcmp(interval, "0") == 0 &&
@@ -1480,6 +1487,7 @@ int main(void) {
         free(interval);
         free(dark);
         free(bfi);
+        free(rate);
         free(pacing);
         if (!pacing_ok) {
             unlink(runtime_cfg);

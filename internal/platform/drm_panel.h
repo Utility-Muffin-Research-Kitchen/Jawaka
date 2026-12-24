@@ -76,8 +76,10 @@ static inline int jw_drm_connector_crtc_on(int fd, const char *name) {
 }
 
 /* The CRTC of this board's panel: $JAWAKA_KMS_CRTC when set, else the one its
-   connector is on. -1 where the board names no connector (it has one CRTC) or
-   the panel isn't driven. */
+   connector is on. -1 where the board names no connector or the panel isn't
+   driven: kmsgrab then says which CRTC shows the picture (scanout_capture.h),
+   the panel's before a TV's. A board names one where kmsgrab's answer would be
+   the wrong panel. */
 static inline int jw_xylem_panel_crtc(void) {
     const char *forced = getenv("JAWAKA_KMS_CRTC");
     if (forced && forced[0]) {

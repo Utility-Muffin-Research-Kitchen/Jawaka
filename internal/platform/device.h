@@ -90,7 +90,7 @@ typedef struct {
     bool bluetooth;
     bool refresh_rate;   /* runtime display refresh-rate switching (e.g. 60/100/120 Hz) */
     bool color_temperature; /* runtime display color-temperature correction (gamma LUT) */
-    bool hdmi_output;    /* HDMI external output: 4:3 pillarbox / stretch / off */
+    bool hdmi_output;    /* the OS can put the picture on a TV on the HDMI port */
     bool led;
     bool performance;
     bool two_screens;    /* a second panel the OS can run the display on too */
@@ -120,10 +120,11 @@ typedef struct {
     int wifi_strength;         /* -1 unknown, 0 off/disconnected, 1..3 strength */
     int bluetooth_connected;   /* -1 unknown, 0 no, 1 yes */
     int refresh_rate_hz;       /* current panel refresh in Hz; -1 unknown/unsupported */
+    int frame_rate_hz;         /* what programs' frames follow: the panel's rate, or a TV's; -1 unknown */
     int color_temp_kelvin;     /* last panel color-temperature target applied, in K; -1 not applied yet/unsupported.
-                                  Kept while HDMI is active, though the LUT is identity then. */
-    int hdmi_connected;        /* HDMI cable: -1 unknown, 0 disconnected, 1 connected */
-    int hdmi_output_mode;      /* applied output: -1 unknown, 0 off, 1 4:3, 2 stretch */
+                                  The panel's alone: a TV isn't corrected. */
+    int hdmi_output_mode;      /* the choice: 0 off, 1 the TV alone, 2 TV and screen; -1 where there is none */
+    int hdmi_active;           /* what shows the picture now, in the same numbers: 0 the screen alone; -1 unknown */
     int screens;               /* panels the display runs on: 1 or 2; -1 where there is no choice */
 } jw_platform_status;
 
@@ -235,7 +236,7 @@ typedef enum {
     JW_PLATFORM_ACTION_SCREEN_ON,    /* unblank the backlight */
     JW_PLATFORM_ACTION_PLAY_TEST_SOUND,  /* play a short clip on the current audio output */
     JW_PLATFORM_ACTION_SET_REFRESH_RATE, /* value = target panel refresh in Hz (60/90) */
-    JW_PLATFORM_ACTION_SET_HDMI_OUTPUT,  /* value = 0 off / 1 4:3 pillarbox / 2 stretch */
+    JW_PLATFORM_ACTION_SET_HDMI_OUTPUT,  /* value = 0 off / 1 the TV alone / 2 TV and screen */
     JW_PLATFORM_ACTION_SET_COLOR_TEMP    /* value = color-temperature target in K (see JW_PLATFORM_COLOR_TEMP_*) */
     , JW_PLATFORM_ACTION_SET_SCREENS     /* value = panels to run the display on: 1 or 2 */
 } jw_platform_action;
@@ -327,12 +328,6 @@ void jw_platform_get_storage_repair_capability(jw_platform_context *ctx,
 
 const char *jw_led_mode_name(jw_led_mode mode);     /* "FOREVER"/"BREATH"/"RAINBOW" */
 bool        jw_led_mode_parse(const char *name, jw_led_mode *out);
-/* Current mode of the active display output (width, height, refresh in Hz), read
-   from the DRM core. Returns 0 and fills the outputs, or -1 when it is unknown or
-   the platform cannot report it. */
-int  jw_platform_get_display_mode(jw_platform_context *ctx, int *width, int *height,
-                                  int *hz);
-
 /* Standalone games and the display (internal/platform/game_display.h). jawakad
    calls begin before every standalone game, and end after it exits or after a
    launch that failed once begin had run. Outputs: 0 panel, 1 TV 4:3, 2 TV
@@ -350,7 +345,6 @@ typedef struct {
 typedef struct {
     bool compositor_restarted;  /* Weston was (re)started: respawn its clients */
     bool output_changed;        /* the output differs from the one before the game */
-    int  hdmi_connected;        /* cable after the game: -1 unknown, 0 no, 1 yes */
     int  mode;                  /* output now */
 } jw_platform_game_display_result;
 
@@ -359,19 +353,12 @@ typedef struct {
    on the built-in screen. */
 void jw_platform_game_display_begin(jw_platform_context *ctx,
                                     jw_platform_game_display *gd);
-/* Show a hidden external display again and put the compositor back on the
-   output that `hdmi_setting` (the saved HDMI Output mode) and the cable call
-   for. Weston is restarted when `compositor_stopped`, when the output changes,
-   or when the game left another scanout size behind. No-op when begin did not
-   run and the compositor is up. */
+/* Take the display back after the game. No-op when begin did not run and the
+   compositor is up. */
 void jw_platform_game_display_end(jw_platform_context *ctx,
-                                  jw_platform_game_display *gd, int hdmi_setting,
+                                  jw_platform_game_display *gd,
                                   bool compositor_stopped,
                                   jw_platform_game_display_result *out);
-/* At daemon start: show an external display that an earlier daemon hid for a
-   game and never showed again. */
-void jw_platform_game_display_recover(jw_platform_context *ctx);
-
 void jw_platform_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
                          jw_platform_result *out);
 /* Force-off hold: how long the power button must stay down before the PMIC

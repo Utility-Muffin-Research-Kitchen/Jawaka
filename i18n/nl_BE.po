@@ -601,6 +601,10 @@ msgid "ADB unavailable"
 msgstr "ADB niet beschikbaar"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "Kleurtemperatuur"
 
@@ -621,8 +625,28 @@ msgid "Couldn't turn ADB on"
 msgstr "Kon ADB niet inschakelen"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI-uitvoer"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI-uitvoer wijzigen mislukt"
+
+#: internal/settings/settings.c
 msgid "Neutral"
 msgstr "Neutraal"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -2148,14 +2172,6 @@ msgstr "Raster"
 msgid "Grid Size"
 msgstr "Rastergrootte"
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "HDMI-uitvoer mislukt"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI-uitvoer mislukt: daemon niet beschikbaar"
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -2399,10 +2415,6 @@ msgstr "Behouden mislukt"
 #: internal/retroarch/shader_strings.c
 msgid "Keep mGBA BFI off: the no-shader core path already falls below full speed at 120Hz with BFI."
 msgstr "Laat BFI uit voor mGBA: zelfs zonder shader zakt de core met BFI op 120 Hz al onder de volle snelheid."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "Deze weergavemodus voor de tv behouden?\n\n1080p120 wordt via HDMI verstuurd. Blijft uw tv zwart, dan kan hij deze modus niet tonen - laat het toestel met rust en Leaf schakelt terug naar een veilig beeld."
 
 #: internal/retroarch/shader_strings.c
 msgid "Keeps pixel art crisp at integer and non-integer scaling without adding a CRT effect."
@@ -3361,10 +3373,6 @@ msgid "Preparing to save"
 msgstr "Opslaan voorbereiden"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "Druk op L1 en dan R1 om te behouden"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Druk op MENU om af te sluiten"
 
@@ -3839,18 +3847,6 @@ msgstr "Terug naar Leaf?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "Keer terug naar de launcher voordat u ROM's verwijdert."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Terugzetten"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "Terugzetten over %d seconde"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "Terugzetten over %d seconden"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"
@@ -6671,10 +6667,6 @@ msgstr "wisselen mislukt: game ontbreekt"
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "switch-game mislukt"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "HDMI-uitvoer wordt gewisseld"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"

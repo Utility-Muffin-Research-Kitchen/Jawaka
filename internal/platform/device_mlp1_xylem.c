@@ -6,6 +6,7 @@
 #include "internal/platform/platform_id.h"
 #include "internal/platform/power_supply_sysfs.h"
 #include "internal/platform/xylem_bt_audio.h"
+#include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_radio.h"
 
 #include <errno.h>
@@ -28,6 +29,9 @@
 /* A route PulseAudio refused (it may start after jawakad) is tried again this
    often. */
 #define JW_XYLEM_ROUTE_RETRY_MS 2000LL
+/* How long a sleep waits for the TV's picture to be off: the OS takes well
+   under 100 ms, and gives up after 1 s. */
+#define JW_XYLEM_PICTURE_OFF_MS 1000
 /* PulseAudio, 3 s at most: a stuck one would otherwise hold each call for
    libpulse's 30 s (xylem 2026-12-20). KILL, since pactl takes a TERM like
    Ctrl-C and exits 0 with nothing done. */
@@ -117,12 +121,17 @@ static void jw__xylem_second_panel_light(const jw_xylem_board *board, bool lit) 
     }
 }
 
-int jw_mlp1_xylem_blank(bool blank) {
+int jw_mlp1_xylem_panel_power(const char *backlight_dir, bool blank) {
+    bool dark = blank || jw_xylem_display_tv_alone();
+    return jw__xylem_backlight_write(backlight_dir, "bl_power", dark ? 4 : 0);
+}
+
+/* The panels' part of a blank. */
+static int jw__xylem_backlights_blank(bool blank) {
     /* FB_BLANK: 0 unblank, 4 powerdown. A second panel goes dark with the
        screen. It is lit again only when something shows there: with nothing
        drawn, there is no picture behind its backlight. */
     const jw_xylem_board *board = jw_xylem_board_current();
-    atomic_store(&s_screen_blanked, blank);
     if (board->second_backlight) {
         if (blank || !atomic_load(&s_second_panel_shows)) {
             (void)jw__xylem_backlight_write(board->second_backlight, "bl_power", 4);
@@ -130,7 +139,37 @@ int jw_mlp1_xylem_blank(bool blank) {
             jw__xylem_second_panel_light(board, true);
         }
     }
-    return jw__xylem_backlight_write(board->backlight, "bl_power", blank ? 4 : 0);
+    return jw_mlp1_xylem_panel_power(board->backlight, blank);
+}
+
+int jw_mlp1_xylem_blank(bool blank) {
+    atomic_store(&s_screen_blanked, blank);
+    int rc = jw__xylem_backlights_blank(blank);
+    int saved_errno = errno;
+    jw_xylem_display_set_picture(!blank);
+    errno = saved_errno;
+    return rc;
+}
+
+void jw_mlp1_xylem_follow_tv(void) {
+    static bool was_alone;
+    bool alone = jw_xylem_display_tv_alone();
+    bool blanked = atomic_load(&s_screen_blanked);
+    /* The kernel lights a panel's backlight when it turns the panel on, which
+       it may do after the screen went dark again. */
+    bool lit_by_kernel = (alone || blanked) &&
+        jw__xylem_backlight_read(jw_xylem_board_current()->backlight, "bl_power") == 0;
+    if (alone == was_alone && !lit_by_kernel) {
+        return;
+    }
+    if (alone != was_alone) {
+        was_alone = alone;
+        jw_log_info("display: %s", alone ? "the TV has the picture, the panel is off"
+                                         : "the panel has the picture again");
+    }
+    if (jw__xylem_backlights_blank(blanked) != 0) {
+        jw_log_warn("platform: backlight after a TV change failed: %s", strerror(errno));
+    }
 }
 
 void jw_mlp1_xylem_second_panel(bool shows) {
@@ -174,8 +213,6 @@ bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
         /* jawakad owns idle sleep directly; there is no separate power daemon
            auto-sleep timer to configure. */
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP:
-        /* HDMI output switching is not implemented on xylem. */
-        case JW_PLATFORM_ACTION_SET_HDMI_OUTPUT:
             return true;
         default:
             return false;
@@ -657,6 +694,12 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
     const char *ps_dir = (paths && paths->power_supply_dir)
         ? paths->power_supply_dir : JW_POWER_SUPPLY_SYSFS_DIR;
 
+    /* A TV's picture is turned off by another process, which `mem` would
+       freeze halfway. First of all here, since a late "on" lights the panel. */
+    if (!jw_xylem_display_settle_picture(JW_XYLEM_PICTURE_OFF_MS)) {
+        jw_log_warn("sleep: the TV's picture isn't off yet; sleeping anyway");
+    }
+
     char battery_dir[JW_POWER_SUPPLY_PATH_MAX] = "";
     char alarm_buf[32];
     snprintf(alarm_buf, sizeof(alarm_buf), "+%ld\n", JW_XYLEM_RTC_WAKEALARM_SECONDS);
@@ -787,10 +830,11 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
                     (void)jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4);
                 }
             }
-            if (jw__xylem_backlight_write(backlight_dir, "bl_power", 0) != 0) {
+            if (jw_mlp1_xylem_panel_power(backlight_dir, false) != 0) {
                 jw_log_warn("platform: backlight unblank after suspend failed: %s",
                             strerror(errno));
             }
+            jw_xylem_display_set_picture(true);
         } else if (loop_rc != 0) {
             (void)jw__xylem_backlight_write(backlight_dir, "bl_power", 4);
             if (second_backlight_dir) {

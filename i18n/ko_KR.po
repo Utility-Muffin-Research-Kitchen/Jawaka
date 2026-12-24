@@ -610,6 +610,10 @@ msgid "ADB unavailable"
 msgstr "ADB를 사용할 수 없음"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
+#: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "색온도"
 
@@ -630,8 +634,28 @@ msgid "Couldn't turn ADB on"
 msgstr "ADB를 켤 수 없습니다"
 
 #: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI 출력"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI 출력 변경 실패"
+
+#: internal/settings/settings.c
 msgid "Neutral"
 msgstr "중립"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -2157,14 +2181,6 @@ msgstr "격자"
 msgid "Grid Size"
 msgstr "격자 크기"
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "HDMI 출력 실패"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI 출력 실패: 데몬을 사용할 수 없음"
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -2408,10 +2424,6 @@ msgstr "유지 실패"
 #: internal/retroarch/shader_strings.c
 msgid "Keep mGBA BFI off: the no-shader core path already falls below full speed at 120Hz with BFI."
 msgstr "mGBA BFI를 끄세요. 셰이더 없는 코어 경로에서도 120Hz BFI 사용 시 최고 속도에 도달하지 못합니다."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "이 TV 화면 모드를 유지할까요?\n\nHDMI로 1080p 120Hz를 출력합니다. TV 화면이 계속 검게 나오면 이 모드를 지원하지 않는 것입니다. 아무 조작도 하지 않으면 Leaf가 안전한 화면 모드로 되돌립니다."
 
 #: internal/retroarch/shader_strings.c
 msgid "Keeps pixel art crisp at integer and non-integer scaling without adding a CRT effect."
@@ -3370,10 +3382,6 @@ msgid "Preparing to save"
 msgstr "저장 준비 중"
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "유지하려면 L1을 누른 뒤 R1을 누르세요"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "종료하려면 MENU를 누르세요"
 
@@ -3848,18 +3856,6 @@ msgstr "Leaf로 돌아가시겠습니까?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "ROM을 삭제하기 전에 런처로 돌아가세요."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "되돌리기"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "%d초 후 되돌립니다"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "%d초 후 되돌립니다"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"
@@ -6680,10 +6676,6 @@ msgstr "전환 실패: 게임이 없습니다."
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "게임 전환 실패"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "HDMI 출력 전환 중"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"

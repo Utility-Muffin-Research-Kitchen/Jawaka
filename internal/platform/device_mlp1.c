@@ -10,9 +10,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
-#include <drm/drm.h>
 #include <linux/fs.h>
-#include <drm/drm_mode.h>
 #include <linux/netlink.h>
 #include <linux/input.h>
 #include <sys/inotify.h>
@@ -129,11 +127,6 @@ static int jw__mlp1_get_bluealsa_volume_percent(void);
 static int jw__mlp1_set_bluealsa_volume_percent(int percent);
 static unsigned jw__mlp1_audio_tick(jw_platform_context *ctx);
 static void jw__mlp1_audio_reconcile(jw_platform_context *ctx, const char *reason);
-
-/* HDMI output mode (0 off / 1 4:3 / 2 stretch); -1: none is set on xylem. */
-enum { JW_MLP1_HDMI_OFF = 0, JW_MLP1_HDMI_4_3 = 1, JW_MLP1_HDMI_STRETCH = 2 };
-static int s_mlp1_hdmi_mode = -1;
-
 
 static long long jw__monotonic_ms(void) {
     struct timespec ts;
@@ -492,6 +485,8 @@ static int jw__mlp1_init(jw_platform_context *ctx) {
        second panel: a board with one never pays for the question. */
     ctx->capabilities.two_screens = jw_xylem_board_current()->second_backlight != NULL &&
                                     jw_xylem_display_screens_offered();
+    ctx->capabilities.hdmi_output = jw_xylem_display_hdmi_offered();
+    jw_xylem_display_recover_picture();
     return 0;
 }
 
@@ -1017,76 +1012,6 @@ static int jw__mlp1_set_volume_percent(int percent) {
     return 0;
 }
 
-
-
-/* ── The display mode, from the DRM core ─────────────────────────────────
-   The kernel uapi headers (<drm/drm.h>) provide the ioctl structs, so there is
-   no libdrm header/link dependency in the cross build. */
-#define JW_MLP1_DRM_CARD "/dev/dri/card0"
-
-/* Find the CRTC that has a valid mode and copy its state (the core GETCRTC ioctl)
-   to *out. MLP1 exposes a single CRTC that DSI and HDMI share. Returns 0, or -1
-   when none has a valid mode. */
-static int jw__mlp1_drm_active_crtc(int fd, struct drm_mode_crtc *out) {
-    struct drm_mode_card_res res;
-    memset(&res, 0, sizeof(res));
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) != 0 || res.count_crtcs == 0) {
-        return -1;
-    }
-    uint32_t n = res.count_crtcs;
-    uint32_t *ids = calloc(n, sizeof(*ids));
-    if (!ids) {
-        return -1;
-    }
-    memset(&res, 0, sizeof(res));
-    res.crtc_id_ptr = (uint64_t)(uintptr_t)ids;
-    res.count_crtcs = n;
-    int rc = -1;
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0) {
-        uint32_t got = res.count_crtcs < n ? res.count_crtcs : n;
-        for (uint32_t i = 0; i < got; i++) {
-            struct drm_mode_crtc c;
-            memset(&c, 0, sizeof(c));
-            c.crtc_id = ids[i];
-            if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &c) != 0) {
-                continue;
-            }
-            if (c.mode_valid) {
-                *out = c;
-                rc = 0;
-                break;
-            }
-        }
-    }
-    free(ids);
-    return rc;
-}
-
-/* Current mode of the active output, from the DRM core. This deliberately does not
-   read /sys/kernel/debug/dri/0/summary: on this vendor kernel the summary dump
-   (vop2_crtc_debugfs_dump) dereferences NULL when it runs during a CRTC state
-   change, which oopsed the kernel and left the display dead until a hard reset
-   (the daemon read it every second). */
-static int jw__mlp1_get_display_mode(jw_platform_context *ctx, int *width, int *height,
-                                     int *hz) {
-    (void)ctx;
-    int fd = open(JW_MLP1_DRM_CARD, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
-        return -1;
-    }
-    struct drm_mode_crtc c;
-    int rc = jw__mlp1_drm_active_crtc(fd, &c);
-    close(fd);
-    if (rc != 0) {
-        return -1;
-    }
-    if (width) *width = (int)c.mode.hdisplay;
-    if (height) *height = (int)c.mode.vdisplay;
-    if (hz) *hz = (int)c.mode.vrefresh;
-    return 0;
-}
-
-
 static void jw__mlp1_get_audio_volumes(int out[JW_PLATFORM_AUDIO_OUTPUT_COUNT]) {
     if (!out) {
         return;
@@ -1407,11 +1332,19 @@ static void jw__mlp1_get_status(jw_platform_context *ctx, jw_platform_status *ou
     if (ctx && ctx->capabilities.refresh_rate) {
         out->refresh_rate_hz = jw_xylem_display_rate();
     }
+    out->frame_rate_hz = out->refresh_rate_hz;
     if (ctx && ctx->capabilities.color_temperature) {
         out->color_temp_kelvin = jw_xylem_display_temperature();
     }
     if (ctx && ctx->capabilities.two_screens) {
         out->screens = jw_xylem_display_screens();
+    }
+    if (ctx && ctx->capabilities.hdmi_output) {
+        jw_xylem_hdmi_now now;
+        jw_xylem_display_hdmi_now(&now);
+        out->hdmi_output_mode = jw_xylem_display_hdmi();
+        out->hdmi_active = now.active;
+        out->frame_rate_hz = jw_xylem_hdmi_frame_rate(&now, out->refresh_rate_hz);
     }
     out->brightness_percent = jw__mlp1_get_brightness_percent();
     out->volume_percent = jw__mlp1_get_volume_percent();
@@ -1548,8 +1481,7 @@ static void jw__mlp1_sleep_audio(jw_platform_context *ctx) {
 
 static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action action,
                                     int value, jw_platform_result *out) {
-    /* Stock's auto-sleep and HDMI output: device_mlp1_xylem.c has why each
-       is refused. */
+    /* Stock's auto-sleep: device_mlp1_xylem.c has why it is refused. */
     if (jw_mlp1_xylem_action_unsupported(action)) {
         jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID, out);
         return;
@@ -1675,6 +1607,27 @@ static void jw__mlp1_perform_action(jw_platform_context *ctx, jw_platform_action
         jw_platform_result_set(out, JW_PLATFORM_RESULT_OK,
                                value == 2 ? JW_UI("switching to both screens")
                                           : JW_UI("switching to one screen"));
+        return;
+    }
+
+    if (action == JW_PLATFORM_ACTION_SET_HDMI_OUTPUT) {
+        if (!jw_xylem_display_hdmi_offered()) {
+            jw_platform_result_unsupported(action, ctx ? ctx->platform_id : JW_LEAF_DEVICE_ID,
+                                           out);
+            return;
+        }
+        if (value < JW_XYLEM_HDMI_OFF || value > JW_XYLEM_HDMI_BOTH) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "HDMI output is 0, 1 or 2");
+            return;
+        }
+        /* Nothing restarts: the OS switches the screens under its clients. */
+        if (jw_xylem_display_set_hdmi(value) != 0) {
+            jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED,
+                                   JW_UI("HDMI output change failed"));
+            return;
+        }
+        jw_log_info("display: HDMI output -> %d", value);
+        jw_platform_result_set_value(out, JW_PLATFORM_RESULT_OK, "HDMI output set", value);
         return;
     }
 
@@ -2139,28 +2092,21 @@ static void jw__mlp1_set_led(jw_platform_context *ctx, const jw_led_config *cfg,
 
 static void jw__mlp1_game_display_begin(jw_platform_context *ctx,
                                         jw_platform_game_display *gd) {
-    /* No HDMI output support yet, so nothing to hide or put back; the game
-       keeps whatever display the compositor has. */
+    /* Nothing to hide or put back: every game is a client of the OS's
+       compositor and draws for the panel, and the OS puts the picture on a TV. */
     (void)ctx;
     gd->mode = JW_GAME_DISPLAY_PANEL;
 }
 
 static void jw__mlp1_game_display_end(jw_platform_context *ctx,
                                       jw_platform_game_display *gd,
-                                      int hdmi_setting, bool compositor_stopped,
+                                      bool compositor_stopped,
                                       jw_platform_game_display_result *out) {
-    out->mode = s_mlp1_hdmi_mode;
     /* The session owns Weston, so there is nothing for the backend to restart. */
     (void)ctx;
     (void)gd;
-    (void)hdmi_setting;
     (void)compositor_stopped;
     out->mode = JW_GAME_DISPLAY_PANEL;
-}
-
-static void jw__mlp1_game_display_recover(jw_platform_context *ctx) {
-    /* begin never hides HDMI on xylem, so no earlier daemon left it hidden. */
-    (void)ctx;
 }
 
 const jw_platform_backend *jw_platform_get_backend(void) {
@@ -2168,9 +2114,8 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .platform_id = JW_LEAF_DEVICE_ID,
         .platform_name = JW_LEAF_DEVICE_NAME,
         /* Base capabilities. Wi-Fi and Bluetooth depend on the image's radio
-           script, and refresh rate, colour temperature and two screens on its
-           display script: init sets those. HDMI output is not implemented on
-           xylem (see jw_mlp1_xylem_action_unsupported). */
+           script, and refresh rate, colour temperature, two screens and HDMI
+           output on its display script: init sets those. */
         .capabilities = {
             .battery = true,
             .charging = true,
@@ -2208,10 +2153,8 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .storage_repair_capability = jw__mlp1_storage_repair_capability,
         .safe_unmount_storage = jw__mlp1_safe_unmount_storage,
         .set_led = jw__mlp1_set_led,
-        .get_display_mode = jw__mlp1_get_display_mode,
         .game_display_begin = jw__mlp1_game_display_begin,
         .game_display_end = jw__mlp1_game_display_end,
-        .game_display_recover = jw__mlp1_game_display_recover,
         .set_power_hard_cut = jw__mlp1_set_power_hard_cut,
     };
     return &backend;

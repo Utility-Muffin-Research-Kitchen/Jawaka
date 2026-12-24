@@ -107,10 +107,11 @@ static void jw__platform_status_init(jw_platform_status *out) {
     out->wifi_strength = -1;
     out->bluetooth_connected = -1;
     out->refresh_rate_hz = -1;
+    out->frame_rate_hz = -1;
     out->screens = -1;
     out->color_temp_kelvin = -1;
-    out->hdmi_connected = -1;
     out->hdmi_output_mode = -1;
+    out->hdmi_active = -1;
 }
 
 void jw_platform_get_status(jw_platform_context *ctx, jw_platform_status *out) {
@@ -440,18 +441,6 @@ void jw_platform_safe_unmount_storage(jw_platform_context *ctx, const char *sour
                            "storage source unavailable");
 }
 
-int jw_platform_get_display_mode(jw_platform_context *ctx, int *width, int *height,
-                                 int *hz) {
-    if (!ctx) {
-        return -1;
-    }
-    const jw_platform_backend *backend = jw_platform_get_backend();
-    if (backend && backend->get_display_mode) {
-        return backend->get_display_mode(ctx, width, height, hz);
-    }
-    return -1;
-}
-
 void jw_platform_game_display_begin(jw_platform_context *ctx,
                                     jw_platform_game_display *gd) {
     if (!gd) {
@@ -466,7 +455,7 @@ void jw_platform_game_display_begin(jw_platform_context *ctx,
 }
 
 void jw_platform_game_display_end(jw_platform_context *ctx,
-                                  jw_platform_game_display *gd, int hdmi_setting,
+                                  jw_platform_game_display *gd,
                                   bool compositor_stopped,
                                   jw_platform_game_display_result *out) {
     jw_platform_game_display_result unused;
@@ -474,21 +463,13 @@ void jw_platform_game_display_end(jw_platform_context *ctx,
         out = &unused;
     }
     memset(out, 0, sizeof(*out));
-    out->hdmi_connected = -1;
     const jw_platform_backend *backend = jw_platform_get_backend();
     if (ctx && gd && backend && backend->game_display_end) {
-        backend->game_display_end(ctx, gd, hdmi_setting, compositor_stopped, out);
+        backend->game_display_end(ctx, gd, compositor_stopped, out);
     }
     if (gd) {
         gd->active = false;
         gd->external_hidden = false;
-    }
-}
-
-void jw_platform_game_display_recover(jw_platform_context *ctx) {
-    const jw_platform_backend *backend = jw_platform_get_backend();
-    if (ctx && backend && backend->game_display_recover) {
-        backend->game_display_recover(ctx);
     }
 }
 

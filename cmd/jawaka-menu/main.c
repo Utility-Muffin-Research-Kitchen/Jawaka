@@ -1147,43 +1147,8 @@ static void jw__ingame_detail(const jw_ingame_state *state, int item,
    no PNG, no filesystem polling. It is captured synchronously *before* the menu
    window is mapped, so the very first visible frame already shows the game
    behind the menu (no late "pop-in"). scanout_capture.h turns the frame
-   upright: the panel's portrait buffer 90° clockwise, a TV's landscape one as
-   is. Alpha is forced opaque for the texture. */
-
-static int g_kms_crtc = -2; /* -2 = not probed, -1 = unavailable, else crtc id */
-
-/* `kmsgrab` with no --crtc prints "Valid crtcs: <id> ...". That probe is slow
-   (~2s), so it runs once at warm-up and is cached; falls back to the common MLP1
-   crtc id if parsing fails. */
-static int jw__kms_probe_crtc(void) {
-    int crtc = -1;
-#ifdef JW_LEAF_DEVICE
-    /* Two panels have two CRTCs, and kmsgrab names the wrong one first. */
-    crtc = jw_xylem_panel_crtc();
-    if (crtc > 0) return crtc;
-    crtc = -1;
-#endif
-    FILE *fp = popen("kmsgrab 2>&1", "r");
-    if (fp) {
-        char line[256];
-        while (fgets(line, sizeof(line), fp)) {
-            char *p = strstr(line, "Valid crtcs:");
-            if (!p) {
-                continue;
-            }
-            p += strlen("Valid crtcs:");
-            while (*p && (*p < '0' || *p > '9')) {
-                p++;
-            }
-            if (*p) {
-                crtc = (int)strtol(p, NULL, 10);
-            }
-            break;
-        }
-        pclose(fp);
-    }
-    return crtc >= 0 ? crtc : 85; /* MLP1 DSI-1 default */
-}
+   upright: the panel's portrait buffer 90° clockwise, a TV's as is, cut to the
+   picture in its middle. Alpha is forced opaque for the texture. */
 
 static SDL_Texture *jw__load_blend_texture(const char *path) {
     SDL_Texture *tex = cat_load_image(path);
@@ -1198,18 +1163,18 @@ static SDL_Texture *jw__load_blend_texture(const char *path) {
    frame. On any failure still_tex stays NULL and the menu falls back to the flat
    dark background. */
 static void jw__ingame_capture_still(jw_ingame_state *state) {
-    if (g_kms_crtc == -2) {
-        g_kms_crtc = jw__kms_probe_crtc();
-    }
-    if (g_kms_crtc < 0) {
-        return;
-    }
-
+    int crtc = -1, picture_w = 0, picture_h = 0;
+#ifdef JW_LEAF_DEVICE
+    crtc = jw_xylem_panel_crtc();
+    picture_w = jw_xylem_board_current()->picture_width;
+    picture_h = jw_xylem_board_current()->picture_height;
+#endif
     jw_scanout_format fmt;
-    uint8_t *raw = jw_scanout_grab("/usr/bin/kmsgrab", g_kms_crtc, &fmt);
+    uint8_t *raw = jw_scanout_grab_shown("/usr/bin/kmsgrab", crtc, &fmt);
     if (!raw) {
         return;
     }
+    const uint8_t *picture = jw_scanout_middle(raw, &fmt, picture_w, picture_h);
     int ow = 0, oh = 0;
     jw_scanout_upright_size(&fmt, &ow, &oh);
     uint8_t *out = malloc((size_t)ow * (size_t)oh * 4u);
@@ -1217,7 +1182,7 @@ static void jw__ingame_capture_still(jw_ingame_state *state) {
         free(raw);
         return;
     }
-    jw_scanout_to_upright(raw, &fmt, JW_SCANOUT_BGRA32, out);
+    jw_scanout_to_upright(picture, &fmt, JW_SCANOUT_BGRA32, out);
     free(raw);
 
     SDL_Texture *tex = SDL_CreateTexture(cat_get_renderer(),
@@ -2939,7 +2904,6 @@ static int jw__run_ingame_menu(const char *socket_path, const char *db_path,
     state.db_path = db_path;
     jw__ingame_load_status_bar(db_path, &state);
     jw__ingame_free_imagery(&state); /* init texture/slot bookkeeping */
-    g_kms_crtc = jw__kms_probe_crtc(); /* warm-up: pay the slow DRM probe once */
 
     /* Resident loop: warm up once, then park hidden and reveal on demand. Each
        Menu tap signals SIGUSR1 -> we show; Continue/Quit hides us back to the
