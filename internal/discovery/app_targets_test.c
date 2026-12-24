@@ -300,6 +300,10 @@ int main(void) {
     add_pak("Flycastrophe.pak", "{\"name\":\"Flycastrophe\",\"platform\":\"mlp1\"}", NULL);
     add_pak("DSperate.pak", "{\"name\":\"DSperate\",\"platform\":\"mlp1\"}", NULL);
     add_pak("Yabadabadoo.pak", "{\"name\":\"Yabadabadoo\",\"platform\":\"mlp1\"}", NULL);
+    /* New Card, copied by hand and as Pak Rat installed it on 0.14. */
+    add_pak("NewCard.pak", "{\"name\":\"New Card\",\"platform\":\"mlp1\"}", NULL);
+    add_pak("NewCardByMarker.pak", "{\"name\":\"New Card\",\"platform\":\"mlp1\"}",
+            "{\"schema\":1,\"store_id\":\"org.umrk.newcard\"}");
     add_pak("Kept.pak", "{\"name\":\"Kept\",\"platform\":\"mlp1\"}",
             "{\"schema\":1,\"store_id\":\"org.umrk.discoboy\"}");
 
@@ -328,6 +332,8 @@ int main(void) {
     assert(listed("Flycastrophe.pak") == 0);
     assert(listed("DSperate.pak") == 0);
     assert(listed("Yabadabadoo.pak") == 0);
+    assert(listed("NewCard.pak") == 0);
+    assert(listed("NewCardByMarker.pak") == 0);
     assert(scalar("SELECT COUNT(*) FROM apps") == 5);
 
     jw_db_close(g_db);
