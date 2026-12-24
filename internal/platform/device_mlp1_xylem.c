@@ -231,6 +231,10 @@ static jw_platform_audio_output s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN
 /* A board whose speaker and jack share one sink: another output's may be the
    default, so the way back has to name that one again. */
 static bool s_xylem_own_sink_left = false;
+/* The levels as jawakad keeps them: a TV has its own, full until it is turned
+   down (a TV has a volume too), the others share one (-1: not told yet). */
+static int s_xylem_tv_level = 100;
+static int s_xylem_level = -1;
 
 static void jw__xylem_jack_close(void) {
     if (s_xylem_jack_fd >= 0) {
@@ -373,12 +377,33 @@ static bool jw__xylem_usb_audio_present(void) {
     return present;
 }
 
+/* A TV that plays sound has the sink leaf_hdmi for as long as it shows the
+   picture, and the OS says so in this file: "leaf_hdmi", else "off". */
+#define JW_XYLEM_TV_SINK "leaf_hdmi"
+#ifndef JW_XYLEM_TV_AUDIO_FILE
+#define JW_XYLEM_TV_AUDIO_FILE "/run/xylem/display/hdmi-audio"
+#endif
+
+static bool jw__xylem_tv_audio_present(void) {
+    FILE *fp = fopen(JW_XYLEM_TV_AUDIO_FILE, "re");
+    if (!fp) {
+        return false;
+    }
+    char line[32] = "";
+    bool present = fgets(line, sizeof(line), fp) != NULL;
+    fclose(fp);
+    line[strcspn(line, "\r\n")] = '\0';
+    return present && strcmp(line, JW_XYLEM_TV_SINK) == 0;
+}
+
 static jw_platform_audio_output jw__xylem_desired_output(void) {
     /* Wired before wireless: a plugged headphone cable, then a USB sound card,
-       then a connected Bluetooth headset, else the speaker. */
+       then a connected Bluetooth headset. Then a TV, which everyone in the room
+       hears, else the speaker. */
     return jw__xylem_headphones_in()       ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
            : jw__xylem_usb_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_USB
            : jw_xylem_bt_audio_present()   ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
+           : jw__xylem_tv_audio_present()  ? JW_PLATFORM_AUDIO_OUTPUT_HDMI
                                            : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
 }
 
@@ -398,13 +423,16 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     if (jw_xylem_bt_audio_present()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
     }
+    if (jw__xylem_tv_audio_present()) {
+        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HDMI);
+    }
     return mask;
 }
 
 /* The one sink a board has for its speaker and jack: PulseAudio names it after
    the card, so it is the one that is no other output's. */
 #define JW_XYLEM_OWN_SINK \
-    "$(pactl list short sinks | awk '$2 !~ /^(bluez_sink\\.|leaf_usb$|auto_null$)/ " \
+    "$(pactl list short sinks | awk '$2 !~ /^(bluez_sink\\.|leaf_usb$|leaf_hdmi$|auto_null$)/ " \
     "{ print $2; exit }')"
 
 /* Make the output's sink the default and bring the streams playing along.
@@ -412,22 +440,31 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
    move remembers the sink and would start there next time, so only what is
    left elsewhere is told. The level comes along too, since Leaf keeps one for
    its outputs: the new sink would otherwise play at whatever it last had, full
-   by default. */
-static int jw__xylem_route_sink(const char *sink) {
-    char cmd[1280];
+   by default. Not to or from a TV, which has its own: `level` is set then, also
+   on a sink that is the default already (a TV that goes takes its sink along,
+   and PulseAudio picks another), and before the sound moves. -1 copies. */
+static int jw__xylem_route_sink(const char *sink, int level) {
+    char cmd[1536], force[16] = "", shared[16] = "";
+    if (level >= 0) {
+        snprintf(force, sizeof(force), "%d", level);
+    }
+    if (s_xylem_level >= 0) {
+        snprintf(shared, sizeof(shared), "%d", s_xylem_level);
+    }
     snprintf(cmd, sizeof(cmd),
              JW_XYLEM_PACTL_SH
              "exec 2>/dev/null; s=%s; [ -n \"$s\" ] || exit 1; "
              "cur=$(pactl get-default-sink) || exit 1; "
-             "if [ \"$cur\" != \"$s\" ]; then "
-             "v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
-             "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); "
+             "v=%s; if [ -z \"$v\" ] && [ \"$cur\" != \"$s\" ]; then "
+             "if [ \"$cur\" = " JW_XYLEM_TV_SINK " ]; then v=%s; "
+             "else v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
+             "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); fi; fi; "
              "[ -z \"$v\" ] || pactl set-sink-volume \"$s\" \"$v%%\"; "
-             "pactl set-default-sink \"$s\" || exit 1; fi; "
+             "[ \"$cur\" = \"$s\" ] || pactl set-default-sink \"$s\" || exit 1; "
              "at=$(pactl list short sinks | awk -v s=\"$s\" '$2 == s { print $1 }'); "
              "pactl list short sink-inputs | while read -r id on _rest; do "
              "[ \"$on\" = \"$at\" ] || pactl move-sink-input \"$id\" \"$s\"; done; exit 0",
-             sink);
+             sink, force, shared);
     return jw__xylem_shell(cmd);
 }
 
@@ -436,16 +473,51 @@ static int jw__xylem_route_sink(const char *sink) {
 static void jw__xylem_leave_bluetooth(jw_platform_audio_output output) {
     const jw_xylem_board *board = jw_xylem_board_current();
     jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_USB      ? JW_XYLEM_USB_SINK
+                            : output == JW_PLATFORM_AUDIO_OUTPUT_HDMI    ? JW_XYLEM_TV_SINK
                             : output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET ? board->headphone_sink
                                                                          : board->speaker_sink);
 }
 
+void jw_mlp1_xylem_levels(int shared, int tv) {
+    s_xylem_level = shared;
+    s_xylem_tv_level = tv >= 0 ? tv : 100;
+}
+
+void jw_mlp1_xylem_level_set(int percent) {
+    if (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        s_xylem_tv_level = percent;
+    } else {
+        s_xylem_level = percent;
+    }
+}
+
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
+    /* From a TV: the level the others share, not the TV's. */
+    static bool from_tv = false;
+    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+        from_tv = s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_HDMI;
+    }
+    int level = from_tv ? s_xylem_level : -1;
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         if (jw_xylem_bt_audio_route() != 0) {
             jw_log_warn("audio: could not route to the Bluetooth headset");
             return -1;
         }
+        s_xylem_route = output;
+        return 0;
+    }
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        static bool tv_warned = false;
+        s_xylem_own_sink_left = true;
+        if (jw__xylem_route_sink(JW_XYLEM_TV_SINK, s_xylem_tv_level) != 0) {
+            if (!tv_warned) {
+                tv_warned = true;
+                jw_log_warn("audio: could not make " JW_XYLEM_TV_SINK " the default sink");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        tv_warned = false;
         s_xylem_route = output;
         return 0;
     }
@@ -455,7 +527,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     if (output == JW_PLATFORM_AUDIO_OUTPUT_USB) {
         static bool usb_warned = false;
         s_xylem_own_sink_left = true;
-        if (jw__xylem_route_sink(JW_XYLEM_USB_SINK) != 0) {
+        if (jw__xylem_route_sink(JW_XYLEM_USB_SINK, level) != 0) {
             if (!usb_warned) {
                 usb_warned = true;
                 jw_log_warn("audio: could not make " JW_XYLEM_USB_SINK " the default sink");
@@ -476,7 +548,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     if (board->speaker_sink) {
         const char *sink = headphones ? board->headphone_sink : board->speaker_sink;
         static bool sink_warned = false;
-        if (jw__xylem_route_sink(sink) != 0) {
+        if (jw__xylem_route_sink(sink, level) != 0) {
             if (!sink_warned) {
                 sink_warned = true;
                 jw_log_warn("audio: could not make %s the default sink", sink);
@@ -507,7 +579,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     /* After the switch: what comes back must not blare past the headphones. */
     if (s_xylem_own_sink_left) {
         static bool own_warned = false;
-        if (jw__xylem_route_sink(JW_XYLEM_OWN_SINK) != 0) {
+        if (jw__xylem_route_sink(JW_XYLEM_OWN_SINK, level) != 0) {
             if (!own_warned) {
                 own_warned = true;
                 jw_log_warn("audio: could not make the board's own sink the default");
@@ -524,7 +596,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
 
 void jw_mlp1_xylem_init(void) {
     /* The jawakad before this one may have left another output's the default. */
-    s_xylem_own_sink_left = jw__xylem_usb_audio_present();
+    s_xylem_own_sink_left = jw__xylem_usb_audio_present() || jw__xylem_tv_audio_present();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (jw_mlp1_xylem_route_audio(target) == 0) {
         jw_log_info("audio: %s, routed to %s",
@@ -539,7 +611,8 @@ void jw_mlp1_xylem_shutdown(void) {
 }
 
 /* A Bluetooth headset connected or disconnected on its own: connecting takes
-   over from the speaker only; disconnecting returns playback to the board. */
+   over from the speaker or a TV only; disconnecting returns playback to what
+   comes first then. */
 static unsigned jw__xylem_bt_tick(void) {
     static int last_bt = -1;
     jw_xylem_bt_audio_tick();
@@ -552,7 +625,8 @@ static unsigned jw__xylem_bt_tick(void) {
     jw_platform_audio_output current = jw_mlp1_xylem_audio_output();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (bt) {
-        if (current == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
+        if ((current == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER ||
+             current == JW_PLATFORM_AUDIO_OUTPUT_HDMI) &&
             target == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
             (void)jw_mlp1_xylem_route_audio(target);
         } else if (current != JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
@@ -592,9 +666,31 @@ static unsigned jw__xylem_usb_tick(void) {
     return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
+/* A TV's sound came or went. Coming, it takes over from the speaker only, and
+   going, it leaves alone what plays elsewhere. */
+static unsigned jw__xylem_tv_tick(void) {
+    static int last_tv = -1;
+    int tv = jw__xylem_tv_audio_present() ? 1 : 0;
+    int prev = last_tv;
+    last_tv = tv;
+    if (tv == prev || (!tv && prev < 0)) {
+        return 0;
+    }
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    if (tv ? target != JW_PLATFORM_AUDIO_OUTPUT_HDMI
+           : s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_HDMI &&
+                 s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+        return 0;
+    }
+    (void)jw_mlp1_xylem_route_audio(target);
+    jw_log_info("audio: TV %s, routed to %s", tv ? "connected" : "gone",
+                jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+}
+
 unsigned jw_mlp1_xylem_audio_tick(void) {
     static int last_present = -1;
-    unsigned events = jw__xylem_bt_tick() | jw__xylem_usb_tick();
+    unsigned events = jw__xylem_bt_tick() | jw__xylem_usb_tick() | jw__xylem_tv_tick();
     int present = jw__xylem_jack_state();
     if (present < 0 || present == last_present) {
         return events;
@@ -630,7 +726,7 @@ unsigned jw_mlp1_xylem_audio_retry(void) {
     if (jw_mlp1_xylem_route_audio(target) != 0) {
         return 0;
     }
-    if (s_xylem_refused_volume >= 0) {
+    if (s_xylem_refused_volume >= 0 && target != JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
         char cmd[96];
         snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
                  s_xylem_refused_volume);

@@ -8285,6 +8285,19 @@ static void jw__game_display_end(jw_daemon_state *state) {
     }
 }
 
+/* A TV has a level of its own; the other outputs share one. */
+#define JW_VOLUME_KEY    "platform.volume_percent"
+#define JW_TV_VOLUME_KEY "platform.tv_volume_percent"
+
+static const char *jw__volume_key(void) {
+#ifdef JW_LEAF_DEVICE
+    if (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        return JW_TV_VOLUME_KEY;
+    }
+#endif
+    return JW_VOLUME_KEY;
+}
+
 static void jw__persist_volume(jw_daemon_state *state, int percent) {
     if (!state || !state->db_path) {
         return;
@@ -8292,30 +8305,41 @@ static void jw__persist_volume(jw_daemon_state *state, int percent) {
 
     char value[16];
     snprintf(value, sizeof(value), "%d", percent);
-    if (jw_db_set_setting(state->db_path, "platform.volume_percent", value) != 0) {
+    if (jw_db_set_setting(state->db_path, jw__volume_key(), value) != 0) {
         jw_log_warn("could not persist volume setting");
     }
 }
 
-static void jw__apply_persisted_volume(jw_daemon_state *state) {
+/* A stored level, or -1. */
+static int jw__persisted_volume(jw_daemon_state *state, const char *key) {
     char value[32];
     if (!state || !state->db_path ||
-        jw_db_get_setting(state->db_path, "platform.volume_percent",
-                          value, sizeof(value)) != 0 ||
+        jw_db_get_setting(state->db_path, key, value, sizeof(value)) != 0 ||
         !value[0]) {
-        return;
+        return -1;
     }
 
     char *end = NULL;
     long parsed = strtol(value, &end, 10);
     if (end == value || (end && *end != '\0')) {
         jw_log_warn("ignoring invalid persisted volume: %s", value);
+        return -1;
+    }
+    return parsed < 0 ? 0 : parsed > 100 ? 100 : (int)parsed;
+}
+
+static void jw__apply_persisted_volume(jw_daemon_state *state) {
+    int percent = jw__persisted_volume(state, JW_VOLUME_KEY);
+#ifdef JW_LEAF_DEVICE
+    int tv = jw__persisted_volume(state, JW_TV_VOLUME_KEY);
+    jw_mlp1_xylem_levels(percent, tv);
+    if (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        percent = tv >= 0 ? tv : 100;
+    }
+#endif
+    if (percent < 0) {
         return;
     }
-
-    int percent = (int)parsed;
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
 
     jw_platform_result result;
     jw_platform_perform_action(&state->platform, JW_PLATFORM_ACTION_SET_VOLUME,
