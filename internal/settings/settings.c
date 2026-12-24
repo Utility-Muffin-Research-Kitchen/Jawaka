@@ -5456,6 +5456,22 @@ static void jw__render_input_shortcuts(const jw_settings_ui *ui,
     jw__render_list_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_SHOT_BIND,
                         "Screenshot Hotkey", value, true);
 
+    jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_RECORDING,
+                          "Recording", ui->recording_enabled ? "On" : "Off");
+
+    jw__shortcut_value(ui, JW_INPUT_SHORTCUT_RECORDING, value, sizeof(value));
+    jw__render_list_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_REC_BIND,
+                        "Recording Hotkey", value, true);
+
+    /* Both dependants read "-" while recording is off, matching how the rumble
+       rows dim when the master is off. */
+    jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_REC_SPLIT,
+                          "Split Over 10MB",
+                          ui->recording_enabled ? (ui->recording_split ? "On" : "Off") : "-");
+
+    jw__render_toggle_row(&ui->shortcuts_list, x, ly, w, JW_SHORTCUT_REC_KEEP,
+                          "Keep Original",
+                          ui->recording_enabled ? (ui->recording_keep_src ? "On" : "Off") : "-");
 }
 #else
     jw__render_toggle_row(&ui->controls_list, x, ly, w, JW_CONTROLS_SCREENSHOTS,

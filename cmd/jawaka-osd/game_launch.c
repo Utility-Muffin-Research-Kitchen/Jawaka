@@ -24,6 +24,13 @@ const char *jw_osd_game_stage_name(jw_osd_game_stage stage) {
         case JW_OSD_BATTERY_LOW: return "battery-low";
         case JW_OSD_WIFI_ON_FAILED: return "wifi-on-failed";
         case JW_OSD_WIFI_OFF_FAILED: return "wifi-off-failed";
+        case JW_OSD_RECORDING_STARTED: return "recording-started";
+        case JW_OSD_RECORDING_SAVED: return "recording-saved";
+        case JW_OSD_RECORDING_CARD_FULL: return "recording-card-full";
+        case JW_OSD_RECORDING_BROKEN_OFF: return "recording-broken-off";
+        case JW_OSD_RECORDING_NO_ROOM: return "recording-no-room";
+        case JW_OSD_RECORDING_NO_ENCODER: return "recording-no-encoder";
+        case JW_OSD_RECORDING_FAILED: return "recording-failed";
     }
     return "unknown";
 }
@@ -89,6 +96,20 @@ bool jw_osd_game_launch_parse(const cJSON *root,
         *stage = JW_OSD_WIFI_ON_FAILED;
     } else if (strcmp(stage_item->valuestring, "wifi-off-failed") == 0) {
         *stage = JW_OSD_WIFI_OFF_FAILED;
+    } else if (strcmp(stage_item->valuestring, "recording-started") == 0) {
+        *stage = JW_OSD_RECORDING_STARTED;
+    } else if (strcmp(stage_item->valuestring, "recording-saved") == 0) {
+        *stage = JW_OSD_RECORDING_SAVED;
+    } else if (strcmp(stage_item->valuestring, "recording-card-full") == 0) {
+        *stage = JW_OSD_RECORDING_CARD_FULL;
+    } else if (strcmp(stage_item->valuestring, "recording-broken-off") == 0) {
+        *stage = JW_OSD_RECORDING_BROKEN_OFF;
+    } else if (strcmp(stage_item->valuestring, "recording-no-room") == 0) {
+        *stage = JW_OSD_RECORDING_NO_ROOM;
+    } else if (strcmp(stage_item->valuestring, "recording-no-encoder") == 0) {
+        *stage = JW_OSD_RECORDING_NO_ENCODER;
+    } else if (strcmp(stage_item->valuestring, "recording-failed") == 0) {
+        *stage = JW_OSD_RECORDING_FAILED;
     } else {
         return false;
     }
@@ -235,6 +256,33 @@ void jw_osd_game_launch_text(jw_osd_game_stage stage, int pending_items,
         case JW_OSD_WIFI_OFF_FAILED:
             jw__copy(title, title_size, T("Wi-Fi didn't turn off"));
             jw__copy(action, action_size, T("Try again in Settings"));
+            break;
+        case JW_OSD_RECORDING_STARTED:
+            jw__copy(title, title_size, T("Recording"));
+            break;
+        case JW_OSD_RECORDING_SAVED:
+            jw__copy(title, title_size, T("Recording saved"));
+            jw__copy(action, action_size, T("The MP4 is made after the game"));
+            break;
+        case JW_OSD_RECORDING_CARD_FULL:
+            jw__copy(title, title_size, T("Recording saved"));
+            jw__copy(action, action_size, T("It stopped: your SD card is full"));
+            break;
+        case JW_OSD_RECORDING_BROKEN_OFF:
+            jw__copy(title, title_size, T("The recording broke off"));
+            jw__copy(action, action_size, T("What it had is saved"));
+            break;
+        case JW_OSD_RECORDING_NO_ROOM:
+            jw__copy(title, title_size, T("Can't record"));
+            jw__copy(action, action_size, T("Your SD card is full"));
+            break;
+        case JW_OSD_RECORDING_NO_ENCODER:
+            jw__copy(title, title_size, T("Can't record"));
+            jw__copy(action, action_size, T("This needs a newer xylem"));
+            break;
+        case JW_OSD_RECORDING_FAILED:
+            jw__copy(title, title_size, T("Can't record"));
+            jw__copy(action, action_size, T("Something went wrong"));
             break;
     }
 }

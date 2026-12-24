@@ -609,6 +609,10 @@ msgstr "ADB 켜짐"
 msgid "ADB unavailable"
 msgstr "ADB를 사용할 수 없음"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Can't record"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr "색온도"
@@ -629,9 +633,37 @@ msgstr "ADB를 끌 수 없습니다"
 msgid "Couldn't turn ADB on"
 msgstr "ADB를 켤 수 없습니다"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "It stopped: your SD card is full"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Neutral"
 msgstr "중립"
+
+#: internal/settings/settings.c
+msgid "Recording Hotkey"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Recording saved"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Something went wrong"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "The MP4 is made after the game"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "The recording broke off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "This needs a newer xylem"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -5348,6 +5380,14 @@ msgstr "업데이트 상태 새로고침됨"
 #: internal/settings/settings.c
 msgid "Update status unavailable"
 msgstr "업데이트 상태를 확인할 수 없음"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "What it had is saved"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Your SD card is full"
+msgstr ""
 
 #: internal/update/update.c
 msgid "xylem %s is available"

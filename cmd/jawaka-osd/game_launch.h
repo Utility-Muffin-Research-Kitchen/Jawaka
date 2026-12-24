@@ -40,6 +40,15 @@ typedef enum {
        background for up to 30 s, so the page that started it may be gone. */
     JW_OSD_WIFI_ON_FAILED,
     JW_OSD_WIFI_OFF_FAILED,
+    /* Game recording, over the game or the launcher. All of them dismiss
+       themselves. */
+    JW_OSD_RECORDING_STARTED,
+    JW_OSD_RECORDING_SAVED,
+    JW_OSD_RECORDING_CARD_FULL,     /* it ended by itself and is saved */
+    JW_OSD_RECORDING_BROKEN_OFF,    /* it failed on the way */
+    JW_OSD_RECORDING_NO_ROOM,       /* it didn't start: the card is full */
+    JW_OSD_RECORDING_NO_ENCODER,    /* ... the system lacks the driver */
+    JW_OSD_RECORDING_FAILED,        /* ... for another reason */
 } jw_osd_game_stage;
 
 /* Stages that dismiss themselves instead of waiting for hide-game-launch. */
@@ -47,8 +56,14 @@ typedef enum {
     ((stage) == JW_OSD_GAME_SETTINGS_NOT_SAVED || (stage) == JW_OSD_GAME_STORAGE_READ_ONLY || (stage) == JW_OSD_PICO8_EXIT_CONFIRM || (stage) == JW_OSD_PICO8_IMPORT_FAILED || \
      (stage) == JW_OSD_POWER_SAVE_SAVED || (stage) == JW_OSD_POWER_SAVE_FAILED || \
      (stage) == JW_OSD_BOOT_RESUME || (stage) == JW_OSD_BATTERY_LOW || \
-     (stage) == JW_OSD_WIFI_ON_FAILED || (stage) == JW_OSD_WIFI_OFF_FAILED)
+     (stage) == JW_OSD_WIFI_ON_FAILED || (stage) == JW_OSD_WIFI_OFF_FAILED || \
+     ((stage) >= JW_OSD_RECORDING_STARTED && (stage) <= JW_OSD_RECORDING_FAILED))
 #define JW_OSD_GAME_TRANSIENT_MS 4000u
+/* This one is on the screen that is being recorded, so it is in the clip. */
+#define JW_OSD_RECORDING_STARTED_MS 1500u
+#define JW_OSD_GAME_STAGE_MS(stage) \
+    ((stage) == JW_OSD_RECORDING_STARTED ? JW_OSD_RECORDING_STARTED_MS \
+                                         : JW_OSD_GAME_TRANSIENT_MS)
 
 /* `expires_ms` is optional: a CLOCK_MONOTONIC millisecond deadline after
    which the banner must not be submitted, because the daemon has already

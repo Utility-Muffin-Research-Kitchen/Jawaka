@@ -26,6 +26,7 @@
 #include "internal/platform/bluetooth.h"
 #include "internal/platform/device.h"
 #include "internal/platform/game_display.h"
+#include "internal/platform/game_recorder.h"
 #include "internal/platform/input_proxy.h"
 #include "internal/i18n/i18n.h"
 #include "internal/platform/input_shortcuts.h"
@@ -451,6 +452,14 @@ typedef struct {
        callback reads these and never the database. */
     bool     screenshots_enabled_cached;
     bool     recording_enabled_cached;
+    /* Game recording (game_recorder.h). */
+    jw_game_recorder recorder;
+    pid_t    recorder_game;           /* the child it records */
+    long long recorder_resume_ms;     /* Leaf's menu is gone: resume then; 0: no */
+    long long recorder_give_up_ms;    /* a shutdown waits for it until then */
+    bool     recorder_notice_pending; /* how it ended, not shown yet */
+    jw_recording_finisher recordings; /* the .mp4 files */
+    bool     recordings_due;          /* there may be one to make */
     /* Rumble/haptics settings, TTL-cached like the screenshot flag (read on the
        input tick, so avoid a sqlite open per event). */
     bool     rumble_ui_cached;           /* every interface buzz, cursor ticks included */
@@ -5152,6 +5161,9 @@ static int jw__signal_tracked_game_group(jw_daemon_state *state, int signal) {
 }
 
 static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind);
+static void jw__recorder_stop(jw_daemon_state *state, const char *why);
+static void jw__recorder_menu_opens(jw_daemon_state *state);
+static bool jw__standby_active(const jw_daemon_state *state);
 #ifdef JW_LEAF_DEVICE
 static void jw__second_screen_look(jw_daemon_state *state);
 static void jw__second_screen_stop(jw_second_screen *second);
@@ -5501,6 +5513,9 @@ static void jw__retroarch_session_retarget(jw_daemon_state *state,
         return;
     }
 
+    /* The same process plays on, with another game: a recording is of one. */
+    jw__recorder_stop(state, "another game");
+
     jw_retroarch_session *session = &state->retroarch_session;
     long runtime_s = jw__retroarch_session_runtime_s(state, session);
     jw__retroarch_session_record_play(state, session, runtime_s);
@@ -5544,167 +5559,6 @@ static void jw__retroarch_session_retarget(jw_daemon_state *state,
 }
 
 static int jw__platform_path(char *out, size_t out_size, const jw_daemon_state *state);
-
-/* Hand this session's captures to the post-process pass.
-
-   Recording captures FLAC in Matroska because that is what stays cheap enough to
-   run underneath a game -- real-time AAC breaks audio output on FCEUmm, and
-   Matroska survives a capture cut short where MP4 would leave nothing playable.
-   Neither travels, so the shareable MP4 is made here instead, once the game is
-   gone and nothing is competing for the CPU.
-
-   Detached on purpose, and never waited on. The launcher has to come back
-   immediately; conversion costs roughly 1.5s per 15s of capture on this hardware,
-   almost entirely in the AAC encoder.
-
-   Double-fork is deliberate: jawakad only ever reaps the specific pids it tracks
-   (child_pid, osd_pid, ledd), never waitpid(-1), so a child spawned here would sit
-   as a zombie for the life of the daemon. The grandchild is orphaned to init,
-   which reaps it. The intermediate child exits at once and is waited for here.
-
-   Silent when the feature is not installed: a device without the ffmpeg payload
-   should behave exactly as it did before, not log a warning after every game. */
-static void jw__record_convert_spawn(const jw_daemon_state *state) {
-    if (!state || jw__env_is_disabled("JAWAKA_RECORD_CONVERT")) {
-        return;
-    }
-
-    /* Never during shutdown. jw__cleanup() SIGTERMs a running RetroArch and calls
-       jw__retroarch_session_finish(), which lands here -- so this used to orphan an
-       ffmpeg to init that would spend seconds to minutes writing multi-megabyte
-       files to the SD card while the system was rebooting out from under it. A
-       dirty FAT32 at reboot can flip the whole card read-only. Nothing is lost by
-       declining: the pass is idempotent and sweeps everything on the next exit. */
-    if (state->shutdown_requested || g_shutdown_requested) {
-        return;
-    }
-
-    if (!state->db_path) {
-        return;
-    }
-
-    /* All three settings in ONE open. jw_db_get_setting() opens a fresh connection
-       and re-applies the schema per call, with a 2s busy timeout, and this runs on
-       the main loop -- the same loop that drains evdev. Three separate calls could
-       park the daemon for seconds at game exit while the kernel's input buffer
-       overflowed and dropped events, which is exactly what "the launcher has to come
-       back immediately" was supposed to avoid.
-       An absent key leaves out[] empty and found==0, so split/keep default ON by
-       testing against "0" rather than for "1" -- neither key exists yet on any
-       device that has not toggled them. */
-    char en[8] = "", sp[8] = "", ks[8] = "";
-    jw_db_setting_query q[3] = {
-        { "recording_enabled",     en, sizeof(en), 0 },
-        { "recording_split",       sp, sizeof(sp), 0 },
-        { "recording_keep_source", ks, sizeof(ks), 0 },
-    };
-    (void)jw_db_get_settings(state->db_path, q, 3);
-
-    /* Opt-in gate, matching the hotkey. Without it the daemon forked and exec'd a
-       shell after EVERY game exit for every user, including those who never enabled
-       recording -- the stat() guard below cannot catch that, because the config
-       generator creates Recordings/ on every launch, so it always exists. */
-    if (strcmp(en, "1") != 0) {
-        return;
-    }
-
-    char platform_path[PATH_MAX];
-    if (jw__platform_path(platform_path, sizeof(platform_path), state) != 0) {
-        return;
-    }
-
-    char script[PATH_MAX];
-    if (snprintf(script, sizeof(script), "%s/bin/leaf-record-convert.sh",
-                 platform_path) >= (int)sizeof(script)) {
-        return;
-    }
-    if (access(script, X_OK) != 0) {
-        return; /* payload not installed on this device */
-    }
-
-    char recordings[PATH_MAX];
-    if (!jw_primary_recordings_path(recordings, sizeof(recordings),
-                                    state->sdcard_root)) {
-        return;
-    }
-
-    struct stat st;
-    if (stat(recordings, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        return; /* nothing was ever recorded */
-    }
-
-    bool split = (strcmp(sp, "0") != 0);
-    bool keep_source = (strcmp(ks, "0") != 0);
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        jw_log_warn("record convert fork failed: %s", strerror(errno));
-        return;
-    }
-    if (pid == 0) {
-        pid_t inner = fork();
-        if (inner < 0) {
-            _exit(127);
-        }
-        if (inner > 0) {
-            _exit(0); /* parent of the grandchild; jawakad reaps this one */
-        }
-
-        setsid();
-        /* jawakad ignores SIGPIPE, and an IGNORED disposition survives execve
-           where a handler would be reset. The conversion pass is a shell script
-           built out of pipelines whose readers exit early (`du -k ... | awk
-           '{print $1; exit}'`, `... | sed -n ... | tail -1`), and with SIGPIPE
-           ignored such a writer is not killed -- it collects EPIPE on every write
-           and keeps going. Hand the script the default it expects.
-
-           This covers the conversion child only. Every other exec site in this
-           daemon still passes SIG_IGN down, which is worth fixing separately --
-           pak launch.sh scripts are third-party shell and the likeliest place for
-           it to matter. */
-        signal(SIGPIPE, SIG_DFL);
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, STDIN_FILENO);
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            if (devnull > STDERR_FILENO) {
-                close(devnull);
-            }
-        }
-        char *argv[5];
-        int argc = 0;
-        argv[argc++] = script;
-        argv[argc++] = recordings;
-        if (split) {
-            argv[argc++] = (char *)"--split";
-        }
-        if (!keep_source) {
-            argv[argc++] = (char *)"--delete-source";
-        }
-        argv[argc] = NULL;
-        execv(script, argv);
-        _exit(127);
-    }
-
-    /* The intermediate child _exit(0)s straight after its own fork, so this returns
-       almost at once; the loop is only here because a handler installed without
-       SA_RESTART would otherwise leave it a zombie, and jawakad never waitpid(-1)s.
-       A non-zero status means that inner fork failed -- worth saying so, since the
-       success line below would otherwise claim a conversion that never started. */
-    int spawn_status = 0;
-    while (waitpid(pid, &spawn_status, 0) < 0 && errno == EINTR) {
-        /* retry */
-    }
-    if (WIFEXITED(spawn_status) && WEXITSTATUS(spawn_status) != 0) {
-        jw_log_warn("record convert failed to start (status=%d)",
-                    WEXITSTATUS(spawn_status));
-        return;
-    }
-    jw_log_info("record convert dispatched for %s split=%s keep_source=%s",
-                recordings, split ? "true" : "false",
-                keep_source ? "true" : "false");
-}
 
 static void jw__retroarch_session_finish(jw_daemon_state *state, pid_t pid, int status) {
     if (!state) {
@@ -5796,13 +5650,6 @@ static void jw__retroarch_session_finish(jw_daemon_state *state, pid_t pid, int 
         state->perf_custom_valid = false;
         jw__perf_request_init(&state->perf_custom_request);
         (void)jw__perf_apply_frontend(state, "retroarch-exit");
-
-        /* Only once we are actually going back to the launcher. A switcher
-           transition is launching the next game right now, and the conversion
-           would be competing with it for the CPU it needs to start cleanly.
-           Nothing is lost by waiting -- the pass is idempotent and picks up
-           every unconverted capture whenever it next runs. */
-        jw__record_convert_spawn(state);
     }
 }
 
@@ -6025,6 +5872,9 @@ static int jw__request_open_in_game_ui(jw_daemon_state *state, const char *mode)
 
     /* Tell the resident UI which surface to show before we wake it. */
     jw__write_ingame_ui_mode(mode);
+
+    /* Leaf's menu stays out of a recording. */
+    jw__recorder_menu_opens(state);
 
     /* No screenshot round-trip: the resident menu grabs the paused frame itself
        from the DRM scanout (kmsgrab) before it maps, so the background is in the
@@ -8164,9 +8014,8 @@ static void jw__osd_settings_not_saved(jw_daemon_state *state) {
     }
 }
 
-#ifdef JW_LEAF_DEVICE
-/* xylem: a notice on the OSD that dismisses itself: the battery is low, or a
-   Wi-Fi switch failed. Best-effort, like the one above. */
+/* A notice on the OSD that dismisses itself: a recording started or ended, the
+   battery is low, or a Wi-Fi switch failed. Best-effort, like the one above. */
 static void jw__osd_notice(jw_daemon_state *state, const char *stage, int value) {
     if (!state) {
         return;
@@ -8181,7 +8030,6 @@ static void jw__osd_notice(jw_daemon_state *state, const char *stage, int value)
         jw_log_warn("osd: %s notice request failed", stage);
     }
 }
-#endif
 
 static void jw__osd_game_launch_hide(jw_daemon_state *state) {
     if (!state) {
@@ -9211,42 +9059,233 @@ static void *jw__screenshot_worker(void *arg) {
     return NULL;
 }
 
-/* Menu + L1 (input proxy): take a screenshot. Returns true when consumed. When
-   the feature is disabled it returns false so the chord forwards normally. */
-/* Menu + R1: toggle a game recording. Only meaningful while RetroArch is the
-   running session -- it owns the recorder -- so decline otherwise and let R1
-   reach the app normally.
+/* ── Game recording ────────────────────────────────────────────
+   leaf-recorder records the screen and the game's sound, so it is the same for
+   RetroArch, a standalone emulator, a port and PICO-8, and the game doesn't know
+   about it. jawakad starts it from the hotkey, pauses it while Leaf's own menu
+   is up, and ends it before anything that would cut the file short. */
 
-   RECORDING_TOGGLE goes over RetroArch's network command interface rather than
-   through its own hotkey system: a RetroArch pad hotkey needs a modifier held,
-   and RetroArch stops blocking that modifier from the core after
-   input_hotkey_block_delay frames, so Select ends up pressing buttons in the
-   game. Menu is never a game input and the chord is consumed here. */
+/* A stop takes well under a second; a slow card's last flush can take longer.
+   A recording that is killed loses a few seconds at most, not the file. */
+#define JW_RECORDER_STOP_GRACE_MS 30000
+/* The same with someone waiting: before the device sleeps or powers off. */
+#define JW_RECORDER_HURRY_GRACE_MS 10000
+/* Leaf's menu hides itself after it was told to. The recording goes on once it
+   is gone from the screen. */
+#define JW_RECORDER_RESUME_DELAY_MS 250
+
+/* The child is a game: RetroArch, a standalone, a port, a cart or Splore. */
+static bool jw__recordable_game(const jw_daemon_state *state) {
+    return state && state->child_pid > 0 &&
+           (jw__has_retroarch_session(state) || jw__has_standalone_session(state) ||
+            state->child_kind == JW_CHILD_PICO8_APP);
+}
+
+/* False when Leaf was installed without the recorder. */
+static bool jw__recorder_program(const jw_daemon_state *state, char *out, size_t out_size) {
+    char platform_path[PATH_MAX];
+    return jw__platform_path(platform_path, sizeof(platform_path), state) == 0 &&
+           snprintf(out, out_size, "%s/bin/leaf-recorder", platform_path) < (int)out_size &&
+           access(out, X_OK) == 0;
+}
+
+/* The game's name as part of a file name. Room is left for the time and for
+   what leaf-recorder puts behind it, within FAT32's 255. */
+static void jw__recorder_game_name(const jw_daemon_state *state, char *out, size_t out_size) {
+    char name[256];
+    if (state->child_kind == JW_CHILD_PICO8_APP) {
+        snprintf(name, sizeof(name), "PICO-8");
+    } else {
+        jw__screenshot_rom_name(state->retroarch_session.rom_path, name, sizeof(name));
+    }
+    if (!name[0]) {
+        snprintf(name, sizeof(name), "recording");
+    }
+    size_t len = strlen(name);
+    if (len > 200) {
+        len = 200;
+        while (len > 0 && ((unsigned char)name[len] & 0xC0) == 0x80) {
+            len--;      /* not in the middle of a character */
+        }
+    }
+    while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '.')) {
+        len--;
+    }
+    snprintf(out, out_size, "%.*s", (int)len, name);
+}
+
+static bool jw__recorder_start(jw_daemon_state *state) {
+    char program[PATH_MAX], dir[PATH_MAX], path[PATH_MAX], game[256], when[24];
+    if (!jw__recorder_program(state, program, sizeof(program))) {
+        jw_log_warn("recorder: this Leaf has no leaf-recorder");
+        return false;
+    }
+    time_t t = time(NULL);
+    struct tm tmv;
+    localtime_r(&t, &tmv);
+    strftime(when, sizeof(when), "%Y%m%d-%H%M%S", &tmv);
+    jw__recorder_game_name(state, game, sizeof(game));
+    if (!jw_primary_recordings_path(dir, sizeof(dir), state->sdcard_root) ||
+        (mkdir(dir, 0755) != 0 && errno != EEXIST) ||
+        !jw_game_recorder_name(path, sizeof(path), dir, game, when) ||
+        jw_game_recorder_start(&state->recorder, program, state->child_pid, path) != 0) {
+        jw_log_warn("recorder: could not start: %s", strerror(errno));
+        jw__osd_notice(state, "recording-failed", 0);
+        return true;
+    }
+    state->recorder_game = state->child_pid;
+    state->recorder_resume_ms = 0;
+    state->recorder_give_up_ms = 0;
+    state->recorder_notice_pending = false;
+    jw_log_info("recorder: started pid=%d game=%d file=%s", (int)state->recorder.pid,
+                (int)state->child_pid, path);
+    return true;
+}
+
+/* Returns at once; jw__tick_recorder sees it end. */
+static void jw__recorder_stop(jw_daemon_state *state, const char *why) {
+    if (!state || !jw_game_recorder_active(&state->recorder)) {
+        return;
+    }
+    if (!state->recorder.stopping) {
+        jw_log_info("recorder: stopping (%s)", why);
+    }
+    jw_game_recorder_stop(&state->recorder, jw__monotonic_ms(), JW_RECORDER_STOP_GRACE_MS);
+}
+
+/* After jw__recorder_stop, where the main loop can't see it end: before the
+   device sleeps the file has to be whole on the card. Nothing is killed here;
+   one that isn't done by then goes on after the wake. */
+static void jw__recorder_wait(jw_daemon_state *state) {
+    if (!jw_game_recorder_wait(&state->recorder, JW_RECORDER_HURRY_GRACE_MS)) {
+        jw_log_warn("recorder: still writing after %d ms; not waiting any longer",
+                    JW_RECORDER_HURRY_GRACE_MS);
+    }
+}
+
+static void jw__recorder_menu_opens(jw_daemon_state *state) {
+    state->recorder_resume_ms = 0;
+    jw_game_recorder_pause(&state->recorder, true);
+}
+
+/* Whether a shutdown has to wait for the recording. Not for ever: one that
+   can't even be killed must not keep the device on. */
+static bool jw__recorder_holds_shutdown(jw_daemon_state *state) {
+    return jw_game_recorder_active(&state->recorder) &&
+           jw__monotonic_ms() < state->recorder_give_up_ms;
+}
+
+static void jw__recorder_notice(jw_daemon_state *state) {
+    switch (state->recorder.result) {
+        case JW_RECORDING_SAVED:       jw__osd_notice(state, "recording-saved", 0); break;
+        case JW_RECORDING_CARD_FULL:   jw__osd_notice(state, "recording-card-full", 0); break;
+        case JW_RECORDING_NO_ROOM:     jw__osd_notice(state, "recording-no-room", 0); break;
+        case JW_RECORDING_NO_ENCODER:  jw__osd_notice(state, "recording-no-encoder", 0); break;
+        case JW_RECORDING_FAILED:      jw__osd_notice(state, "recording-broken-off", 0); break;
+        case JW_RECORDING_NOT_STARTED: jw__osd_notice(state, "recording-failed", 0); break;
+        case JW_RECORDING_CANCELLED:   break;   /* there is nothing to tell */
+    }
+}
+
+/* The .mp4 files, once no game runs: it takes about a twelfth of the
+   recording's length and a whole core. Also after a start, for a recording that
+   a crash or a power-off left behind. */
+static void jw__tick_recordings(jw_daemon_state *state) {
+    jw_recording_finisher *f = &state->recordings;
+    if (state->shutdown_requested || g_shutdown_requested) {
+        jw_recording_finisher_abandon(f);
+        return;
+    }
+    bool launcher = state->child_pid <= 0 || state->child_kind == JW_CHILD_LAUNCHER ||
+                    state->child_kind == JW_CHILD_MENU;
+    jw_recording_finisher_hold(f, !launcher || state->pending_launch);
+    if (state->recordings_due && !f->held && !state->startup_maintenance_pending &&
+        !jw_game_recorder_active(&state->recorder)) {
+        state->recordings_due = false;
+        /* Both in ONE open, which costs a connection and the schema each time.
+           On when absent: neither key exists until it is changed. */
+        char split[8] = "", keep[8] = "";
+        jw_db_setting_query q[2] = {
+            { "recording_split",       split, sizeof(split), 0 },
+            { "recording_keep_source", keep, sizeof(keep), 0 },
+        };
+        char program[PATH_MAX], dir[PATH_MAX];
+        if (state->db_path && jw_db_get_settings(state->db_path, q, 2) == 0 &&
+            jw__recorder_program(state, program, sizeof(program)) &&
+            jw_primary_recordings_path(dir, sizeof(dir), state->sdcard_root)) {
+            jw_recording_finisher_begin(f, program, dir, strcmp(split, "0") != 0,
+                                        strcmp(keep, "0") == 0);
+        }
+    }
+    jw_recording_finisher_tick(f);
+}
+
+static void jw__tick_recorder(jw_daemon_state *state) {
+    jw_game_recorder *r = &state->recorder;
+    bool shutdown = state->shutdown_requested || g_shutdown_requested;
+    long long now = jw__monotonic_ms();
+    if (jw_game_recorder_active(r)) {
+        if (shutdown) {
+            jw__recorder_stop(state, "shutdown");
+            jw_game_recorder_stop(r, now, JW_RECORDER_HURRY_GRACE_MS);
+            if (state->recorder_give_up_ms == 0) {
+                state->recorder_give_up_ms = now + JW_RECORDER_HURRY_GRACE_MS + 3000;
+            }
+        } else if (!jw__recordable_game(state) || state->child_pid != state->recorder_game) {
+            jw__recorder_stop(state, "the game ended");
+        } else if (r->paused && !state->menu_visible) {
+            if (state->recorder_resume_ms == 0) {
+                state->recorder_resume_ms = now + JW_RECORDER_RESUME_DELAY_MS;
+            } else if (now >= state->recorder_resume_ms) {
+                state->recorder_resume_ms = 0;
+                jw_game_recorder_pause(r, false);
+            }
+        }
+        jw_recorder_event event;
+        while ((event = jw_game_recorder_poll(r, now)) != JW_RECORDER_NOTHING) {
+            if (event == JW_RECORDER_STARTED) {
+                /* Not before: the first picture is in the file now. */
+                if (!r->stopping) jw__osd_notice(state, "recording-started", 0);
+            } else {
+                state->recorder_notice_pending = true;
+                state->recordings_due |= r->started;
+            }
+        }
+    }
+    /* With the screen off it waits until somebody can read it. */
+    if (state->recorder_notice_pending && !shutdown && !jw__standby_active(state)) {
+        state->recorder_notice_pending = false;
+        jw__recorder_notice(state);
+    }
+    jw__tick_recordings(state);
+}
+
+/* When the loop has to come back for the recorder by itself, or -1. */
+static long long jw__recorder_deadline_ms(const jw_daemon_state *state, long long now) {
+    const jw_game_recorder *r = &state->recorder;
+    long long at = jw_game_recorder_deadline_ms(r);
+    if (jw_game_recorder_active(r) && !r->stopping && r->paused && !state->menu_visible) {
+        /* 0: the menu went away after this pass's tick. */
+        long long resume = state->recorder_resume_ms > 0 ? state->recorder_resume_ms : now;
+        if (at < 0 || resume < at) at = resume;
+    }
+    return at;
+}
+
+/* Menu + R1, or the button in Recording Hotkey: starts a recording, or ends
+   the one that runs. Declines when there is no game or Recording is off, and
+   the button reaches the game as usual. */
 static bool jw__on_record_hotkey(void *userdata) {
     jw_daemon_state *state = (jw_daemon_state *)userdata;
-    if (!state || !jw__has_retroarch_session(state)) {
-        return false;
-    }
-    /* LEAF-RA-1 frontends are configured with recording off. */
-    if (state->retroarch_session.frontend) {
+    /* From memory only, for the same reason as the screenshot hook. */
+    if (!state || !state->recording_enabled_cached || !jw__recordable_game(state)) {
         return false;
     }
 
-    /* Opt-in gate, read from memory only -- same reason as the screenshot hook.
-       Declining lets the button forward to the game, which is what a user with
-       recording off expects. */
-    if (!state->recording_enabled_cached) {
-        return false;
-    }
-
-    /* Debounced, but on its own much shorter clock than screenshots. A screenshot
-       repeated inside a second is almost always a bounce and costs only a junk
-       file; a recording toggle inside a second can be a deliberate "stop, wrong
-       moment", and swallowing that is invisible -- the chord is consumed, nothing
-       on screen changes, and the recording the user believes they stopped keeps
-       running. A physical shoulder button bounces in tens of milliseconds, so
-       this only has to be long enough to stop a start/stop pair from producing a
-       file with no frames in it. */
+    /* On its own much shorter clock than screenshots. A screenshot repeated
+       inside a second is almost always a bounce and costs only a junk file; a
+       second press inside a second can be a deliberate "stop, wrong moment".
+       This only has to be long enough for a button that bounces. */
     uint64_t now = jw__screenshot_now_ms();
     if (state->last_record_toggle_ms != 0 &&
         now - state->last_record_toggle_ms < JW_RECORD_THROTTLE_MS) {
@@ -9254,17 +9293,18 @@ static bool jw__on_record_hotkey(void *userdata) {
     }
     state->last_record_toggle_ms = now;
 
-    jw_ra_client client = jw_ra_client_default();
-    jw_ra_result rc = jw_ra_send_raw(&client, "RECORDING_TOGGLE");
-    if (rc != JW_RA_OK) {
-        jw_log_warn("record hotkey: RECORDING_TOGGLE failed result=%s",
-                    jw_ra_result_string(rc));
-        return true;   /* consumed either way; R1 must not reach the game */
+    if (jw_game_recorder_active(&state->recorder)) {
+        jw__recorder_stop(state, "hotkey");
+        return true;
     }
-    jw_log_info("record hotkey: RECORDING_TOGGLE sent");
-    return true;
+    if (state->menu_visible || state->shutdown_requested) {
+        return false;   /* over Leaf's menu there is nothing to record */
+    }
+    return jw__recorder_start(state);
 }
 
+/* Menu + L1 (input proxy): take a screenshot. Returns true when consumed. When
+   the feature is disabled it returns false so the chord forwards normally. */
 static bool jw__on_screenshot_hotkey(void *userdata) {
     jw_daemon_state *state = (jw_daemon_state *)userdata;
     if (!state || !state->db_path) {
@@ -11261,6 +11301,9 @@ static void jw__enter_standby_screen_off(jw_daemon_state *state,
         jw_input_proxy_mark_activity(&state->input_proxy);
     }
     if (!jw__standby_active(state)) {
+        /* Before the picture goes: nobody plays on from here, and the next step
+           may be sleep or a power-off. */
+        jw__recorder_stop(state, "screen off");
         jw__screen_set(state, false);
         /* Synthesize a release for anything still held on the virtual pad.
            Swallowing drops the physical release, and evdev is edge-based, so
@@ -11382,7 +11425,9 @@ static void jw__deep_suspend(jw_daemon_state *state) {
     jw__schedule_retroarch_audio_reinit_if_bluetooth(state, "wake-bluetooth");
     jw__rumble_set_gated(true);
     jw__rumble_quiesce();   /* never carry a live pulse into the freeze */
+    jw__recorder_stop(state, "sleep");
     jw__screen_set(state, false);
+    jw__recorder_wait(state);
     /* After the screen is off: stopping suspend-sensitive services is a
        synchronous, bounded wait (stop_grace_ms + 2000 ms per service), and
        holding a lit screen through it makes a sleeping device look wedged.
@@ -17691,7 +17736,8 @@ static bool jw__content_child_active(const jw_daemon_state *state) {
    mutation recovery, the external-pad rescan, the IPC partial-frame timeout,
    suspend-inhibitor liveness). Events wake the loop on their own: IPC, the
    input proxy (power edges, callbacks, swallowed standby input), SIGCHLD, the
-   jack and storage/netlink fds, the OSD readiness pipe and external pads. */
+   jack and storage/netlink fds, the OSD readiness pipe, what the recorder says
+   and external pads. */
 #define JW_LOOP_BUSY_MS 50
 #define JW_LOOP_IDLE_MAX_MS 1000
 
@@ -17765,6 +17811,10 @@ static int jw__loop_timeout_ms(jw_daemon_state *state) {
         due = at;
     }
 #endif
+    at = jw__recorder_deadline_ms(state, now);
+    if (at >= 0 && at < due) {
+        due = at;
+    }
     /* A deadline that is already due gets the old cadence rather than 0: if
        its tick cannot act on it yet, 0 would spin. */
     if (due <= now) {
@@ -17789,9 +17839,9 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     /* Listen socket, connections, then the wake-only fds below. */
 #ifdef JW_LEAF_DEVICE
     /* And the touchscreen and the second screen's readiness. */
-    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 2 + 1 };
+    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 1 + 2 + 1 };
 #else
-    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 };
+    enum { JW_POLL_EXTRA = 2 + 4 + JW_EXT_INPUT_MAX_PADS + 1 + 1 };
 #endif
     struct pollfd poll_fds[1 + JW_DAEMON_IPC_CONNECTION_MAX + JW_POLL_EXTRA];
     int slot_for_poll[1 + JW_DAEMON_IPC_CONNECTION_MAX + JW_POLL_EXTRA];
@@ -17843,6 +17893,9 @@ static void jw__ipc_tick(jw_daemon_state *state, int timeout_ms) {
     }
     if (!state->osd_ready && state->osd_ready_fd >= 0) {
         wake_fds[wake_count++] = state->osd_ready_fd;
+    }
+    if (jw_game_recorder_active(&state->recorder)) {
+        wake_fds[wake_count++] = state->recorder.fd;
     }
 #ifdef JW_LEAF_DEVICE
     wake_count += jw__second_screen_poll_fds(state, wake_fds + wake_count, 2);
@@ -18418,6 +18471,11 @@ static void jw__cleanup(jw_daemon_state *state) {
     }
     jw_delete_job_destroy(state->delete_job);
     state->delete_job = NULL;
+
+    /* The main loop has already seen both end; this is for the other ways out. */
+    jw__recorder_stop(state, "cleanup");
+    jw__recorder_wait(state);
+    jw_recording_finisher_abandon(&state->recordings);
 
     jw__terminate_menu_child(state, true);
 
@@ -19290,6 +19348,9 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    /* A recording that a crash or a power-off left without its .mp4. */
+    state.recordings_due = state.recording_enabled_cached;
+
     state.startup_maintenance_pending = true;
     state.startup_maintenance_phase = 0;
     state.startup_maintenance_next_ms = jw__monotonic_ms() +
@@ -19365,6 +19426,7 @@ int main(int argc, char *argv[]) {
         }
         state.sigchld_seen = false;
         if (check_exits) jw__handle_child_exit(&state);
+        jw__tick_recorder(&state);
         /* While RetroArch runs the synchronous save, nothing else talks to it:
            a blocked request would stall this loop and every retry would queue
            behind the save. */
@@ -19497,7 +19559,7 @@ int main(int argc, char *argv[]) {
         }
 
         if (state.shutdown_requested && state.child_pid <= 0 &&
-            state.menu_pid <= 0) {
+            state.menu_pid <= 0 && !jw__recorder_holds_shutdown(&state)) {
             break;
         }
 
