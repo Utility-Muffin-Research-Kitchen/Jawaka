@@ -1001,6 +1001,7 @@ static int jw__mlp1_set_volume_percent(int percent) {
 
     /* The sink volume alone: no numid=16 DAC floor (no such control on the
        mainline codec) and no loong.db mirror. Leaf's database keeps the level. */
+    jw_mlp1_xylem_level_set(percent);
     char xylem_cmd[128];
     snprintf(xylem_cmd, sizeof(xylem_cmd), JW_MLP1_PACTL_SET_VOLUME, percent);
     if (jw__exec_shell(xylem_cmd) != 0) {

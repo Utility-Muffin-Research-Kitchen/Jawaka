@@ -64,24 +64,28 @@ void jw_mlp1_xylem_second_panel_level(int raw);
    UNSUPPORTED. */
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action);
 
-/* Audio: speaker and wired headphones on the rk817, and a Bluetooth headset as
-   a PulseAudio sink (xylem_bt_audio.h). */
+/* Audio: speaker and wired headphones on the rk817, and a USB sound card, a
+   Bluetooth headset (xylem_bt_audio.h) and a TV as PulseAudio sinks. */
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void);
 unsigned jw_mlp1_xylem_audio_outputs(void);
-/* Route to the speaker, the headphones or the Bluetooth headset. 0 on success,
-   -1 otherwise (including any other output). */
+/* Route to an output that is there. 0 on success, -1 otherwise. */
 int  jw_mlp1_xylem_route_audio(jw_platform_audio_output output);
 /* The headphone jack's input device, for the daemon's poll set; -1 if none. */
 int  jw_mlp1_xylem_jack_fd(void);
 /* Follow a jack edge, or a Bluetooth headset coming or going; returns
    JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_tick(void);
-/* Try again what PulseAudio refused because it wasn't up yet, on a board whose
-   outputs are sinks of its own: the route, and the level last asked for.
+/* Try again what PulseAudio refused because it wasn't up yet, where a route is
+   a sink: the route, and the level last asked for.
    Returns JW_PLATFORM_AUDIO_EVENT_* bits. */
 unsigned jw_mlp1_xylem_audio_retry(void);
 /* A level PulseAudio refused, for then; -1 once one is taken. */
 void jw_mlp1_xylem_volume_refused(int percent);
+/* The stored levels: a TV's own and the one the other outputs share; -1 where
+   none is. They come into force when the route next changes. */
+void jw_mlp1_xylem_levels(int shared, int tv);
+/* A level was chosen for the output that plays. */
+void jw_mlp1_xylem_level_set(int percent);
 /* Re-read the jack and put the route back where it belongs. */
 void jw_mlp1_xylem_audio_reconcile(const char *reason);
 /* True when the default PulseAudio sink has its device open (RUNNING or

@@ -127,7 +127,7 @@ const char *jw_platform_audio_output_label(jw_platform_audio_output output) {
     switch (output) {
         case JW_PLATFORM_AUDIO_OUTPUT_SPEAKER: return JW_UI("Speaker");
         case JW_PLATFORM_AUDIO_OUTPUT_HEADSET: return JW_UI("Headset");
-        case JW_PLATFORM_AUDIO_OUTPUT_HDMI: return "HDMI";
+        case JW_PLATFORM_AUDIO_OUTPUT_HDMI: return JW_UI("TV");
         case JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH: return "Bluetooth";
         case JW_PLATFORM_AUDIO_OUTPUT_USB: return "USB-C";
         default: return JW_UI("Unknown");
