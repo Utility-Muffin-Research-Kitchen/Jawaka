@@ -864,8 +864,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
 /* On mainline, mmcblk numbering varies by boot order, so locate the second
    slot's card by its SD controller path. */
 #define JW_XYLEM_SECONDARY_MOUNT "/roms"
-#define JW_XYLEM_SECONDARY_GLOB \
-    "/sys/bus/platform/devices/%s/mmc_host/mmc*/mmc*:*/block/mmcblk*/mmcblk*p1"
+#define JW_XYLEM_SECONDARY_SLOT "/sys/bus/platform/devices/%s/mmc_host"
 
 /* ── Launcher ready ─────────────────────────────────────────────────────── */
 
@@ -969,31 +968,72 @@ const char *jw_mlp1_xylem_secondary_mount(void) {
     return path && path[0] == '/' ? path : JW_XYLEM_SECONDARY_MOUNT;
 }
 
-bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size) {
-    bool found = false;
-    char pattern[160];
-    snprintf(pattern, sizeof(pattern), JW_XYLEM_SECONDARY_GLOB,
-             jw_xylem_board_current()->secondary_mmc);
-    glob_t g;
-    if (glob(pattern, 0, NULL, &g) == 0) {
-        for (size_t i = 0; i < g.gl_pathc && !found; i++) {
-            const char *name = strrchr(g.gl_pathv[i], '/');
-            char dev[64];
-            if (!name || (size_t)snprintf(dev, sizeof(dev), "/dev%s", name) >= sizeof(dev) ||
-                access(dev, F_OK) != 0) {
-                continue;
-            }
-            if (out && out_size > 0) {
-                snprintf(out, out_size, "%s", dev);
-            }
-            found = true;
-        }
-        globfree(&g);
+/* Whether the disk's sysfs folder holds a partition of it. */
+static bool jw__xylem_disk_has_partitions(const char *disk_path, const char *disk) {
+    char pattern[PATH_MAX];
+    if (snprintf(pattern, sizeof(pattern), "%s/%sp[0-9]*", disk_path, disk) >=
+        (int)sizeof(pattern)) {
+        return false;
     }
-    if (!found && out && out_size > 0) {
+    glob_t g;
+    if (glob(pattern, GLOB_NOSORT, NULL, &g) != 0) {
+        return false;
+    }
+    globfree(&g);
+    return true;
+}
+
+bool jw_mlp1_xylem_slot_block(const char *slot_dir, const char *dev_dir,
+                              char *out, size_t out_size) {
+    bool found = false;
+    char pattern[PATH_MAX];
+    if (out && out_size > 0) {
         out[0] = '\0';
     }
+    if (snprintf(pattern, sizeof(pattern), "%s/mmc*/mmc*:*/block/mmcblk*", slot_dir) >=
+        (int)sizeof(pattern)) {
+        return false;
+    }
+    glob_t g;
+    if (glob(pattern, 0, NULL, &g) != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < g.gl_pathc && !found; i++) {
+        const char *slash = strrchr(g.gl_pathv[i], '/');
+        const char *disk = slash ? slash + 1 : g.gl_pathv[i];
+        char path[PATH_MAX];
+        if (snprintf(path, sizeof(path), "%s/%sp1", g.gl_pathv[i], disk) >=
+            (int)sizeof(path)) {
+            continue;
+        }
+        bool first = access(path, F_OK) == 0;
+        /* No partitions: the whole card is one volume, as a computer can
+           format it and stock mounts it. Seen in the moment before the kernel
+           has read a card's partition table too, but then mounting it fails,
+           since its first sector is no volume, and the card's event mounts it
+           again. */
+        if (!first && jw__xylem_disk_has_partitions(g.gl_pathv[i], disk)) {
+            continue;
+        }
+        if (snprintf(path, sizeof(path), "%s/%s%s", dev_dir, disk, first ? "p1" : "") >=
+                (int)sizeof(path) ||
+            access(path, F_OK) != 0) {
+            continue;
+        }
+        if (out && out_size > 0) {
+            snprintf(out, out_size, "%s", path);
+        }
+        found = true;
+    }
+    globfree(&g);
     return found;
+}
+
+bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size) {
+    char slot[160];
+    snprintf(slot, sizeof(slot), JW_XYLEM_SECONDARY_SLOT,
+             jw_xylem_board_current()->secondary_mmc);
+    return jw_mlp1_xylem_slot_block(slot, "/dev", out, out_size);
 }
 
 bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t device_size) {
