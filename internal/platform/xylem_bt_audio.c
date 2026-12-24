@@ -25,6 +25,8 @@ extern char **environ;
 #endif
 #define JW_XYLEM_BT_SINK_PREFIX "bluez_sink."
 #define JW_XYLEM_BT_SINK_MAX 160
+/* Sinks the OS adds for an output that comes and goes: never the board's. */
+#define JW_XYLEM_GUEST_SINK "leaf_usb"
 #define JW_XYLEM_PACTL_TIMEOUT_MS 1500
 #ifndef JW_XYLEM_BT_ADAPTER_CHECK_MS
 #define JW_XYLEM_BT_ADAPTER_CHECK_MS 1000
@@ -157,7 +159,8 @@ static int jw__bta_sinks(char *headset, char *board, size_t size) {
         /* The newest headset is listed last. */
         if (bluez && headset) {
             snprintf(headset, size, "%s", name);
-        } else if (!bluez && board && !board[0] && strcmp(name, "auto_null") != 0) {
+        } else if (!bluez && board && !board[0] && strcmp(name, "auto_null") != 0 &&
+                   strcmp(name, JW_XYLEM_GUEST_SINK) != 0) {
             snprintf(board, size, "%s", name);
         }
     }
