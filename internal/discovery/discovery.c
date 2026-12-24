@@ -1477,7 +1477,7 @@ static bool jw__xylem_json_names_left_out(const char *path, const char *key) {
     return left_out;
 }
 
-/* Flycastrophe-pak and Yabadabadoo-pak omit "id" in pak.json, so folder names
+/* Flycastrophe, Yabadabadoo and New Card omit "id" in pak.json, so folder names
    are needed as a third match alongside pak.json "id" and .pakrat-commit
    "store_id" when a card is copied from 0.14 without commit metadata. */
 static bool jw__xylem_left_out_pak_dir_name(const char *entry_name) {
@@ -1485,6 +1485,7 @@ static bool jw__xylem_left_out_pak_dir_name(const char *entry_name) {
         "Flycastrophe.pak",
         "DSperate.pak",
         "Yabadabadoo.pak",
+        "NewCard.pak",
     };
     if (!entry_name) {
         return false;
@@ -1856,8 +1857,8 @@ static bool jw__load_pak_manifest(const char *pak_abs,
    the card from stock or Beta 1: the library does not show it, since it either
    cannot run here or ships built into Leaf 1.0. It is known by its own id, by
    the store id Pak Rat installed it under (its commit marker or install
-   record), by folder name for the built-in emulators whose paks omit an id,
-   and for older stock PortMaster releases by name. A pak made for xylem
+   record), by folder name for the paks that omit an id, and for older stock
+   PortMaster releases by name. A pak made for xylem
    (<board>-xylem) is never one of them. */
 static bool jw__xylem_pak_left_out(jw_scan_tx *tx,
                                    const jw_storage_source *source,

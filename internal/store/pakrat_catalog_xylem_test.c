@@ -43,6 +43,7 @@ static const char *catalog =
     "\"apps\":["
       APP("org.umrk.discoboy", "Disco Boy", PACKAGE("mlp1", "DiscoBoy.pak")) ","
       APP("org.umrk.videofromhell", "Video From Hell", PACKAGE("mlp1", "VideoFromHell.pak")) ","
+      APP("org.umrk.newcard", "New Card", PACKAGE("mlp1", "NewCard.pak")) ","
       APP("org.umrk.portmaster", "PortMaster", PACKAGE("mlp1", "PortMaster.pak")) ","
       APP("org.umrk.portmaster-xylem", "PortMaster",
           PACKAGE("rgdsplus-xylem", "PortMaster.pak") "," PACKAGE("mlp1-xylem", "PortMaster.pak"))
@@ -121,6 +122,7 @@ int main(void) {
     const char *portmaster = "org.umrk.portmaster";
     const char *xylem = "org.umrk.portmaster-xylem";
     const char *video = "org.umrk.videofromhell";
+    const char *newcard = "org.umrk.newcard";
     const char *flycastrophe = "org.helaas.flycastrophe";
     const char *dsperate = "org.umrk.dsperate";
     const char *yabadabadoo = "org.umrk.yabadabadoo";
@@ -135,6 +137,7 @@ int main(void) {
     assert(find_selected(out, count, keepcore));
     assert(count == 3);
     assert(!find_selected(out, count, video));
+    assert(!find_selected(out, count, newcard));
     assert(!find_selected(out, count, portmaster));
     assert(!find_selected(out, count, flycastrophe));
     assert(!find_selected(out, count, dsperate));
@@ -143,6 +146,7 @@ int main(void) {
     check_xylem_package(find_selected(out, count, keepcore), "mlp1", "mlp1/KeepCore.pak");
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", portmaster, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", video, "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", newcard, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", flycastrophe, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", dsperate, "0.3.3", &exact) == 1);
     assert(jw_pakrat_catalog_find_exact(catalog, "mlp1", yabadabadoo, "0.3.3", &exact) == 1);
