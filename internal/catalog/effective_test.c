@@ -926,6 +926,22 @@ static void test_remembered_program_hashes(void) {
     /* The name depends on the content alone, however the hash was come by. */
     refresh_as(SCAN, contributors, first);
     check(exists(hashes), "a refresh remembers the hash of a large core");
+
+    /* The stamp's info hash comes from the release and pak files, so it has to
+       be the hash of the tree that was published from them. */
+    char info_sha256[65] = "";
+    char want[128];
+    path_of(path, sizeof(path), "%s/%s/info", catalog_dir, first);
+    check(jw_catalog_tree_sha256(path, info_sha256) == 0 &&
+              strcmp(info_sha256, INFO_TREE_SHA256) != 0,
+          "the published info tree has the pak's file");
+    path_of(path, sizeof(path), "%s/%s/stamp.json", catalog_dir, first);
+    const char *stamp = read_text(path);
+    const char *output = stamp ? strstr(stamp, "\"output\":{") : NULL;
+    path_of(want, sizeof(want), "\"info_sha256\":\"%s\"", info_sha256);
+    check(output && strstr(output, want) != NULL,
+          "the stamp has the published info tree's hash");
+
     refresh_as(STARTUP, contributors, got);
     check_str(got, first, "a remembered hash gives the same generation");
     unlink(hashes);

@@ -222,12 +222,7 @@ static int jw_cat__rmtree(const char *path, int depth) {
 }
 
 /* --------------------------------------------------------------------------
-   Relative-path collection, sorted in BYTE order.
-
-   Not alphasort(): that sorts with strcoll(), which is locale-dependent, so
-   the same directory could hash differently on two devices with different
-   locales. The digest has to be locale-independent or the producer and the
-   readers can disagree about which generation is current.
+   Relative-path collection
    -------------------------------------------------------------------------- */
 
 typedef struct {
@@ -265,12 +260,6 @@ static int jw_cat__paths_push(jw_cat_path_list *list, const char *value) {
     }
     list->items[list->count++] = copy;
     return 0;
-}
-
-static int jw_cat__path_cmp(const void *a, const void *b) {
-    const char *const *left = a;
-    const char *const *right = b;
-    return strcmp(*left, *right);
 }
 
 static int jw_cat__collect(const char *root, const char *prefix,
@@ -344,48 +333,130 @@ static void jw_cat__store_be64(unsigned char out[8], uint64_t value) {
     }
 }
 
+/* An info tree as it will be in a generation: each relative path with the
+   file its bytes come from. Hashing this gives the hash of the copy without
+   writing one to the card. */
+typedef struct {
+    char *rel;
+    char *source;
+} jw_cat_tree_file;
+
+typedef struct {
+    jw_cat_tree_file *items;
+    size_t count;
+    size_t capacity;
+} jw_cat_tree;
+
+static void jw_cat__tree_free(jw_cat_tree *tree) {
+    for (size_t i = 0; i < tree->count; i++) {
+        free(tree->items[i].rel);
+        free(tree->items[i].source);
+    }
+    free(tree->items);
+    memset(tree, 0, sizeof(*tree));
+}
+
+/* A later source for the same path replaces the earlier one, as a copy over
+   it would. */
+static int jw_cat__tree_put(jw_cat_tree *tree, const char *rel, const char *source) {
+    char *source_copy = strdup(source);
+    if (!source_copy) {
+        return -1;
+    }
+    for (size_t i = 0; i < tree->count; i++) {
+        if (strcmp(tree->items[i].rel, rel) == 0) {
+            free(tree->items[i].source);
+            tree->items[i].source = source_copy;
+            return 0;
+        }
+    }
+    if (tree->count == tree->capacity) {
+        size_t capacity = tree->capacity ? tree->capacity * 2u : 64u;
+        jw_cat_tree_file *items = realloc(tree->items, capacity * sizeof(*items));
+        if (!items) {
+            free(source_copy);
+            return -1;
+        }
+        tree->items = items;
+        tree->capacity = capacity;
+    }
+    char *rel_copy = strdup(rel);
+    if (!rel_copy) {
+        free(source_copy);
+        return -1;
+    }
+    tree->items[tree->count].rel = rel_copy;
+    tree->items[tree->count].source = source_copy;
+    tree->count++;
+    return 0;
+}
+
+/* Every regular file under `dir`. A missing directory adds nothing. */
+static int jw_cat__tree_put_dir(jw_cat_tree *tree, const char *dir) {
+    if (!jw_cat__is_dir(dir)) {
+        return 0;
+    }
+    jw_cat_path_list paths = {0};
+    int rc = jw_cat__collect(dir, "", &paths, 0);
+    for (size_t i = 0; i < paths.count && rc == 0; i++) {
+        char full[PATH_MAX];
+        rc = jw_cat__join(full, sizeof(full), dir, paths.items[i]);
+        if (rc == 0) {
+            rc = jw_cat__tree_put(tree, paths.items[i], full);
+        }
+    }
+    jw_cat__paths_free(&paths);
+    return rc;
+}
+
+/* BYTE order, not alphasort(): that sorts with strcoll(), which is
+   locale-dependent, so the same directory could hash differently on two
+   devices with different locales. The digest has to be locale-independent or
+   the producer and the readers can disagree about which generation is
+   current. */
+static int jw_cat__tree_file_cmp(const void *left, const void *right) {
+    const jw_cat_tree_file *a = left;
+    const jw_cat_tree_file *b = right;
+    return strcmp(a->rel, b->rel);
+}
+
+static int jw_cat__tree_sha256(jw_cat_tree *tree, char out_hex[65]) {
+    jw_sha256_ctx ctx;
+    jw_sha256_init(&ctx);
+    if (tree->count > 1u) {
+        qsort(tree->items, tree->count, sizeof(*tree->items), jw_cat__tree_file_cmp);
+    }
+    for (size_t i = 0; i < tree->count; i++) {
+        size_t len = 0;
+        char *data = jw_cat__read_file(tree->items[i].source, &len);
+        if (!data) {
+            return -1;
+        }
+        unsigned char len_be[8];
+        jw_cat__store_be64(len_be, (uint64_t)len);
+        jw_sha256_update(&ctx, tree->items[i].rel, strlen(tree->items[i].rel));
+        jw_sha256_update(&ctx, "\0", 1u);
+        jw_sha256_update(&ctx, len_be, sizeof(len_be));
+        if (len > 0) {
+            jw_sha256_update(&ctx, data, len);
+        }
+        free(data);
+    }
+    jw_sha256_final_hex(&ctx, out_hex);
+    return 0;
+}
+
 int jw_catalog_tree_sha256(const char *dir, char out_hex[65]) {
     if (!out_hex) {
         return -1;
     }
-    jw_sha256_ctx ctx;
-    jw_sha256_init(&ctx);
-
-    if (jw_cat__is_dir(dir)) {
-        jw_cat_path_list paths = {0};
-        if (jw_cat__collect(dir, "", &paths, 0) != 0) {
-            jw_cat__paths_free(&paths);
-            return -1;
-        }
-        qsort(paths.items, paths.count, sizeof(*paths.items), jw_cat__path_cmp);
-
-        for (size_t i = 0; i < paths.count; i++) {
-            char full[PATH_MAX];
-            if (jw_cat__join(full, sizeof(full), dir, paths.items[i]) != 0) {
-                jw_cat__paths_free(&paths);
-                return -1;
-            }
-            size_t len = 0;
-            char *data = jw_cat__read_file(full, &len);
-            if (!data) {
-                jw_cat__paths_free(&paths);
-                return -1;
-            }
-            unsigned char len_be[8];
-            jw_cat__store_be64(len_be, (uint64_t)len);
-            jw_sha256_update(&ctx, paths.items[i], strlen(paths.items[i]));
-            jw_sha256_update(&ctx, "\0", 1u);
-            jw_sha256_update(&ctx, len_be, sizeof(len_be));
-            if (len > 0) {
-                jw_sha256_update(&ctx, data, len);
-            }
-            free(data);
-        }
-        jw_cat__paths_free(&paths);
+    jw_cat_tree tree = {0};
+    int rc = jw_cat__tree_put_dir(&tree, dir);
+    if (rc == 0) {
+        rc = jw_cat__tree_sha256(&tree, out_hex);
     }
-
-    jw_sha256_final_hex(&ctx, out_hex);
-    return 0;
+    jw_cat__tree_free(&tree);
+    return rc;
 }
 
 /* --------------------------------------------------------------------------
@@ -978,39 +1049,21 @@ static const char *jw_cat__classify_mismatch(const char *catalog_dir,
 }
 
 
-static int jw_cat__copy_tree(const char *src, const char *dst) {
-    if (jw_cat__mkdir_p(dst) != 0) {
-        return -1;
-    }
-    if (!jw_cat__is_dir(src)) {
-        return 0; /* nothing to materialize; hashes as empty */
-    }
-    jw_cat_path_list paths = {0};
-    if (jw_cat__collect(src, "", &paths, 0) != 0) {
-        jw_cat__paths_free(&paths);
-        return -1;
-    }
-    int rc = 0;
-    for (size_t i = 0; i < paths.count && rc == 0; i++) {
-        char src_path[PATH_MAX];
+static int jw_cat__tree_copy(const jw_cat_tree *tree, const char *dst) {
+    int rc = jw_cat__mkdir_p(dst);
+    for (size_t i = 0; i < tree->count && rc == 0; i++) {
         char dst_path[PATH_MAX];
-        if (jw_cat__join(src_path, sizeof(src_path), src, paths.items[i]) != 0 ||
-            jw_cat__join(dst_path, sizeof(dst_path), dst, paths.items[i]) != 0) {
-            rc = -1;
-            break;
+        if (jw_cat__join(dst_path, sizeof(dst_path), dst, tree->items[i].rel) != 0) {
+            return -1;
         }
         char *slash = strrchr(dst_path, '/');
-        if (slash) {
-            *slash = '\0';
-            if (jw_cat__mkdir_p(dst_path) != 0) {
-                rc = -1;
-                break;
-            }
-            *slash = '/';
+        *slash = '\0';
+        rc = jw_cat__mkdir_p(dst_path);
+        *slash = '/';
+        if (rc == 0) {
+            rc = jw_cat__copy_file(tree->items[i].source, dst_path);
         }
-        rc = jw_cat__copy_file(src_path, dst_path);
     }
-    jw_cat__paths_free(&paths);
     return rc;
 }
 
@@ -1029,15 +1082,19 @@ static const cJSON *jw_cat__contributor_for_provider(const cJSON *contributors,
 
 /* RetroArch accepts one info directory. Start with the release tree, then
    add only .info files belonging to cores that survived the namespace merge.
-   The merge already owns basename collision handling. */
-static int jw_cat__materialize_info(const char *release_info,
-                                    const cJSON *contributors,
-                                    const char *cores_output,
-                                    const char *dst) {
-    if (jw_cat__copy_tree(release_info, dst) != 0) {
+   The merge already owns basename collision handling. Without contributors
+   it is the release tree. */
+static int jw_cat__info_tree(jw_cat_tree *tree,
+                             const char *release_info,
+                             const cJSON *contributors,
+                             const char *cores_output) {
+    if (jw_cat__tree_put_dir(tree, release_info) != 0) {
         return -1;
     }
-    cJSON *doc = cores_output ? cJSON_Parse(cores_output) : NULL;
+    if (!cores_output) {
+        return 0;
+    }
+    cJSON *doc = cJSON_Parse(cores_output);
     const cJSON *cores = doc ? cJSON_GetObjectItemCaseSensitive(doc, "cores") : NULL;
     if (!cJSON_IsArray(cores)) {
         cJSON_Delete(doc);
@@ -1057,50 +1114,15 @@ static int jw_cat__materialize_info(const char *release_info,
         const char *pak_dir = jw_cat__json_text(contributor, "pak_dir");
         const char *base = strrchr(info_name, '/');
         base = base ? base + 1 : info_name;
-        char src[PATH_MAX];
-        char target[PATH_MAX];
+        char source[PATH_MAX];
         if (!pak_dir[0] || !base[0] ||
-            jw_cat__join(src, sizeof(src), pak_dir, info_name) != 0 ||
-            jw_cat__join(target, sizeof(target), dst, base) != 0 ||
-            jw_cat__copy_file(src, target) != 0) {
+            jw_cat__join(source, sizeof(source), pak_dir, info_name) != 0 ||
+            jw_cat__tree_put(tree, base, source) != 0) {
             rc = -1;
             break;
         }
     }
     cJSON_Delete(doc);
-    return rc;
-}
-
-static int jw_cat__merged_info_hash(const char *catalog_dir,
-                                    const char *release_info,
-                                    const cJSON *contributors,
-                                    const char *cores_output,
-                                    char out_hex[65]) {
-    char scratch[PATH_MAX];
-    int created = 0;
-    for (unsigned attempt = 0; attempt < 64u && !created; attempt++) {
-        int written = snprintf(scratch, sizeof(scratch), "%s/tmp-info-%ld-%u",
-                               catalog_dir, (long)getpid(), attempt);
-        if (written < 0 || (size_t)written >= sizeof(scratch)) {
-            break;
-        }
-        if (mkdir(scratch, 0755) == 0) {
-            created = 1;
-        } else if (errno != EEXIST) {
-            break;
-        }
-    }
-    if (!created) {
-        return -1;
-    }
-    int rc = jw_cat__materialize_info(release_info, contributors,
-                                      cores_output, scratch);
-    if (rc == 0) {
-        rc = jw_catalog_tree_sha256(scratch, out_hex);
-    }
-    if (jw_cat__rmtree(scratch, 0) != 0) {
-        rc = -1;
-    }
     return rc;
 }
 
@@ -1716,15 +1738,19 @@ static int jw_cat__refresh(const char *sdcard_root,
                           stamp.output.systems_sha256);
         jw_sha256_buf_hex(cores_output, cores_output_size,
                           stamp.output.cores_sha256);
-        if (jw_cat__merged_info_hash(catalog_dir, info_dir, contributors,
-                                     cores_output,
-                                     stamp.output.info_sha256) != 0) {
+        jw_cat_tree info = {0};
+        int info_rc = jw_cat__info_tree(&info, info_dir, contributors, cores_output);
+        if (info_rc == 0) {
+            info_rc = jw_cat__tree_sha256(&info, stamp.output.info_sha256);
+        }
+        jw_cat__tree_free(&info);
+        if (info_rc != 0) {
             free(systems_output);
             free(cores_output);
             cJSON_Delete(merge_diagnostics);
             jw_cat__invalidate_selector(catalog_dir);
             jw_cat__write_diagnostics(catalog_dir, "compile-failed",
-                                      "could not materialize merged core info");
+                                      "could not read merged core info");
             jw_cat__set(reason, reason_size, "compile-failed");
             return 1;
         }
@@ -1906,10 +1932,12 @@ static int jw_cat__refresh(const char *sdcard_root,
                  : jw_cat__copy_file(cores_path, tmp_cores);
     }
     if (rc == 0) {
-        rc = contributor_count > 0
-                 ? jw_cat__materialize_info(info_dir, contributors,
-                                            cores_output, tmp_info)
-                 : jw_cat__copy_tree(info_dir, tmp_info);
+        jw_cat_tree info = {0};
+        rc = jw_cat__info_tree(&info, info_dir, contributors, cores_output);
+        if (rc == 0) {
+            rc = jw_cat__tree_copy(&info, tmp_info);
+        }
+        jw_cat__tree_free(&info);
     }
     if (rc == 0) {
         rc = jw_cat__write_file(tmp_stamp, canonical, canonical_len);
