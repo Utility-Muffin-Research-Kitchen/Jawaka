@@ -1703,6 +1703,7 @@ static int jw__content_sort(cJSON *array) {
 }
 
 int jw_discovery_catalog_refresh(const char *sdcard_root,
+                                 bool at_startup,
                                  char *generation,
                                  size_t generation_size,
                                  char *reason,
@@ -1747,7 +1748,8 @@ int jw_discovery_catalog_refresh(const char *sdcard_root,
     char defaults_dir[PATH_MAX];
     int rc = -1;
     if (jw_ra_release_defaults_dir(sdcard_root, defaults_dir, sizeof(defaults_dir)) == 0) {
-        rc = jw_catalog_refresh_with_contributors(
+        rc = (at_startup ? jw_catalog_refresh_at_startup
+                         : jw_catalog_refresh_with_contributors)(
             sdcard_root, defaults_dir, contributors, diagnostics,
             generation, generation_size, reason, reason_size);
     } else {
@@ -2342,7 +2344,7 @@ int jw_scan_library(sqlite3 *db, const char *sdcard_root, jw_scan_result *out) {
     char generation[JW_CAT_GEN_NAME_MAX] = "";
     char refresh_reason[JW_CAT_REASON_MAX] = "";
     int refresh_rc = jw_discovery_catalog_refresh(
-        sdcard_root, generation, sizeof(generation),
+        sdcard_root, false, generation, sizeof(generation),
         refresh_reason, sizeof(refresh_reason));
     if (refresh_rc == 0) {
         fprintf(stderr, "Content catalog: %s %s (scan)\n",

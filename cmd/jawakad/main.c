@@ -4402,24 +4402,25 @@ fail:
     return -1;
 }
 
-/* CAT-1: publish the effective catalog. Full provenance validation lives
-   here and ONLY here -- readers do structural validation per load and never
-   rehash a catalog input on a request path.
-   See umrk-workspace/plans/pak-rat/content-paks-contract.md#cat-1. */
-static void jw__catalog_refresh(const char *sdcard_root, const char *when) {
+/* CAT-1: publish the effective catalog at startup. Readers do structural
+   validation per load and never rehash a catalog input on a request path.
+   The launcher waits for this one, so it doesn't read unchanged large
+   programs again; the scan that follows every start does.
+   See leaf-contracts/docs/content-paks.md, CAT-1. */
+static void jw__catalog_refresh_at_startup(const char *sdcard_root) {
     char generation[JW_CAT_GEN_NAME_MAX] = "";
     char reason[JW_CAT_REASON_MAX] = "";
-    int rc = jw_discovery_catalog_refresh(sdcard_root, generation,
+    int rc = jw_discovery_catalog_refresh(sdcard_root, true, generation,
                                           sizeof(generation), reason,
                                           sizeof(reason));
     if (rc == 0) {
-        jw_log_info("catalog: %s %s (%s)", reason, generation, when);
+        jw_log_info("catalog: %s %s (startup)", reason, generation);
     } else {
         /* Loud on purpose. Running on release defaults is correct and safe,
            but it means a content pak silently does nothing, and the only
            other place that says so is diagnostics.json. */
-        jw_log_warn("catalog: running on release defaults reason=%s (%s)",
-                    reason[0] ? reason : "unknown", when);
+        jw_log_warn("catalog: running on release defaults reason=%s (startup)",
+                    reason[0] ? reason : "unknown");
     }
 }
 
@@ -4435,7 +4436,7 @@ static void jw__catalog_init(jw_daemon_state *state) {
         jw_log_info("catalog: removed %zu abandoned temp director%s",
                     removed, removed == 1 ? "y" : "ies");
     }
-    jw__catalog_refresh(state->sdcard_root, "startup");
+    jw__catalog_refresh_at_startup(state->sdcard_root);
 }
 
 static void jw__scan_job_init(jw_daemon_state *state) {
