@@ -16,12 +16,15 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef PATH_MAX
@@ -842,6 +845,176 @@ static void test_frontend_declared_file(void) {
     cJSON_Delete(contributors);
 }
 
+/* A file of `size` bytes that differs from its siblings only in the middle,
+   with a time stamp of our choosing: what a same-size replacement that kept
+   its mtime looks like. */
+static void write_sized(const char *path, size_t size, char middle, time_t mtime) {
+    char *data = calloc(1u, size);
+    FILE *f = fopen(path, "wb");
+    if (data && f) {
+        data[size / 2u] = middle;
+        check(fwrite(data, 1u, size, f) == size, "fixture file is written");
+    }
+    if (f) {
+        fclose(f);
+    }
+    free(data);
+    struct timespec times[2] = {{.tv_sec = mtime}, {.tv_sec = mtime}};
+    check(utimensat(AT_FDCWD, path, times, 0) == 0, "fixture mtime is set");
+}
+
+/* Refreshes as a daemon start or as a scan does; `out` gets the generation. */
+static void refresh_as(bool startup, const cJSON *contributors,
+                       char out[JW_CAT_GEN_NAME_MAX]) {
+    char reason[JW_CAT_REASON_MAX];
+    int rc = (startup ? jw_catalog_refresh_at_startup
+                      : jw_catalog_refresh_with_contributors)(
+        sandbox, defaults_dir, contributors, NULL, out, JW_CAT_GEN_NAME_MAX,
+        reason, sizeof(reason));
+    check(rc == 0, startup ? "startup refresh publishes" : "scan refresh publishes");
+}
+
+static void test_remembered_program_hashes(void) {
+    enum { SCAN = 0, STARTUP = 1 };
+    const size_t big = 1536u * 1024u;
+    const time_t stamped = 1700000000;
+
+    rm_rf(sandbox);
+    mkdir_p(sandbox);
+    seed_release("{\"platform\":\"mac\",\"systems\":[]}",
+                 "{\"platform\":\"mac\",\"cores\":[]}");
+    seed_release_id("2026-08-28-gtest001");
+
+    char pak_dir[DERIVED_MAX];
+    char path[PATH_MAX];
+    char core[PATH_MAX];
+    char icon[PATH_MAX];
+    char hashes[PATH_MAX];
+    path_of(pak_dir, sizeof(pak_dir), "%s/Big.pak", sandbox);
+    path_of(path, sizeof(path), "%s/cores", pak_dir);
+    mkdir_p(path);
+    path_of(path, sizeof(path), "%s/big.info", pak_dir);
+    write_text(path, "info");
+    path_of(core, sizeof(core), "%s/cores/big_libretro.so", pak_dir);
+    path_of(icon, sizeof(icon), "%s/icon.png", pak_dir);
+    path_of(hashes, sizeof(hashes), "%s/program-hashes.json", catalog_dir);
+    write_sized(core, big, 'a', stamped);
+    write_sized(icon, big, 'a', stamped);
+
+    char json[8192];
+    snprintf(json, sizeof(json),
+             "[{\"provider\":\"mlp1/Big.pak\",\"source_id\":\"primary\","
+             "\"pak_version\":\"1.0.0\",\"pak_dir\":\"%s\","
+             "\"provides\":{\"schema\":1,\"systems\":[{"
+             "\"id\":\"BIG\",\"name\":\"Big\",\"patterns\":[\"BIG\"],"
+             "\"extensions\":[\"big\"],\"rom_root\":\"Roms/BIG\","
+             "\"image_root\":\"Images/BIG\",\"default_core\":\"big\","
+             "\"alternate_cores\":[],\"icon_flat\":\"icon.png\"}],"
+             "\"cores\":[{\"id\":\"big\",\"display_name\":\"Big\","
+             "\"type\":\"retroarch\",\"libretro_name\":\"big\","
+             "\"file_name\":\"cores/big_libretro.so\","
+             "\"info_name\":\"big.info\",\"config_folder\":\"Big\"}],"
+             "\"system_extensions\":[]}}]",
+             pak_dir);
+    cJSON *contributors = cJSON_Parse(json);
+    check(contributors != NULL, "big contributor fixture parses");
+
+    char first[JW_CAT_GEN_NAME_MAX];
+    char second[JW_CAT_GEN_NAME_MAX];
+    char got[JW_CAT_GEN_NAME_MAX];
+
+    /* The name depends on the content alone, however the hash was come by. */
+    refresh_as(SCAN, contributors, first);
+    check(exists(hashes), "a refresh remembers the hash of a large core");
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "a remembered hash gives the same generation");
+    unlink(hashes);
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "a start without remembered hashes reads the core");
+    check(exists(hashes), "that start remembers the hash");
+
+    /* Nothing new, nothing written: the file is replaced by a rename, which
+       would show as another inode. */
+    struct stat before;
+    struct stat after;
+    check(stat(hashes, &before) == 0, "remembered hashes can be read");
+    path_of(path, sizeof(path), "%s/holds-the-inode", catalog_dir);
+    check(link(hashes, path) == 0, "remembered hashes are held");
+    refresh_as(STARTUP, contributors, got);
+    refresh_as(SCAN, contributors, got);
+    check(stat(hashes, &after) == 0 && before.st_ino == after.st_ino,
+          "unchanged hashes are not written again");
+    unlink(path);
+
+    /* The case size and mtime can't tell apart. The start may miss it; the
+       scan after it may not, and the next start has to know. */
+    write_sized(core, big, 'b', stamped);
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "a start trusts an unchanged size and mtime");
+    refresh_as(SCAN, contributors, second);
+    check(strcmp(second, first) != 0,
+          "a scan sees new bytes behind the same size and mtime");
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, second, "the start after that scan has the new hash");
+
+    /* What a start notices by itself. */
+    write_sized(core, big, 'a', stamped + 2);
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "a start reads a core with another mtime");
+    write_sized(core, big + 1u, 'a', stamped + 2);
+    refresh_as(STARTUP, contributors, got);
+    check(strcmp(got, first) != 0 && strcmp(got, second) != 0,
+          "a start reads a core with another size");
+    write_sized(core, big, 'a', stamped);
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "the first core gives the first generation again");
+
+    /* Art shapes what the launcher shows, so its bytes are always read. */
+    write_sized(icon, big, 'b', stamped);
+    refresh_as(STARTUP, contributors, got);
+    check(strcmp(got, first) != 0, "a start reads art of any size");
+    write_sized(icon, big, 'a', stamped);
+
+    /* A small program is cheaper to read than to look up. */
+    write_sized(core, 64u, 'a', stamped);
+    refresh_as(STARTUP, contributors, second);
+    write_sized(core, 64u, 'b', stamped);
+    refresh_as(STARTUP, contributors, got);
+    check(strcmp(got, second) != 0, "a start reads a small core");
+
+    /* A damaged file is no reason to fail, or to believe it. */
+    write_sized(core, big, 'a', stamped);
+    char row[PATH_MAX + 256];
+    const char *const damaged[] = {
+        "", "{\"schema\":1,\"files\":[{\"path\":", "[]",
+        "{\"schema\":2,\"files\":[]}", "{\"schema\":1,\"files\":7}", row,
+    };
+    snprintf(row, sizeof(row),
+             "{\"schema\":1,\"files\":[{\"path\":\"%s\",\"size\":%zu,"
+             "\"mtime\":%lld,\"sha256\":\"%s\"}]}",
+             core, big, (long long)stamped, "tooshort");
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        write_text(hashes, damaged[i]);
+        refresh_as(STARTUP, contributors, got);
+        check_str(got, first, "a damaged hash file is ignored");
+    }
+
+    /* A wrong hash that looks right lasts until the scan. */
+    snprintf(row, sizeof(row),
+             "{\"schema\":1,\"files\":[{\"path\":\"%s\",\"size\":%zu,"
+             "\"mtime\":%lld,\"sha256\":\"%s\"}]}",
+             core, big, (long long)stamped, EMPTY_TREE_SHA256);
+    write_text(hashes, row);
+    refresh_as(STARTUP, contributors, got);
+    check(strcmp(got, first) != 0, "the start used the wrong hash");
+    refresh_as(SCAN, contributors, got);
+    check_str(got, first, "the scan corrects a wrong hash");
+    refresh_as(STARTUP, contributors, got);
+    check_str(got, first, "and the next start uses the corrected one");
+
+    cJSON_Delete(contributors);
+}
+
 int main(void) {
     const char *base = getenv("TMPDIR");
     snprintf(sandbox, sizeof(sandbox), "%s/jw-effective-test-%ld",
@@ -868,6 +1041,7 @@ int main(void) {
     test_compile_failure_diagnostics();
     test_content_scrape_policy();
     test_frontend_declared_file();
+    test_remembered_program_hashes();
 
     rm_rf(sandbox);
     if (failures) {

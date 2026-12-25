@@ -32,6 +32,8 @@
 #define JW_CAT_MAX_TREE_FILES 4096
 #define JW_CAT_MAX_FILE_BYTES (8u * 1024u * 1024u)
 #define JW_CAT_COPY_CHUNK 65536
+/* Below this, hashing a program costs less than remembering its hash. */
+#define JW_CAT_REMEMBER_MIN_BYTES (1024 * 1024)
 
 static void jw_cat__set(char *out, size_t out_size, const char *value) {
     if (out && out_size > 0) {
@@ -1192,9 +1194,163 @@ static int jw_cat__contributor_stamp_cmp(const void *left, const void *right) {
     return strcmp(a->provider, b->provider);
 }
 
+/* --------------------------------------------------------------------------
+   Remembered program hashes
+
+   A content pak's core can be 140 MB, which takes the MLP1 almost three
+   seconds to hash, and the launcher waits for the startup refresh. So the
+   hash of a large program is kept in program-hashes.json, beside the
+   generations, with the size and mtime the file had.
+
+   A matching size and mtime is a hint, never proof. A pak replaced on a
+   computer can keep both (reproducible ZIPs, 2 s FAT time stamps, a wrong
+   clock), and so can a copy that was cut short. That is why:
+
+     - only the startup refresh uses a remembered hash. The refresh of a scan
+       reads every byte, and each daemon start is followed by a scan, so a
+       wrong hint lasts until the launcher has been up for a few seconds;
+     - only programs are remembered: cores, path cores, and frontends. Their
+       bytes name the generation but shape nothing inside it. Art, .info
+       files, and pak.json do, so those are always read.
+
+   The inode and ctime aren't compared: Linux makes up inode numbers on FAT
+   and exFAT at each mount, and neither file system stores a ctime.
+   -------------------------------------------------------------------------- */
+
+typedef struct {
+    cJSON *known;       /* rows of the last refresh; NULL when there are none */
+    cJSON *seen;        /* rows of this one */
+    bool trust_known;
+    bool changed;
+} jw_cat_program_hashes;
+
+static int jw_cat__program_hashes_path(const char *catalog_dir, char *out,
+                                       size_t out_size) {
+    return jw_cat__join(out, out_size, catalog_dir, "program-hashes.json");
+}
+
+static void jw_cat__program_hashes_load(jw_cat_program_hashes *hashes,
+                                        const char *catalog_dir,
+                                        bool trust_known) {
+    memset(hashes, 0, sizeof(*hashes));
+    hashes->trust_known = trust_known;
+    hashes->seen = cJSON_CreateArray();
+    char path[PATH_MAX];
+    size_t len = 0;
+    char *text = jw_cat__program_hashes_path(catalog_dir, path, sizeof(path)) == 0
+                     ? jw_cat__read_file(path, &len) : NULL;
+    cJSON *doc = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    const cJSON *schema = cJSON_GetObjectItemCaseSensitive(doc, "schema");
+    if (cJSON_IsNumber(schema) && schema->valueint == 1) {
+        hashes->known = cJSON_DetachItemFromObjectCaseSensitive(doc, "files");
+    }
+    cJSON_Delete(doc);
+}
+
+static void jw_cat__program_hashes_free(jw_cat_program_hashes *hashes) {
+    cJSON_Delete(hashes->known);
+    cJSON_Delete(hashes->seen);
+    memset(hashes, 0, sizeof(*hashes));
+}
+
+/* Best effort: without the file the next start hashes everything. A scan that
+   finds nothing new leaves it alone, so an ordinary start doesn't write. */
+static void jw_cat__program_hashes_save(jw_cat_program_hashes *hashes,
+                                        const char *catalog_dir) {
+    if (!hashes->changed) {
+        return;
+    }
+    cJSON *doc = cJSON_CreateObject();
+    if (!doc || !cJSON_AddNumberToObject(doc, "schema", 1) ||
+        !cJSON_AddItemToObject(doc, "files", hashes->seen)) {
+        cJSON_Delete(doc);
+        return;
+    }
+    hashes->seen = NULL;
+    size_t len = 0;
+    char *text = jw_catalog_json_canonical(doc, &len);
+    cJSON_Delete(doc);
+    char path[PATH_MAX];
+    char tmp_path[PATH_MAX];
+    if (text && jw_cat__program_hashes_path(catalog_dir, path, sizeof(path)) == 0 &&
+        jw_cat__join(tmp_path, sizeof(tmp_path), catalog_dir,
+                     "program-hashes.tmp") == 0 &&
+        (jw_cat__write_file(tmp_path, text, len) != 0 ||
+         rename(tmp_path, path) != 0)) {
+        unlink(tmp_path);
+    }
+    free(text);
+}
+
+static bool jw_cat__is_sha256_hex(const char *text) {
+    return strlen(text) == 64u && strspn(text, "0123456789abcdef") == 64u;
+}
+
+/* Whole seconds: until it is unmounted, a file just written has a finer mtime
+   than the card keeps. */
+static const char *jw_cat__known_program_hash(const cJSON *rows, const char *path,
+                                              const struct stat *st) {
+    const cJSON *row = NULL;
+    cJSON_ArrayForEach(row, rows) {
+        const cJSON *size = cJSON_GetObjectItemCaseSensitive(row, "size");
+        const cJSON *mtime = cJSON_GetObjectItemCaseSensitive(row, "mtime");
+        const char *sha256 = jw_cat__json_text(row, "sha256");
+        if (strcmp(jw_cat__json_text(row, "path"), path) == 0 &&
+            cJSON_IsNumber(size) && size->valuedouble == (double)st->st_size &&
+            cJSON_IsNumber(mtime) && mtime->valuedouble == (double)st->st_mtime &&
+            jw_cat__is_sha256_hex(sha256)) {
+            return sha256;
+        }
+    }
+    return NULL;
+}
+
+static void jw_cat__remember_program_hash(cJSON *rows, const char *path,
+                                          const struct stat *st,
+                                          const char *sha256) {
+    cJSON *row = cJSON_CreateObject();
+    if (!row || !cJSON_AddStringToObject(row, "path", path) ||
+        !cJSON_AddNumberToObject(row, "size", (double)st->st_size) ||
+        !cJSON_AddNumberToObject(row, "mtime", (double)st->st_mtime) ||
+        !cJSON_AddStringToObject(row, "sha256", sha256) ||
+        !cJSON_AddItemToArray(rows, row)) {
+        cJSON_Delete(row);
+    }
+}
+
+static int jw_cat__program_sha256(jw_cat_program_hashes *hashes, const char *path,
+                                  char out_hex[65]) {
+    char error[128];
+    struct stat st;
+    if (stat(path, &st) != 0 || st.st_size < JW_CAT_REMEMBER_MIN_BYTES) {
+        return jw_sha256_file_hex(path, out_hex, error, sizeof(error));
+    }
+    const char *known = jw_cat__known_program_hash(hashes->known, path, &st);
+    if (known && hashes->trust_known) {
+        snprintf(out_hex, 65u, "%s", known);
+    } else {
+        if (jw_sha256_file_hex(path, out_hex, error, sizeof(error)) != 0) {
+            return -1;
+        }
+        struct stat after;
+        if (stat(path, &after) != 0 || after.st_size != st.st_size ||
+            after.st_mtime != st.st_mtime) {
+            return 0; /* still being written: use the hash, don't keep it */
+        }
+        if (!known || strcmp(known, out_hex) != 0) {
+            hashes->changed = true;
+        }
+    }
+    jw_cat__remember_program_hash(hashes->seen, path, &st, out_hex);
+    return 0;
+}
+
+/* `programs` is NULL for a file whose bytes shape the generation. */
 static int jw_cat__stamp_add_file(jw_cat_contributor_stamp *stamp,
                                   const char *pak_dir,
-                                  const char *rel) {
+                                  const char *rel,
+                                  jw_cat_program_hashes *programs) {
     for (size_t i = 0; i < stamp->file_count; i++) {
         if (strcmp(stamp->files[i].rel, rel) == 0) {
             return 0;
@@ -1212,7 +1368,9 @@ static int jw_cat__stamp_add_file(jw_cat_contributor_stamp *stamp,
     char path[PATH_MAX];
     char error[128];
     if (!file->rel || jw_cat__join(path, sizeof(path), pak_dir, rel) != 0 ||
-        jw_sha256_file_hex(path, file->sha256, error, sizeof(error)) != 0) {
+        (programs ? jw_cat__program_sha256(programs, path, file->sha256)
+                  : jw_sha256_file_hex(path, file->sha256, error,
+                                       sizeof(error))) != 0) {
         free(file->rel);
         file->rel = NULL;
         return -1;
@@ -1223,7 +1381,8 @@ static int jw_cat__stamp_add_file(jw_cat_contributor_stamp *stamp,
 
 static int jw_cat__stamp_declared_files(jw_cat_contributor_stamp *stamp,
                                         const char *pak_dir,
-                                        const cJSON *provides) {
+                                        const cJSON *provides,
+                                        jw_cat_program_hashes *programs) {
     const cJSON *system = NULL;
     cJSON_ArrayForEach(system,
                        cJSON_GetObjectItemCaseSensitive(provides, "systems")) {
@@ -1231,11 +1390,11 @@ static int jw_cat__stamp_declared_files(jw_cat_contributor_stamp *stamp,
         const cJSON *photo = cJSON_GetObjectItemCaseSensitive(system,
                                                                "icon_photographic");
         if (cJSON_IsString(flat) &&
-            jw_cat__stamp_add_file(stamp, pak_dir, flat->valuestring) != 0) {
+            jw_cat__stamp_add_file(stamp, pak_dir, flat->valuestring, NULL) != 0) {
             return -1;
         }
         if (cJSON_IsString(photo) &&
-            jw_cat__stamp_add_file(stamp, pak_dir, photo->valuestring) != 0) {
+            jw_cat__stamp_add_file(stamp, pak_dir, photo->valuestring, NULL) != 0) {
             return -1;
         }
     }
@@ -1245,8 +1404,10 @@ static int jw_cat__stamp_declared_files(jw_cat_contributor_stamp *stamp,
         static const char *const keys[] = {"file_name", "info_name", "path"};
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             const cJSON *path = cJSON_GetObjectItemCaseSensitive(core, keys[i]);
+            bool program = strcmp(keys[i], "info_name") != 0;
             if (cJSON_IsString(path) &&
-                jw_cat__stamp_add_file(stamp, pak_dir, path->valuestring) != 0) {
+                jw_cat__stamp_add_file(stamp, pak_dir, path->valuestring,
+                                       program ? programs : NULL) != 0) {
                 return -1;
             }
         }
@@ -1255,7 +1416,8 @@ static int jw_cat__stamp_declared_files(jw_cat_contributor_stamp *stamp,
         const cJSON *frontend = cJSON_GetObjectItemCaseSensitive(core, "frontend");
         const cJSON *frontend_path = cJSON_GetObjectItemCaseSensitive(frontend, "path");
         if (cJSON_IsString(frontend_path) &&
-            jw_cat__stamp_add_file(stamp, pak_dir, frontend_path->valuestring) != 0) {
+            jw_cat__stamp_add_file(stamp, pak_dir, frontend_path->valuestring,
+                                   programs) != 0) {
             return -1;
         }
     }
@@ -1264,7 +1426,8 @@ static int jw_cat__stamp_declared_files(jw_cat_contributor_stamp *stamp,
 
 static int jw_cat__build_contributor_stamps(jw_cat_stamp *stamp,
                                             const cJSON *contributors,
-                                            const char *systems_output) {
+                                            const char *systems_output,
+                                            jw_cat_program_hashes *programs) {
     int count = cJSON_IsArray(contributors) ? cJSON_GetArraySize(contributors) : 0;
     if (count <= 0) {
         return 0;
@@ -1300,9 +1463,9 @@ static int jw_cat__build_contributor_stamps(jw_cat_stamp *stamp,
         }
         jw_sha256_buf_hex(canonical, canonical_size, out->provides_sha256);
         free(canonical);
-        if (jw_cat__stamp_declared_files(out, pak_dir, provides) != 0 ||
+        if (jw_cat__stamp_declared_files(out, pak_dir, provides, programs) != 0 ||
             (jw_cat__content_scrape_affects(systems, row) &&
-             jw_cat__stamp_add_file(out, pak_dir, "pak.json") != 0)) {
+             jw_cat__stamp_add_file(out, pak_dir, "pak.json", NULL) != 0)) {
             cJSON_Delete(systems_doc);
             return -1;
         }
@@ -1313,8 +1476,8 @@ static int jw_cat__build_contributor_stamps(jw_cat_stamp *stamp,
                                        "wordmark_color_provider"};
             for (int slot = 0; slot < 3; slot++) {
                 if (strcmp(jw_cat__json_text(system, providers[slot]), out->provider)) continue;
-                if (jw_cat__stamp_add_file(out, pak_dir, "pak.json") != 0 ||
-                    jw_cat__stamp_add_file(out, pak_dir, jw_cat__json_text(system, slots[slot])) != 0) {
+                if (jw_cat__stamp_add_file(out, pak_dir, "pak.json", NULL) != 0 ||
+                    jw_cat__stamp_add_file(out, pak_dir, jw_cat__json_text(system, slots[slot]), NULL) != 0) {
                     cJSON_Delete(systems_doc);
                     return -1;
                 }
@@ -1435,14 +1598,15 @@ static int jw_cat__merge_outputs(const char *systems_path,
     return 0;
 }
 
-int jw_catalog_refresh_with_contributors(const char *sdcard_root,
-                                         const char *release_defaults_dir,
-                                         const cJSON *contributors,
-                                         const cJSON *diagnostics,
-                                         char *generation,
-                                         size_t generation_size,
-                                         char *reason,
-                                         size_t reason_size) {
+static int jw_cat__refresh(const char *sdcard_root,
+                           const char *release_defaults_dir,
+                           const cJSON *contributors,
+                           const cJSON *diagnostics,
+                           bool trust_remembered,
+                           char *generation,
+                           size_t generation_size,
+                           char *reason,
+                           size_t reason_size) {
     if (generation && generation_size > 0) {
         generation[0] = '\0';
     }
@@ -1565,8 +1729,15 @@ int jw_catalog_refresh_with_contributors(const char *sdcard_root,
             return 1;
         }
     }
-    if (jw_cat__build_contributor_stamps(&stamp, contributors,
-                                         systems_output) != 0) {
+    jw_cat_program_hashes programs;
+    jw_cat__program_hashes_load(&programs, catalog_dir, trust_remembered);
+    int stamps_rc = jw_cat__build_contributor_stamps(&stamp, contributors,
+                                                     systems_output, &programs);
+    if (stamps_rc == 0) {
+        jw_cat__program_hashes_save(&programs, catalog_dir);
+    }
+    jw_cat__program_hashes_free(&programs);
+    if (stamps_rc != 0) {
         free(systems_output);
         free(cores_output);
         cJSON_Delete(merge_diagnostics);
@@ -1793,6 +1964,32 @@ int jw_catalog_refresh_with_contributors(const char *sdcard_root,
     jw_cat__set(generation, generation_size, gen_name);
     jw_cat__set(reason, reason_size, "published");
     return 0;
+}
+
+int jw_catalog_refresh_with_contributors(const char *sdcard_root,
+                                         const char *release_defaults_dir,
+                                         const cJSON *contributors,
+                                         const cJSON *diagnostics,
+                                         char *generation,
+                                         size_t generation_size,
+                                         char *reason,
+                                         size_t reason_size) {
+    return jw_cat__refresh(sdcard_root, release_defaults_dir, contributors,
+                           diagnostics, false, generation, generation_size,
+                           reason, reason_size);
+}
+
+int jw_catalog_refresh_at_startup(const char *sdcard_root,
+                                  const char *release_defaults_dir,
+                                  const cJSON *contributors,
+                                  const cJSON *diagnostics,
+                                  char *generation,
+                                  size_t generation_size,
+                                  char *reason,
+                                  size_t reason_size) {
+    return jw_cat__refresh(sdcard_root, release_defaults_dir, contributors,
+                           diagnostics, true, generation, generation_size,
+                           reason, reason_size);
 }
 
 int jw_catalog_refresh(const char *sdcard_root,

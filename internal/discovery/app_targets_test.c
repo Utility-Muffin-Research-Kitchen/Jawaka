@@ -231,7 +231,7 @@ static void test_left_out_content_paks(void) {
 
     char generation[128] = "";
     char reason[64] = "";
-    assert(jw_discovery_catalog_refresh(content_primary,
+    assert(jw_discovery_catalog_refresh(content_primary, false,
                                         generation, sizeof(generation),
                                         reason, sizeof(reason)) == 0);
     assert(generation[0] != '\0');
