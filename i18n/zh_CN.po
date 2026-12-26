@@ -396,7 +396,7 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "A restart or power off is already in progress"
-msgstr ""
+msgstr "重启或关机已在进行中"
 
 #: cmd/jawaka-launcher/main.c
 msgid ""
@@ -573,7 +573,7 @@ msgstr "Amiga"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "An app didn't close"
-msgstr ""
+msgstr "有应用未能关闭"
 
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
@@ -723,7 +723,7 @@ msgstr "省电"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Battery low: %d%%"
-msgstr ""
+msgstr "电量过低：%d%%"
 
 #: internal/retroarch/shader_strings.c
 msgid ""
@@ -859,11 +859,11 @@ msgstr "已取消"
 
 #: internal/update/update.c
 msgid "Cannot fetch xylem releases"
-msgstr ""
+msgstr "无法获取 xylem 版本列表"
 
 #: internal/update/update.c
 msgid "Cannot move update download into place"
-msgstr ""
+msgstr "无法将下载的更新移至目标位置"
 
 #: internal/settings/timezones.c
 msgid "Cape Verde"
@@ -972,15 +972,15 @@ msgstr "确认"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer"
-msgstr ""
+msgstr "连接到电脑"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
-msgstr ""
+msgstr "连接到电脑？\n\nLeaf 将关闭并重启为 USB 磁盘，方便你从电脑向存储卡复制游戏。完成后，在电脑上弹出该磁盘，然后按任意键返回 Leaf。"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Connect to power"
-msgstr ""
+msgstr "请连接电源"
 
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
@@ -1020,7 +1020,7 @@ msgstr "无法安装 %s"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't restart as a USB drive"
-msgstr ""
+msgstr "无法重启为 USB 磁盘"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't uninstall %s"
@@ -1357,7 +1357,7 @@ msgstr "主页标签"
 
 #: internal/settings/settings.c
 msgid "Host key"
-msgstr ""
+msgstr "主机密钥"
 
 #: internal/settings/settings.c
 msgid "Hotkey"
@@ -1435,7 +1435,7 @@ msgstr ""
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "It may not have saved everything. Leaf is waiting for it."
-msgstr ""
+msgstr "它可能尚未保存全部内容。Leaf 正在等待其关闭。"
 
 #: internal/settings/timezones.c
 msgid "Japan / Korea"
@@ -1512,7 +1512,7 @@ msgstr "最近游玩"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Last played %s"
-msgstr ""
+msgstr "上次游玩：%s"
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
@@ -1914,11 +1914,11 @@ msgstr "开启（%d fps）"
 
 #: internal/settings/settings.c
 msgid "On, no keys: copy authorized_keys to LEAF"
-msgstr ""
+msgstr "已开启，无密钥：请将 authorized_keys 复制到 LEAF"
 
 #: internal/settings/settings.c
 msgid "On, not running"
-msgstr ""
+msgstr "已开启，未运行"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
@@ -2018,7 +2018,7 @@ msgstr "直接启动"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Play time"
-msgstr ""
+msgstr "游玩时长"
 
 #: internal/launcher/system_names.c
 msgid "PlayStation"
@@ -2030,7 +2030,7 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Played for %s"
-msgstr ""
+msgstr "已游玩 %s"
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -2633,7 +2633,7 @@ msgstr "关机？"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Shutdown paused"
-msgstr ""
+msgstr "关机已暂停"
 
 #: internal/settings/settings.c
 msgid "Signal: %s"
@@ -2689,7 +2689,7 @@ msgstr ""
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Something is still saving to your SD card. Leaf will keep trying."
-msgstr ""
+msgstr "仍有内容正在保存到 SD 卡。Leaf 将继续尝试。"
 
 #: internal/platform/platform_common.c
 msgid "Speaker"
@@ -2871,11 +2871,11 @@ msgstr ""
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to open"
-msgstr ""
+msgstr "轻触打开"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to play"
-msgstr ""
+msgstr "轻触游玩"
 
 #: internal/settings/settings.c
 msgid "Test Sound"
@@ -3125,7 +3125,7 @@ msgstr "请再次打开 Splore"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try again in Settings"
-msgstr ""
+msgstr "请在设置中重试"
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -3141,7 +3141,7 @@ msgstr "请关闭设备并在电脑上检查此卡。"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Turning off"
-msgstr ""
+msgstr "正在关机"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -3186,7 +3186,7 @@ msgstr ""
 
 #: internal/settings/settings.c
 msgid "USB cable"
-msgstr ""
+msgstr "USB 数据线"
 
 #: internal/settings/timezones.c
 msgid "UTC"
@@ -3303,7 +3303,7 @@ msgstr "使用高级选项在 RetroArch 中编辑。"
 
 #: internal/settings/settings.c
 msgid "Use Both Screens"
-msgstr ""
+msgstr "使用双屏"
 
 #: internal/retroarch/shader_strings.c
 msgid "Use only for GBA content."
@@ -3367,19 +3367,19 @@ msgstr ""
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Wi-Fi didn't turn off"
-msgstr ""
+msgstr "Wi-Fi 未能关闭"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Wi-Fi didn't turn on"
-msgstr ""
+msgstr "Wi-Fi 未能开启"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi off failed"
-msgstr ""
+msgstr "关闭 Wi-Fi 失败"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi on failed"
-msgstr ""
+msgstr "开启 Wi-Fi 失败"
 
 #: internal/launcher/system_names.c
 msgid "WonderSwan"
@@ -3569,11 +3569,11 @@ msgstr "字体加载失败"
 
 #: cmd/jawakad/main.c
 msgid "invalid second-screen request"
-msgstr ""
+msgstr "second-screen 请求无效"
 
 #: cmd/jawakad/main.c
 msgid "invalid show-notice request"
-msgstr ""
+msgstr "show-notice 请求无效"
 
 #: cmd/jawaka-menu/main.c
 msgid "just now"
@@ -3617,7 +3617,7 @@ msgstr "此平台不支持刷新率切换"
 
 #: internal/ipc/ipc_client.c
 msgid "screens change failed"
-msgstr ""
+msgstr "切换屏幕失败"
 
 #: internal/settings/storage_ui.c
 msgid "second SD card"
@@ -3633,11 +3633,11 @@ msgstr "有更新"
 
 #: internal/platform/device_mlp1.c
 msgid "switching to both screens"
-msgstr ""
+msgstr "正在切换到双屏"
 
 #: internal/platform/device_mlp1.c
 msgid "switching to one screen"
-msgstr ""
+msgstr "正在切换到单屏"
 
 #: cmd/jawaka-menu/main.c
 msgid "that scope"
@@ -3657,7 +3657,7 @@ msgstr "音量调节失败"
 
 #: internal/update/update.c
 msgid "xylem releases response was not a JSON array"
-msgstr ""
+msgstr "xylem 版本列表的响应不是 JSON 数组"
 
 #: internal/settings/settings.c
 msgid "—"
