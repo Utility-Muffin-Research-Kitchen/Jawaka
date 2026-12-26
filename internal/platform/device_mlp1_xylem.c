@@ -650,9 +650,6 @@ unsigned jw_mlp1_xylem_audio_retry(void) {
        where the sound was before: it may have been chosen by hand. */
     static bool fresh = false;
     static jw_platform_audio_output back_to = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
-    if (!jw_xylem_board_current()->speaker_sink && !s_xylem_own_sink_left) {
-        return 0;
-    }
     if (jw__xylem_pulse_is_new()) {
         jw_log_info("audio: PulseAudio started again");
         if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
@@ -660,10 +657,13 @@ unsigned jw_mlp1_xylem_audio_retry(void) {
         }
         s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
         s_xylem_refused_volume = s_xylem_level;
+        /* It may have kept another output's sink as its default. */
+        s_xylem_own_sink_left = true;
         fresh = true;
         retry_at_ms = 0;
     }
-    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN && !fresh) {
+    if (!fresh && (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN ||
+                   (!jw_xylem_board_current()->speaker_sink && !s_xylem_own_sink_left))) {
         return 0;
     }
     long long now = jw__xylem_monotonic_ms();

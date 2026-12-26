@@ -116,6 +116,25 @@ static void own_sink_again(void) {
     CHECK(events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
     CHECK(strcmp(t_read("default"), BOARD "\n") == 0);
     CHECK(jw_mlp1_xylem_audio_retry() == 0);
+
+    /* PulseAudio starts again with the speaker chosen and the card in, and has
+       kept the card's sink as its default: the board's, at Leaf's level. */
+    t_write("native", "");
+    CHECK(jw_mlp1_xylem_audio_retry() == 0);   /* the first it sees is no new one */
+    t_write("cards", USB_CARD);
+    guest_sinks("3\t" USB);
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_USB);
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER) == 0);
+    jw_mlp1_xylem_level_set(25);
+    t_write("default", USB "\n");
+    t_write("native2", "");
+    CHECK(rename(t_path("native2"), t_path("native")) == 0);
+    CHECK(jw_mlp1_xylem_audio_retry() & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+    CHECK(strcmp(t_read("default"), BOARD "\n") == 0 && t_has("level." BOARD, "25"));
+    t_write("cards", "");
+    guest_sinks(NULL);
+    CHECK(jw_mlp1_xylem_audio_tick() == 0 || strcmp(t_read("default"), BOARD "\n") == 0);
 }
 
 int main(void) {
