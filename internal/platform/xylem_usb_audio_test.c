@@ -32,7 +32,7 @@ static const char fake_pactl[] =
     "s=$2; [ \"$s\" = @DEFAULT_SINK@ ] && s=$(cat $T/default)\n"
     "case \"$1\" in\n"
     "get-default-sink) cat $T/default ;;\n"
-    "set-default-sink) [ -f $T/sinks/$s ] || exit 1; echo $s > $T/default ;;\n"
+    "set-default-sink) [ -f $T/sinks/$2 ] || exit 1; echo $2 > $T/default ;;\n"
     "get-sink-volume) echo \"Volume: front-left: 1 / $(cat $T/sinks/$s)% / 0 dB\" ;;\n"
     "set-sink-volume) [ -f $T/sinks/$s ] || exit 1; echo ${3%\\%} > $T/sinks/$s ;;\n"
     "list) n=0; [ \"$3\" = sinks ] || exit 0\n"
@@ -113,6 +113,25 @@ int main(void) {
     CHECK(jw_mlp1_xylem_audio_outputs() & USB_BIT);
     CHECK(PLAYS_ON("leaf_usb"));
     CHECK(strcmp(t_read("sinks/leaf_usb"), "70\n") == 0);
+
+    /* Out, and the speaker turned down. It comes back after its card, and
+       PulseAudio makes it the default before Leaf looks: at Leaf's level. */
+    t_write("cards", OWN_CARDS USB_CARD("2", "Microphone     "));
+    CHECK(unlink(t_path("snd/pcmC10D0p")) == 0 && unlink(t_path("sinks/leaf_usb")) == 0);
+    t_write("default", "leaf_speaker\n");
+    t_write("log", "");
+    CHECK(tick(100) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(strstr(t_read("log"), "set-default-sink leaf_speaker") != NULL);
+    level(20);
+    t_write("snd/pcmC10D0p", "");
+    t_write("cards", OWN_CARDS USB_CARD("2", "Microphone     ")
+                     "10 [Headset        ]: USB-Audio - Headset\n");
+    (void)tick(30);
+    t_write("sinks/leaf_usb", "100\n");
+    t_write("default", "leaf_usb\n");
+    CHECK(tick(250) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_usb"));
+    CHECK(strcmp(t_read("sinks/leaf_usb"), "20\n") == 0);
 
     /* PulseAudio starts again, and leaf_usb comes a moment after it: back to
        the headset, at the level Leaf has. */

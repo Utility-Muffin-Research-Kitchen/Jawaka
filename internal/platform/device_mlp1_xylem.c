@@ -401,6 +401,13 @@ static int jw__xylem_route_sink(const char *sink) {
     return jw__xylem_shell(cmd);
 }
 
+static void jw__xylem_give_level(int percent) {
+    char cmd[96];
+    snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
+             percent);
+    (void)jw__xylem_shell(cmd);
+}
+
 /* Off the headset, onto the board's sink for this output; on a board with one
    sink, onto that one. */
 static void jw__xylem_leave_bluetooth(jw_platform_audio_output output) {
@@ -433,6 +440,11 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
             return -1;
         }
         usb_warned = false;
+        /* PulseAudio may have made it the default by itself, at the level it
+           last had: full, the first time. */
+        if (s_xylem_route != output && s_xylem_level >= 0) {
+            jw__xylem_give_level(s_xylem_level);
+        }
         s_xylem_route = output;
         return 0;
     }
@@ -532,13 +544,6 @@ void jw_mlp1_xylem_level_set(int percent) {
     s_xylem_level = percent;
 }
 
-static void jw__xylem_give_level(int percent) {
-    char cmd[96];
-    snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
-             percent);
-    (void)jw__xylem_shell(cmd);
-}
-
 /* A USB sound card plugged in or pulled out: route to whatever comes first now. */
 static unsigned jw__xylem_usb_tick(void) {
     static int last_usb = -1;
@@ -551,9 +556,15 @@ static unsigned jw__xylem_usb_tick(void) {
     jw_platform_audio_output target = jw__xylem_desired_output();
     (void)jw_mlp1_xylem_route_audio(target);
     /* Its sink may have gone first: PulseAudio then played on by itself on the
-       next one, at the level that one last had. */
-    if (!usb && s_xylem_level >= 0) {
-        jw__xylem_give_level(s_xylem_level);
+       next one, at the level that one last had. It would also go back to
+       leaf_usb by itself, at the level of now, unless told that this one is the
+       default. */
+    if (!usb) {
+        (void)jw__xylem_shell(JW_XYLEM_PACTL_SH
+                              "pactl set-default-sink \"$(pactl get-default-sink)\" 2>/dev/null");
+        if (s_xylem_level >= 0) {
+            jw__xylem_give_level(s_xylem_level);
+        }
     }
     jw_log_info("audio: USB audio %s, routed to %s",
                 usb ? "connected" : "removed",
