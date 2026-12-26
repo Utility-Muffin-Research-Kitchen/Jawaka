@@ -352,6 +352,48 @@ static bool jw__xylem_usb_audio_present(void) {
     return present;
 }
 
+/* USB-C headphones have no power in a sleep on a board whose one USB port can
+   be a computer's too (the MLP1), and take a few seconds to come back after it:
+   3.5 s for a Logitech G430. PulseAudio plays on the board's own sink
+   meanwhile. Its speaker stays off from before the sleep until they are back,
+   or for JW_XYLEM_USB_BACK_MS after the wake, so that a game doesn't go on out
+   loud. Nothing to do where the mixer doesn't switch the speaker. */
+#ifndef JW_XYLEM_USB_BACK_MS
+#define JW_XYLEM_USB_BACK_MS 5000LL
+#endif
+static bool s_xylem_speaker_held = false;
+static long long s_xylem_speaker_held_until_ms = 0;   /* 0: not awake yet */
+
+static void jw__xylem_hold_speaker(void) {
+    const jw_xylem_board *board = jw_xylem_board_current();
+    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_USB || !board->speaker_off_cmd) {
+        return;
+    }
+    s_xylem_speaker_held = true;
+    s_xylem_speaker_held_until_ms = 0;
+    if (jw__xylem_shell(board->speaker_off_cmd) != 0) {
+        jw_log_warn("audio: could not turn the internal speaker off for the sleep");
+    }
+}
+
+static void jw__xylem_hold_speaker_awake(void) {
+    if (s_xylem_speaker_held) {
+        s_xylem_speaker_held_until_ms = jw__xylem_monotonic_ms() + JW_XYLEM_USB_BACK_MS;
+    }
+}
+
+/* Not back in time: pulled out in the sleep, most likely. */
+static void jw__xylem_hold_speaker_tick(void) {
+    if (!s_xylem_speaker_held || s_xylem_speaker_held_until_ms == 0 ||
+        jw__xylem_monotonic_ms() < s_xylem_speaker_held_until_ms) {
+        return;
+    }
+    s_xylem_speaker_held = false;
+    if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER) {
+        (void)jw_mlp1_xylem_route_audio(s_xylem_route);
+    }
+}
+
 static jw_platform_audio_output jw__xylem_desired_output(void) {
     /* Wired before wireless: a plugged headphone cable, then a USB sound card,
        then a connected Bluetooth headset, else the speaker. */
@@ -490,9 +532,9 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     } else {
         mux_warned = false;
     }
-    if (jw__xylem_shell(headphones ? board->speaker_off_cmd : board->speaker_on_cmd) != 0) {
-        jw_log_warn("audio: could not turn the internal speaker %s",
-                    headphones ? "off" : "on");
+    bool quiet = headphones || s_xylem_speaker_held;
+    if (jw__xylem_shell(quiet ? board->speaker_off_cmd : board->speaker_on_cmd) != 0) {
+        jw_log_warn("audio: could not turn the internal speaker %s", quiet ? "off" : "on");
         return -1;
     }
     /* After the switch: what comes back must not blare past the headphones. */
@@ -579,6 +621,9 @@ static unsigned jw__xylem_usb_tick(void) {
     if (usb == prev || (!usb && prev < 0)) {
         return 0;
     }
+    if (usb) {
+        s_xylem_speaker_held = false;   /* back after a sleep */
+    }
     jw_platform_audio_output target = jw__xylem_desired_output();
     (void)jw_mlp1_xylem_route_audio(target);
     /* Its sink may have gone first: PulseAudio then played on by itself on the
@@ -601,6 +646,7 @@ static unsigned jw__xylem_usb_tick(void) {
 unsigned jw_mlp1_xylem_audio_tick(void) {
     static int last_present = -1;
     unsigned events = jw__xylem_bt_tick() | jw__xylem_usb_tick();
+    jw__xylem_hold_speaker_tick();
     int present = jw__xylem_jack_state();
     if (present < 0 || present == last_present) {
         return events;
@@ -1013,6 +1059,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
         jw_log_warn("platform: backlight blank before suspend failed: %s",
                     strerror(errno));
     }
+    jw__xylem_hold_speaker();
     jw_xylem_radio_suspend();
     const jw_xylem_board *board = jw_xylem_board_current();
     jw_mlp1_xylem_suspend_paths paths = {
@@ -1024,6 +1071,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
     bool low_battery = false;
     int rc = jw_mlp1_xylem_suspend_loop(&paths, s_wake_pending_cb,
                                         s_wake_pending_userdata, &low_battery);
+    jw__xylem_hold_speaker_awake();
     atomic_store(&s_xylem_low_battery_wake, low_battery);
     if (rc == 0 && !low_battery) {
         atomic_store(&s_screen_blanked, false);
