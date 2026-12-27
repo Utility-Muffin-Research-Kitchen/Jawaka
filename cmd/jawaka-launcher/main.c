@@ -1531,6 +1531,20 @@ static void jw__footer_direct(cat_footer_item *items, int count) {
     cat_draw_footer(items, count);
 }
 
+/* cat_confirmation in the user's language: Catastrophe cannot know about the
+   string table, so the message and footer labels are translated here, as
+   settings.c does for its own dialogs. Every opts struct is a stack local, so
+   rewriting the pointers is safe. A caller that has already translated or
+   composed its text loses nothing: a lookup that misses returns its argument,
+   and the exact one leaves a "|" in a name alone. */
+static int jw__confirmation(cat_message_opts *opts, cat_confirm_result *result) {
+    opts->message = jw_i18n_exact(opts->message);
+    for (int i = 0; i < opts->footer_count; i++) {
+        if (opts->footer[i].label) opts->footer[i].label = T(opts->footer[i].label);
+    }
+    return cat_confirmation(opts, result);
+}
+
 #ifdef JW_LEAF_DEVICE
 static void jw__second_note_footer(const cat_footer_item *items, int count);
 #endif
@@ -11399,7 +11413,7 @@ static bool jw__confirm_pakrat_uninstall(
         .footer_count = 2,
     };
     cat_confirm_result result;
-    bool confirmed = cat_confirmation(&opts, &result) == CAT_OK &&
+    bool confirmed = jw__confirmation(&opts, &result) == CAT_OK &&
                      result.confirmed;
     free(message);
     return confirmed;
@@ -11426,7 +11440,7 @@ static bool jw__confirm_pakrat_remove_retained(
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static bool jw__confirm_pakrat_reinstall(const jw_pakrat_app_state *app) {
@@ -11447,7 +11461,7 @@ static bool jw__confirm_pakrat_reinstall(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Confirm taking over a pak that is already on disk from a manual install.
@@ -11474,8 +11488,8 @@ static bool jw__confirm_pakrat_adopt(const jw_pakrat_app_state *app) {
                  app->package.name[0] ? app->package.name : app->package.id);
     }
     cat_footer_item footer[] = {
-        { .button = CAT_BTN_B, .label = theme ? T("Cancel") : "Cancel",  .is_confirm = false },
-        { .button = CAT_BTN_A, .label = theme ? T("Replace") : "Replace", .is_confirm = true },
+        { .button = CAT_BTN_B, .label = "Cancel",  .is_confirm = false },
+        { .button = CAT_BTN_A, .label = "Replace", .is_confirm = true },
     };
     cat_message_opts opts = {
         .message = message,
@@ -11483,7 +11497,7 @@ static bool jw__confirm_pakrat_adopt(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static const char *jw__pakrat_running_label(const jw_pakrat_app_state *app,
@@ -11544,7 +11558,7 @@ static void jw__pakrat_notice(const char *message) {
         .footer_count = 1,
     };
     cat_confirm_result result;
-    (void)cat_confirmation(&opts, &result);
+    (void)jw__confirmation(&opts, &result);
 }
 
 /* Why a theme was not installed, in words. NEEDS_ADOPTION is not a notice: it
@@ -11631,7 +11645,7 @@ static bool jw__confirm_pakrat_theme_uninstall(const jw_launcher_state *state,
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Apply is the selection Settings > Appearance > Theme makes, followed
@@ -11673,7 +11687,7 @@ static bool jw__confirm_pakrat_apply(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Themes reuse the app job, worker and progress screen; what differs is what A
@@ -11950,7 +11964,7 @@ static void jw__run_pakrat_action(const char *db_path, jw_launcher_state *state,
         job.error_message[0] = '\0';
         char *remove_detail = detail;
         cat_process_opts remove_opts = {
-            .message = "Removing retained Pak Rat data",
+            .message = T("Removing retained Pak Rat data"),
             .show_progress = false,
             .progress = NULL,
             .interrupt_signal = NULL,
@@ -12405,7 +12419,7 @@ static bool jw__confirm_storage_for_launch(jw_launcher_state *state,
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static int jw__launch_game_entry_with_mode(const char *socket_path,
@@ -12828,7 +12842,7 @@ static bool jw__confirm_anonymous_batch_scrape(bool missing_only) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static void jw__start_action_scrape(const char *socket_path, const char *db_path,
@@ -13558,7 +13572,7 @@ static void jw__menu_usb_storage(const char *socket_path, jw_launcher_state *sta
         .footer_count = 2,
     };
     cat_confirm_result result;
-    if (cat_confirmation(&opts, &result) != CAT_OK || !result.confirmed) {
+    if (jw__confirmation(&opts, &result) != CAT_OK || !result.confirmed) {
         cat_request_frame();
         return;
     }
@@ -15282,18 +15296,18 @@ static bool jw__surface_blocked_game_launch(
                                              : T("Sync before play — %d items, %s"),
                  blocked->pending_items, size);
         cat_list_item items[] = {
-            CAT_LIST_ITEM("Wait for sync", "wait"),
-            CAT_LIST_ITEM("Play anyway", "play"),
-            CAT_LIST_ITEM("Cancel", "cancel"),
+            CAT_LIST_ITEM(T("Wait for sync"), "wait"),
+            CAT_LIST_ITEM(T("Play anyway"), "play"),
+            CAT_LIST_ITEM(T("Cancel"), "cancel"),
         };
         cat_footer_item footer[] = {
-            { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
-            { .button = CAT_BTN_A, .label = "Choose", .is_confirm = true },
+            { .button = CAT_BTN_B, .label = T("Cancel"), .is_confirm = false },
+            { .button = CAT_BTN_A, .label = T("Choose"), .is_confirm = true },
         };
         cat_list_opts opts = cat_list_default_opts(title, items, 3);
         opts.footer = footer;
         opts.footer_count = 2;
-        opts.help_text = "Syncthing still has Saves or States to transfer. Wait keeps syncing for up to 15 seconds. Play anyway stops Syncthing first. Cancel leaves syncing active.";
+        opts.help_text = T("Syncthing still has Saves or States to transfer. Wait keeps syncing for up to 15 seconds. Play anyway stops Syncthing first. Cancel leaves syncing active.");
         cat_list_result result;
         int rc = cat_list(&opts, &result);
         const char *action = "game-check-cancel";
@@ -15372,7 +15386,7 @@ static bool jw__surface_blocked_game_launch(
             .footer_count = 2,
         };
         cat_confirm_result result;
-        bool confirmed = cat_confirmation(&opts, &result) == CAT_OK &&
+        bool confirmed = jw__confirmation(&opts, &result) == CAT_OK &&
                          result.confirmed;
         if (confirmed) {
             return jw__blocked_game_launch_action(
@@ -15396,7 +15410,7 @@ static bool jw__surface_blocked_game_launch(
         .footer_count = 1,
     };
     cat_confirm_result result;
-    (void)cat_confirmation(&opts, &result);
+    (void)jw__confirmation(&opts, &result);
     return false;
 }
 
