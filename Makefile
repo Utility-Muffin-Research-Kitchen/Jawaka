@@ -1521,6 +1521,11 @@ xylem-radio-tests: xylem-power-test | $(BUILD)/bin
 		internal/platform/xylem_board.c internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
+	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-usb-audio-test \
+		internal/platform/xylem_usb_audio_test.c internal/platform/xylem_bt_audio.c \
+		internal/platform/platform_common.c internal/platform/xylem_board.c \
+		internal/platform/xylem_display.c internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
+	$(BUILD)/bin/xylem-usb-audio-test
 
 xylem-power-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-power-test \

@@ -594,8 +594,8 @@ msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: 켜기/끄기   X: 잡아서 순서 변경"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "USB를 통한 ADB"
 
 #: internal/settings/settings.c
 msgid "ADB off"

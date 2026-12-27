@@ -585,8 +585,8 @@ msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Bật/Tắt   X: Giữ để đổi vị trí"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "ADB qua USB"
 
 #: internal/settings/settings.c
 msgid "ADB off"

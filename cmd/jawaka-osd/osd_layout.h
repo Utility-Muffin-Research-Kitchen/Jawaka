@@ -56,12 +56,4 @@ void jw_osd_banner_layout_for(const jw_osd_banner_metrics *metrics,
                               int title_w, int action_w, bool has_action,
                               int row_h, jw_osd_banner_layout *out);
 
-bool jw_osd_rect_equal(jw_osd_rect a, jw_osd_rect b);
-
-/* The region to report when `next` replaces `prev` on a w x h surface. Any
-   change of bounds, a shrink included, reports the whole surface so no old
-   pixels stay behind; unchanged bounds report just the box. */
-jw_osd_rect jw_osd_damage_rect(bool prev_valid, jw_osd_rect prev, jw_osd_rect next,
-                               int surface_w, int surface_h);
-
 #endif /* JW_OSD_LAYOUT_H */
