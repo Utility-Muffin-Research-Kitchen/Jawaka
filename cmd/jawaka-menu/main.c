@@ -3047,7 +3047,7 @@ static void jw__render_hosted(const jw_menu_state *menu, const jw_settings_ui *u
                 cat_footer_item f[] = {
                     { CAT_BTN_B, "Back", true, JW_HINT("B") },
                 };
-                cat_draw_footer(f, 1);
+                jw__menu_footer(f, 1);
                 break;
             }
             case JW_SETTINGS_UPDATE: {
@@ -3056,7 +3056,7 @@ static void jw__render_hosted(const jw_menu_state *menu, const jw_settings_ui *u
                     { CAT_BTN_B, "Back",     true,  JW_HINT("B") },
                     { CAT_BTN_A, "Select",   true,  JW_HINT("A") },
                 };
-                cat_draw_footer(f, 3);
+                jw__menu_footer(f, 3);
                 break;
             }
             case JW_SETTINGS_UPDATE_PICKER: {
@@ -3065,7 +3065,7 @@ static void jw__render_hosted(const jw_menu_state *menu, const jw_settings_ui *u
                     { CAT_BTN_B, "Back",    true,  JW_HINT("B") },
                     { CAT_BTN_A, "Pick",    true,  JW_HINT("A") },
                 };
-                cat_draw_footer(f, 3);
+                jw__menu_footer(f, 3);
                 break;
             }
             default:
