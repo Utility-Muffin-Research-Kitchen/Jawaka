@@ -2177,6 +2177,7 @@ typedef struct {
        atomic cannot carry it. Brightness rides along as a plain mailbox. */
     atomic_int  av_brightness;
     atomic_int  av_volume;
+    atomic_int  av_hdmi_active;
     pthread_mutex_t av_mu;
     jw_ipc_audio_status av_audio;
     atomic_int  av_seq;
@@ -2288,12 +2289,15 @@ static void *jw__status_poll_worker(void *arg) {
            (route, outputs, test clip) every JW_STATUS_AV_AUDIO_EVERY passes,
            or every pass while the page asks for it (test clip playing). */
         if (mask & JW_STATUS_POLL_AV) {
-            int brightness = -1, volume = -1;
-            if (jw_ipc_platform_levels(P->socket_path, &brightness, &volume) == 0) {
+            int brightness = -1, volume = -1, hdmi_active = -1;
+            if (jw_ipc_platform_levels(P->socket_path, &brightness, &volume,
+                                       &hdmi_active) == 0) {
                 if (brightness >= 0)
                     atomic_store(&P->av_brightness, brightness);
                 if (volume >= 0)
                     atomic_store(&P->av_volume, volume > 100 ? 100 : volume);
+                if (hdmi_active >= 0)
+                    atomic_store(&P->av_hdmi_active, hdmi_active);
             }
             if ((mask & JW_STATUS_POLL_AV_AUDIO) || av_pass % JW_STATUS_AV_AUDIO_EVERY == 0) {
                 jw_ipc_audio_status audio;
@@ -2484,6 +2488,7 @@ static void jw__status_poller_sync(jw_settings_ui *s) {
         static int av_seen = 0;
         int brightness = atomic_exchange(&P->av_brightness, JW_STATUS_SAMPLE_NONE);
         int volume = atomic_exchange(&P->av_volume, JW_STATUS_SAMPLE_NONE);
+        int hdmi_active = atomic_exchange(&P->av_hdmi_active, JW_STATUS_SAMPLE_NONE);
         int seq = atomic_load(&P->av_seq);
         jw_ipc_audio_status audio;
         bool have_audio = false;
@@ -2495,10 +2500,11 @@ static void jw__status_poller_sync(jw_settings_ui *s) {
             have_audio = true;
         }
         if (brightness != JW_STATUS_SAMPLE_NONE || volume != JW_STATUS_SAMPLE_NONE ||
-            have_audio) {
+            hdmi_active != JW_STATUS_SAMPLE_NONE || have_audio) {
             jw_settings_ui_apply_av(s,
                                     brightness == JW_STATUS_SAMPLE_NONE ? -1 : brightness,
                                     volume == JW_STATUS_SAMPLE_NONE ? -1 : volume,
+                                    hdmi_active == JW_STATUS_SAMPLE_NONE ? -1 : hdmi_active,
                                     have_audio ? &audio : NULL);
         }
     }
@@ -2541,6 +2547,7 @@ static void jw__status_poller_start(const char *socket_path, jw_settings_ui *set
     pthread_mutex_init(&P->av_mu, NULL);
     atomic_store(&P->av_brightness, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->av_volume, JW_STATUS_SAMPLE_NONE);
+    atomic_store(&P->av_hdmi_active, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->av_seq, 0);
     atomic_store(&P->scrape_seq, 0);
     atomic_store(&P->stop, false);

@@ -3136,8 +3136,8 @@ static int jw__reply_platform_status(jw_daemon_state *state, jw_ipc_client *clie
     return jw__reply_json(client, root);
 }
 
-/* Brightness and volume alone, for the launcher's status-bar and Display &
-   Sound polls. platform-status carries the same two numbers but re-derives the
+/* Brightness and volume alone, and whether a TV shows the picture (a file
+   read), for the launcher's status-bar and Display & Sound polls. platform-status carries the same two numbers but re-derives the
    audio route and volume through three or four pactl/amixer spawns, ~100 ms on
    this loop -- the loop that forwards the pad -- and the launcher asks every
    second, or every 300 ms with Display & Sound open. Serve the cache instead
@@ -3156,6 +3156,13 @@ static int jw__reply_platform_levels(jw_daemon_state *state, jw_ipc_client *clie
     cJSON_AddStringToObject(root, "type", "platform-levels");
     cJSON_AddNumberToObject(root, "brightness_percent", state->cached_brightness_percent);
     cJSON_AddNumberToObject(root, "volume_percent", state->cached_volume_percent);
+#ifdef JW_LEAF_DEVICE
+    if (state->platform.capabilities.hdmi_output) {
+        jw_xylem_hdmi_now tv;
+        jw_xylem_display_hdmi_now(&tv);
+        cJSON_AddNumberToObject(root, "hdmi_active", tv.active);
+    }
+#endif
     return jw__reply_json(client, root);
 }
 
@@ -18667,7 +18674,7 @@ static void jw__tv_slows_game(jw_daemon_state *state) {
         return;   /* the launch's own is still to be shown */
     }
     snprintf(session->warning, sizeof(session->warning), "%s",
-             "TV connected. If the game runs slowly, restart it.");
+             JW_UI("TV connected. If the game runs slowly, restart it."));
     session->warning_pending = true;
     session->warning_attempts = 0;
     session->warning_next_ms = 0;

@@ -43,7 +43,9 @@ static const char fake[] =
     "  echo \"start $2\" >> $T/picture-log\n"
     "  sleep 0.2\n"
     "  [ ! -e $T/picture-refuse ] || {\n"
-    "    rm $T/picture-refuse; echo 'refused' >> $T/picture-log\n"
+    "    n=$(cat $T/picture-refuse); n=${n:-1}\n"
+    "    if [ $n -gt 1 ]; then echo $((n - 1)) > $T/picture-refuse; else rm $T/picture-refuse; fi\n"
+    "    echo 'refused' >> $T/picture-log\n"
     "    echo \"xylem-display: Weston didn't take it\" >&2; exit 1\n"
     "  }\n"
     "  echo \"end $2\" >> $T/picture-log\n"
@@ -273,6 +275,25 @@ static void check_picture_order(void) {
     CHECK(jw_xylem_display_settle_picture(5000));
     CHECK(t_ms() - t0 < 900);
     CHECK(strcmp(t_read("picture-log"), "start off\nrefused\nstart on\nend on\n") == 0);
+
+    /* On, not taken five times: asked until it is, the TV being perhaps the
+       only screen. */
+    t_write("picture-log", "");
+    t_write("picture-refuse", "5");
+    jw_xylem_display_set_picture(true);
+    CHECK(jw_xylem_display_settle_picture(10000));
+    CHECK(strcmp(t_read("picture-log"),
+                 "start on\nrefused\nstart on\nrefused\nstart on\nrefused\n"
+                 "start on\nrefused\nstart on\nrefused\nstart on\nend on\n") == 0);
+
+    /* Off, not taken: given up after three, as before. */
+    t_write("picture-log", "");
+    t_write("picture-refuse", "5");
+    jw_xylem_display_set_picture(false);
+    CHECK(jw_xylem_display_settle_picture(10000));
+    CHECK(strcmp(t_read("picture-log"),
+                 "start off\nrefused\nstart off\nrefused\nstart off\nrefused\n") == 0);
+    (void)unlink(t_path("picture-refuse"));
 }
 
 static void check_hdmi(void) {

@@ -728,6 +728,10 @@ msgstr ""
 msgid "TV and Screen"
 msgstr ""
 
+#: cmd/jawakad/main.c
+msgid "TV connected. If the game runs slowly, restart it."
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Turn On"
 msgstr "Activar"
