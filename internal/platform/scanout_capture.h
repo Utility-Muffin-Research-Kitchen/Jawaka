@@ -8,10 +8,14 @@
    kmsgrab writes the CRTC's framebuffer raw (bytes B,G,R,X) to stdout and
    describes it on stderr as "fb handle=N size=WxH(PITCH)". On the MLP1 panel
    that is the portrait 720x960 buffer, mounted sideways, so it is turned 90°
-   clockwise to be upright. With a TV it is Weston's landscape 960x720 output,
-   the same number of bytes, or the mode a game set up; those are already
-   upright. Reading the size line instead of assuming the panel's is what keeps
-   TV captures from coming out scrambled. */
+   clockwise to be upright. While a TV has the picture alone it is the TV's
+   buffer: landscape, already upright, the TV's size, and the panel-sized
+   picture in its middle with black around it. Reading the size line instead of
+   assuming the panel's is what keeps TV captures from coming out scrambled.
+
+   Which CRTC shows the picture changes when a TV comes or goes, so kmsgrab is
+   asked at each grab (leaf-contracts docs/xylem-os.md, "Reading the screen").
+   Asking costs one short process: it reads, and probes no connector. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -43,9 +47,36 @@ static inline bool jw_scanout_parse_header(const char *text, jw_scanout_format *
     return true;
 }
 
+/* The CRTC in a "Valid crtcs: N" line of kmsgrab's, the one to read; -1 when
+   there is none, which is what it says when nothing shows a picture. */
+static inline int jw_scanout_parse_crtc(const char *text) {
+    const char *p = text ? strstr(text, "Valid crtcs:") : NULL;
+    int crtc = -1;
+    if (!p || sscanf(p + strlen("Valid crtcs:"), "%*[ \t]%d", &crtc) != 1 || crtc <= 0) {
+        return -1;
+    }
+    return crtc;
+}
+
 /* A portrait buffer is the sideways-mounted panel's. */
 static inline bool jw_scanout_is_portrait(const jw_scanout_format *f) {
     return f->height > f->width;
+}
+
+/* The picture itself in a TV's buffer: `width` x `height`, the size Leaf's
+   programs draw, in the middle. Returns where it starts in `raw` and narrows
+   `f` to it; the pitch stays. The panel's own buffer, a TV no bigger than the
+   picture, and a size of 0 (a board without an HDMI port) are left alone. */
+static inline const uint8_t *jw_scanout_middle(const uint8_t *raw, jw_scanout_format *f,
+                                               int width, int height) {
+    if (jw_scanout_is_portrait(f) || width <= 0 || height <= 0) {
+        return raw;
+    }
+    int x = f->width > width ? (f->width - width) / 2 : 0;
+    int y = f->height > height ? (f->height - height) / 2 : 0;
+    f->width = f->width > width ? width : f->width;
+    f->height = f->height > height ? height : f->height;
+    return raw + (size_t)y * (size_t)f->pitch + (size_t)x * 4u;
 }
 
 /* The size of the upright image. */
@@ -149,6 +180,43 @@ static inline uint8_t *jw_scanout_grab(const char *tool, int crtc, jw_scanout_fo
         return NULL;
     }
     return buf;
+}
+
+/* The CRTC `tool` says shows a picture now, or -1. */
+static inline int jw_scanout_shown_crtc(const char *tool) {
+    char cmd[128];
+    int n = snprintf(cmd, sizeof(cmd), "%s 2>&1 >/dev/null", tool);
+    FILE *fp = (n > 0 && (size_t)n < sizeof(cmd)) ? popen(cmd, "r") : NULL;
+    if (!fp) {
+        return -1;
+    }
+    int crtc = -1;
+    char line[256];
+    while (fgets(line, sizeof(line), fp)) {
+        if (crtc < 0) {
+            crtc = jw_scanout_parse_crtc(line);
+        }
+    }
+    pclose(fp);
+    return crtc;
+}
+
+/* The frame on `crtc`, or, when that is not above 0, on the CRTC that shows a
+   picture now. A TV that comes or goes between the question and the grab
+   leaves nothing on the CRTC named, so ask once more. */
+static inline uint8_t *jw_scanout_grab_shown(const char *tool, int crtc,
+                                             jw_scanout_format *fmt) {
+    if (crtc > 0) {
+        return jw_scanout_grab(tool, crtc, fmt);
+    }
+    uint8_t *raw = NULL;
+    for (int i = 0; i < 2 && !raw; i++) {
+        int shown = jw_scanout_shown_crtc(tool);
+        if (shown > 0) {
+            raw = jw_scanout_grab(tool, shown, fmt);
+        }
+    }
+    return raw;
 }
 
 #endif

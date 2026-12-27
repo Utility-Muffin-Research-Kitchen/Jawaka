@@ -84,9 +84,13 @@ typedef struct {
        goes dark with the screen and is never lit. While it runs on both, it
        is lit when jawakad says something shows there (device_mlp1_xylem.h). */
     const char *second_backlight;
-    /* Its DRM connector, for finding its CRTC where there is more than one;
-       NULL where there is only the one. */
+    /* Its DRM connector, for finding its CRTC where there is more than one
+       panel; NULL where there is only the one. */
     const char *connector;
+    /* The picture programs draw, upright, on a board with an HDMI port: a TV
+       shows it pixel for pixel in the middle of its own mode, so that is what a
+       capture of the TV is cut to. 0 where there is no port. */
+    int picture_width, picture_height;
 
     /* The headphone jack's input device (SW_HEADPHONE_INSERT), and a shell
        command that prints the jack's ALSA control, for when it's missing. */

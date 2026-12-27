@@ -10,6 +10,7 @@
 #define JW_XYLEM_BT_RETRY_MS 300
 #define JW_XYLEM_ASOUND_CARDS t_path("cards")
 #define JW_XYLEM_SND_DIR t_path("snd")
+#define JW_XYLEM_TV_AUDIO_FILE t_path("hdmi-audio")
 #define JW_XYLEM_PULSE_SOCKET t_path("native")
 #define JW_XYLEM_USB_BACK_MS 300LL
 #include "internal/platform/xylem_bt_audio.c"
@@ -18,6 +19,7 @@
 #define BOARD "alsa_output.platform-rk817-sound.stereo-fallback"
 #define BUDS  "bluez_sink.11_22_33_44_55_66.a2dp_sink"
 #define USB   "leaf_usb"
+#define TV    "leaf_hdmi"
 
 #define USB_CARD " 1 [Headset        ]: USB-Audio - USB-C Headset\n"
 
@@ -83,8 +85,6 @@ static void guest_sinks(const char *guest) {
    default again when another output's sink was. */
 static void own_sink_again(void) {
     unsigned events = 0;
-    CHECK(mkdir(t_path("snd"), 0755) == 0);
-    t_write("snd/pcmC1D0p", "");
     guest_sinks(NULL);
     t_write("default", BOARD "\n");
     t_write("level." BOARD, "40\n");
@@ -179,8 +179,148 @@ static void speaker_quiet_after_sleep(void) {
     CHECK(jw_mlp1_xylem_audio_tick() == 0 && !AMP("off"));
 }
 
+#define OUTPUT(o) (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_##o)
+#define DEFAULT_IS(sink) (strcmp(t_read("default"), sink "\n") == 0)
+#define LEVEL_IS(sink, level) (strcmp(t_read("level." sink), level "\n") == 0)
+
+/* A TV: after the headphones, USB-C and Bluetooth, before the speaker, with a
+   level of its own. */
+static void tv(int feed, int untold) {
+    unsigned events = 0;
+    jw_mlp1_xylem_levels(40, -1);
+    guest_sinks(NULL);
+    t_write("default", BOARD "\n");
+    t_write("level." BOARD, "40\n");
+    t_write("level." TV, "55\n");
+    t_write("jack", "off\n");
+    t_write("hdmi-audio", "off\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(OUTPUT(SPEAKER));
+
+    /* It comes: full the first time, set before the sound moves. */
+    t_write("log", "");
+    guest_sinks("3\t" TV);
+    t_write("hdmi-audio", TV "\n");
+    TICK_UNTIL(OUTPUT(HDMI));
+    CHECK(events == JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(DEFAULT_IS(TV) && LEVEL_IS(TV, "100") && LEVEL_IS(BOARD, "40"));
+    const char *log = t_read("log");
+    CHECK(strstr(log, "set-sink-volume " TV) < strstr(log, "set-default-sink " TV));
+    CHECK(jw_mlp1_xylem_audio_outputs() & JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HDMI));
+
+    /* Turned down there: headphones play at the others' level, and the TV
+       still has its own when they are out again. */
+    jw_mlp1_xylem_level_set(70);
+    t_write("level." TV, "70\n");
+    t_write("level." BOARD, "90\n");
+    t_write("jack", "on\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(OUTPUT(HEADSET) && DEFAULT_IS(BOARD) && LEVEL_IS(BOARD, "40") && LEVEL_IS(TV, "70"));
+    jw_mlp1_xylem_level_set(30);
+    t_write("level." BOARD, "30\n");
+    t_write("jack", "off\n");
+    t_write("level." TV, "100\n");   /* a new sink */
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(OUTPUT(HDMI) && DEFAULT_IS(TV) && LEVEL_IS(TV, "70"));
+
+    /* It goes, and its sink with it: PulseAudio took the board's by itself, at
+       whatever that last had. */
+    events = 0;
+    guest_sinks(NULL);
+    t_write("default", BOARD "\n");
+    t_write("level." BOARD, "90\n");
+    t_write("hdmi-audio", "off\n");
+    TICK_UNTIL(OUTPUT(SPEAKER));
+    CHECK(events == JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(t_has("log", "set-sink-volume " BOARD " 30%") && LEVEL_IS(BOARD, "30"));
+
+    /* It comes with a headphone in: nothing moves, coming or going. */
+    t_write("jack", "on\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    t_write("log", "");
+    events = 0;
+    guest_sinks("4\t" TV);
+    t_write("hdmi-audio", TV "\n");
+    for (int i = 0; i < 5; i++) {
+        events |= jw_mlp1_xylem_audio_tick();
+    }
+    t_write("hdmi-audio", "off\n");
+    for (int i = 0; i < 5; i++) {
+        events |= jw_mlp1_xylem_audio_tick();
+    }
+    CHECK(events == 0 && OUTPUT(HEADSET) && !t_read("log")[0]);
+    t_write("jack", "off\n");
+    t_write("hdmi-audio", TV "\n");
+    TICK_UNTIL(OUTPUT(HDMI));
+
+    /* A USB card and a headset come first; the TV is next when they go. */
+    t_write("sinks", "0\t" BOARD "\t-\n4\t" TV "\t-\n5\t" USB "\t-\n");
+    t_write("cards", USB_CARD);
+    TICK_UNTIL(OUTPUT(USB));
+    CHECK(DEFAULT_IS(USB) && LEVEL_IS(USB, "30"));
+    t_write("cards", "");
+    TICK_UNTIL(OUTPUT(HDMI));
+    CHECK(DEFAULT_IS(TV) && LEVEL_IS(TV, "70"));
+    t_write("hci0", "");
+    t_nap(50);
+    TICK_UNTIL(jw_xylem_bt_audio_fd() >= 0);
+    t_write("sinks", "0\t" BOARD "\t-\n4\t" TV "\t-\n6\t" BUDS "\t-\n");
+    event(feed, "Event 'new' on sink #6\n");
+    TICK_UNTIL(OUTPUT(BLUETOOTH));
+    CHECK(DEFAULT_IS(BUDS));
+    guest_sinks("4\t" TV);
+    event(feed, "Event 'remove' on sink #6\n");
+    TICK_UNTIL(OUTPUT(HDMI));
+    CHECK(DEFAULT_IS(TV) && LEVEL_IS(TV, "70"));
+    CHECK(unlink(t_path("hci0")) == 0);
+    t_nap(50);
+    TICK_UNTIL(jw_xylem_bt_audio_fd() == -1);
+
+    /* The TV chosen by hand with headphones in, and then a headset connects,
+       which PulseAudio makes the default by itself: still the TV, and the
+       streams go to no other sink on the way. */
+    t_write("jack", "on\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(OUTPUT(HEADSET) && DEFAULT_IS(BOARD));
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_HDMI) == 0);
+    t_write("hci0", "");
+    t_nap(50);
+    TICK_UNTIL(jw_xylem_bt_audio_fd() >= 0);
+    t_write("sinks", "0\t" BOARD "\t-\n4\t" TV "\t-\n7\t" BUDS "\t-\n");
+    t_write("default", BUDS "\n");
+    t_write("log", "");
+    events = 0;
+    event(feed, "Event 'new' on sink #7\n");
+    TICK_UNTIL(events & JW_PLATFORM_AUDIO_EVENT_BLUETOOTH_CONNECTED);
+    CHECK(OUTPUT(HDMI) && DEFAULT_IS(TV) && LEVEL_IS(TV, "70"));
+    CHECK(!t_has("log", "set-default-sink " BOARD) && !t_has("log", "move-sink-input 7 " BOARD));
+    guest_sinks("4\t" TV);
+    event(feed, "Event 'remove' on sink #7\n");
+    CHECK(unlink(t_path("hci0")) == 0);
+    t_nap(50);
+    TICK_UNTIL(jw_xylem_bt_audio_fd() == -1);
+    t_write("jack", "off\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+
+    /* A jawakad that starts with a game on the TV: it routes before it knows
+       the stored levels, and leaves the TV's alone until then. */
+    s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+    s_xylem_own_sink_left = false;
+    s_xylem_level = s_xylem_tv_level = untold;
+    t_write("level." TV, "30\n");
+    t_write("log", "");
+    jw_mlp1_xylem_init();
+    CHECK(OUTPUT(HDMI) && LEVEL_IS(TV, "30") && !t_has("log", "set-sink-volume"));
+    jw_mlp1_xylem_levels(25, 60);
+    jw_mlp1_xylem_audio_reconcile("test");
+    CHECK(OUTPUT(HDMI) && LEVEL_IS(TV, "60"));
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER) == 0);
+    CHECK(DEFAULT_IS(BOARD) && LEVEL_IS(BOARD, "25"));
+}
+
 int main(void) {
     t_init();
+    int untold = s_xylem_tv_level;   /* what a jawakad starts with */
     signal(SIGPIPE, SIG_IGN);
     setenv("LEAF_XYLEM_RADIO", "/nonexistent/xylem-radio", 1);
     t_script("bin/pactl", fake_pactl);
@@ -188,6 +328,8 @@ int main(void) {
     t_script("bin/amixer", "#!/bin/sh\necho \"$*\" >> $T/amixer.log\n"
                            "case \"$*\" in *Jack*) echo \"  : values=$(cat $T/jack)\" ;; esac\n");
     t_write("jack", "off\n");
+    CHECK(mkdir(t_path("snd"), 0755) == 0);
+    t_write("snd/pcmC1D0p", "");   /* the USB card's playback device */
     t_write("inputs", "7\t0\t12\tprotocol-native.c\ts16le 2ch 48000Hz\n"
                       "9\t0\t13\tprotocol-native.c\ts16le 2ch 48000Hz\n");
     sinks(NULL);
@@ -297,19 +439,20 @@ int main(void) {
     /* A stuck PulseAudio bounds the shell pactl calls too (route and sink probe). */
     t_write("stuck", "");
     started = t_ms();
-    CHECK(jw__xylem_route_sink(BOARD) == -1);
+    CHECK(jw__xylem_route_sink(BOARD, -1) == -1);
     CHECK(t_ms() - started < 10000);
     started = t_ms();
     CHECK(!jw_mlp1_xylem_sink_open());
     CHECK(t_ms() - started < 10000);
     CHECK(unlink(t_path("stuck")) == 0);
     t_write("default", "");
-    CHECK(jw__xylem_route_sink(BOARD) == 0);
+    CHECK(jw__xylem_route_sink(BOARD, -1) == 0);
     CHECK(t_has("default", BOARD));
     CHECK(jw_mlp1_xylem_sink_open());
 
     own_sink_again();
     speaker_quiet_after_sleep();
+    tv(feed, untold);
 
     jw_mlp1_xylem_shutdown();
     printf("xylem-bt-audio-test: ok\n");

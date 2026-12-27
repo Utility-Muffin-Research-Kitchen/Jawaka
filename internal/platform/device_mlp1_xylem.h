@@ -36,8 +36,20 @@ void jw_mlp1_xylem_get_power_status(jw_platform_status *out);
    Good until this thread's next call. */
 const char *jw_mlp1_xylem_backlight(const char *attr);
 /* Blank the screen, or light it again. A second panel goes dark with it, and
-   is lit again only while something shows there (below). 0 on success. */
+   is lit again only while something shows there (below). While a TV has the
+   picture alone the panel stays dark whatever is asked: the OS has turned it
+   off, and it is lit once the TV is gone. The TV's own picture goes off and on
+   with the screen, a moment later (xylem_display.h). 0 on success. */
 int  jw_mlp1_xylem_blank(bool blank);
+/* The same for the panel whose backlight is `backlight_dir`: its bl_power and
+   nothing else. */
+int  jw_mlp1_xylem_panel_power(const char *backlight_dir, bool blank);
+/* A TV may come or go at any time, and the OS turns the panel off and on with
+   it. Put the backlight where the screen's blanking and the TV have it, at a
+   change and whenever a panel that should be dark is lit: a wake may have lit
+   it just before the TV took over, and the OS lights a panel Leaf had blanked.
+   Reads two small files at most; call it from jawakad's loop. */
+void jw_mlp1_xylem_follow_tv(void);
 /* A board with a second panel, while the display runs on both: whether
    something shows on the second one now. It is lit while that is so and the
    screen isn't blanked, at the first panel's level, and dark otherwise. Writes
@@ -48,16 +60,15 @@ void jw_mlp1_xylem_second_panel(bool shows);
 /* The first panel's new raw level, for the second one while it is lit. */
 void jw_mlp1_xylem_second_panel_level(int raw);
 
-/* Actions that are not implemented on xylem (auto-sleep and HDMI output);
-   the backend answers UNSUPPORTED. */
+/* Actions that are not implemented on xylem (auto-sleep); the backend answers
+   UNSUPPORTED. */
 bool jw_mlp1_xylem_action_unsupported(jw_platform_action action);
 
-/* Audio: speaker and wired headphones on the rk817, and a Bluetooth headset as
-   a PulseAudio sink (xylem_bt_audio.h). */
+/* Audio: speaker and wired headphones on the rk817, and a USB sound card, a
+   Bluetooth headset (xylem_bt_audio.h) and a TV as PulseAudio sinks. */
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void);
 unsigned jw_mlp1_xylem_audio_outputs(void);
-/* Route to the speaker, the headphones or the Bluetooth headset. 0 on success,
-   -1 otherwise (including any other output). */
+/* Route to an output that is there. 0 on success, -1 otherwise. */
 int  jw_mlp1_xylem_route_audio(jw_platform_audio_output output);
 /* The headphone jack's input device, for the daemon's poll set; -1 if none. */
 int  jw_mlp1_xylem_jack_fd(void);
@@ -71,6 +82,9 @@ unsigned jw_mlp1_xylem_audio_tick(void);
 unsigned jw_mlp1_xylem_audio_retry(void);
 /* A level PulseAudio refused, for then; -1 once one is taken. */
 void jw_mlp1_xylem_volume_refused(int percent);
+/* The stored levels: a TV's own and the one the other outputs share; -1 where
+   none is. They come into force when the route next changes. */
+void jw_mlp1_xylem_levels(int shared, int tv);
 /* A level was chosen for the output that plays. */
 void jw_mlp1_xylem_level_set(int percent);
 /* Re-read the jack and put the route back where it belongs. */
@@ -83,9 +97,14 @@ bool jw_mlp1_xylem_sink_open(void);
    filesystem rather than a card of its own. The second slot's card has one
    mount point, $UMRK_SECONDARY_SDCARD_PATH, else /roms. */
 const char *jw_mlp1_xylem_secondary_mount(void);
-/* The first partition of the card in the second slot, found by its SD
-   controller, as /dev/mmcblkNp1; false when the slot is empty. */
+/* The volume of the card in the second slot, found by its SD controller: its
+   first partition (/dev/mmcblkNp1), or the whole card (/dev/mmcblkN) when it
+   has no partitions; false when the slot is empty. */
 bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size);
+/* The same for the slot at `slot_dir` (its controller's mmc_host folder), with
+   device nodes in `dev_dir`: for the test. */
+bool jw_mlp1_xylem_slot_block(const char *slot_dir, const char *dev_dir,
+                              char *out, size_t out_size);
 /* The device of the mount holding `path` (the longest mount point that is
    `path` or one of its parents); false when /proc/mounts can't be read. */
 bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t device_size);
