@@ -235,8 +235,10 @@ static jw_platform_audio_output s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN
    default, so the way back has to name that one again. */
 static bool s_xylem_own_sink_left = false;
 /* The levels as jawakad keeps them: a TV has its own, full until it is turned
-   down (a TV has a volume too), the others share one (-1: not told yet). */
-static int s_xylem_tv_level = 100;
+   down (a TV has a volume too), the others share one. -1 until jawakad tells
+   them, which is after the first route: a jawakad that starts again with a game
+   on the TV leaves that one as loud as it is. */
+static int s_xylem_tv_level = -1;
 static int s_xylem_level = -1;
 
 static void jw__xylem_jack_close(void) {
