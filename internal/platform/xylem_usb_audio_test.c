@@ -10,6 +10,7 @@
 #define JW_XYLEM_BT_ADAPTER t_path("hci0")
 #define JW_XYLEM_ASOUND_CARDS t_path("cards")
 #define JW_XYLEM_SND_DIR t_path("snd")
+#define JW_XYLEM_TV_AUDIO_FILE t_path("hdmi-audio")
 #define JW_XYLEM_PULSE_SOCKET t_path("native")
 #define JW_XYLEM_ROUTE_RETRY_MS 100LL
 #include "internal/platform/device_mlp1_xylem.c"
@@ -197,6 +198,52 @@ int main(void) {
     pulse_starts();
     (void)tick(250);
     CHECK(strcmp(t_read("sinks/leaf_headphones"), "20\n") == 0);
+
+    /* A TV, with its own level: a PulseAudio that starts again gets it back,
+       also when leaf_hdmi comes a moment later. */
+    t_write("jack", "off\n");
+    jw_mlp1_xylem_audio_reconcile("test");
+    t_write("sinks/leaf_hdmi", "55\n");
+    t_write("hdmi-audio", "leaf_hdmi\n");
+    CHECK(tick(100) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_hdmi"));
+    level(80);
+    pulse_starts();
+    (void)tick(150);
+    CHECK(PLAYS_ON("leaf_speaker"));
+    t_write("sinks/leaf_hdmi", "100\n");
+    (void)tick(250);
+    CHECK(PLAYS_ON("leaf_hdmi"));
+    CHECK(strcmp(t_read("sinks/leaf_hdmi"), "80\n") == 0);
+
+    /* The TV's level refused by a PulseAudio that doesn't answer, and the TV
+       gone when it does again: the speaker keeps the others' level. */
+    t_write("down", "");
+    level(65);
+    t_write("hdmi-audio", "off\n");
+    (void)tick(50);
+    CHECK(unlink(t_path("down")) == 0 && unlink(t_path("sinks/leaf_hdmi")) == 0);
+    t_write("default", "leaf_speaker\n");
+    t_write("sinks/leaf_speaker", "38\n");
+    CHECK(tick(250) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_speaker"));
+    CHECK(strcmp(t_read("sinks/leaf_speaker"), "20\n") == 0);
+
+    /* USB-C headphones pulled out with a TV on: the TV keeps its own level. */
+    t_write("sinks/leaf_hdmi", "100\n");
+    t_write("hdmi-audio", "leaf_hdmi\n");
+    CHECK(tick(100) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_hdmi") && strcmp(t_read("sinks/leaf_hdmi"), "65\n") == 0);
+    t_write("sinks/leaf_usb", "100\n");
+    t_write("snd/pcmC10D0p", "");
+    t_write("cards", OWN_CARDS "10 [Headset        ]: USB-Audio - Headset\n");
+    CHECK(tick(100) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_usb") && strcmp(t_read("sinks/leaf_usb"), "20\n") == 0);
+    t_write("cards", OWN_CARDS);
+    CHECK(unlink(t_path("snd/pcmC10D0p")) == 0 && unlink(t_path("sinks/leaf_usb")) == 0);
+    t_write("default", "leaf_hdmi\n");
+    CHECK(tick(100) & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(PLAYS_ON("leaf_hdmi") && strcmp(t_read("sinks/leaf_hdmi"), "65\n") == 0);
 
     jw_mlp1_xylem_shutdown();
     printf("xylem-usb-audio-test: ok\n");

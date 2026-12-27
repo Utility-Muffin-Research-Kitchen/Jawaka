@@ -49,15 +49,16 @@ const jw_xylem_board jw_xylem_boards[] = {
             { .max_brightness = 140, .raw_min = 0, .raw_max = 43, .gamma_x100 = 0 },
             { .max_brightness = 255, .raw_min = 56, .raw_max = 135, .gamma_x100 = 0 },
         },
-        /* rk817_ext is card 0 on mainline. The one speaker is fed from the
-           codec's headphone outputs, so "Playback Mux" stays HP whatever plays:
-           SPK drives a path with nothing on it and gives only hiss. The speaker
-           amp is the "Internal Speakers Switch", off while headphones are in. */
+        /* The card by its name: its number depends on when HDMI's comes up. The
+           one speaker is fed from the codec's headphone outputs, so "Playback
+           Mux" stays HP whatever plays: SPK drives a path with nothing on it and
+           gives only hiss. The speaker amp is the "Internal Speakers Switch", off
+           while headphones are in. */
         .jack_name = "rk817_ext Headphones",
-        .jack_cmd = "amixer -c 0 cget name='Headphones Jack' 2>/dev/null",
-        .route_cmd = "amixer -c 0 cset name='Playback Mux' HP >/dev/null 2>&1",
-        .speaker_on_cmd = "amixer -c 0 cset name='Internal Speakers Switch' on >/dev/null 2>&1",
-        .speaker_off_cmd = "amixer -c 0 cset name='Internal Speakers Switch' off >/dev/null 2>&1",
+        .jack_cmd = "amixer -c rk817ext cget name='Headphones Jack' 2>/dev/null",
+        .route_cmd = "amixer -c rk817ext cset name='Playback Mux' HP >/dev/null 2>&1",
+        .speaker_on_cmd = "amixer -c rk817ext cset name='Internal Speakers Switch' on >/dev/null 2>&1",
+        .speaker_off_cmd = "amixer -c rk817ext cset name='Internal Speakers Switch' off >/dev/null 2>&1",
         /* sdmmc2 (sdmmc1 is the Wi-Fi). */
         .secondary_mmc = "fe000000.mmc",
         .rumble_name = "pwm-vibrator",
