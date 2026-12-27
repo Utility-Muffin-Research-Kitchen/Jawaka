@@ -1386,7 +1386,9 @@ settings-status-test: | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/settings-status-test \
 		internal/settings/settings_status_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 	mkdir -p $(BUILD)/settings-status/i18n
-	python3 tools/i18n-compile.py i18n/ru_RU.po -o $(BUILD)/settings-status/i18n/ru_RU.jwi
+	for lang in ru_RU zh_CN ja_JP ko_KR; do \
+		python3 tools/i18n-compile.py i18n/$$lang.po -o $(BUILD)/settings-status/i18n/$$lang.jwi || exit 1; \
+	done
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/settings-status-test $(BUILD)/settings-status
 
 appearance-env-test: | $(BUILD)/bin
