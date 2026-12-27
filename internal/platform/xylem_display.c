@@ -27,10 +27,19 @@ extern char **environ;
 #define JW_XYLEM_DISPLAY_HDMI_FILE  "/run/xylem/display/hdmi-active"
 #define JW_XYLEM_DISPLAY_ASK_MS     2000
 #define JW_XYLEM_DISPLAY_MAX_RATES  8
-/* A picture the OS didn't turn on or off is asked for this often in all, this
-   far apart. */
+/* A picture the OS didn't turn off is asked for this often in all, this far
+   apart. One it didn't turn on is asked again until it's taken, twice as far
+   apart each time up to the most: with a TV as the only screen, a picture left
+   off is a device that looks dead. Failures past the first few aren't logged. */
+#ifndef JW_XYLEM_PICTURE_TRIES
 #define JW_XYLEM_PICTURE_TRIES      3
+#endif
+#ifndef JW_XYLEM_PICTURE_RETRY_MS
 #define JW_XYLEM_PICTURE_RETRY_MS   1000
+#endif
+#ifndef JW_XYLEM_PICTURE_ON_RETRY_MAX_MS
+#define JW_XYLEM_PICTURE_ON_RETRY_MAX_MS 10000
+#endif
 
 static bool s_display_asked;
 static int s_display_rates[JW_XYLEM_DISPLAY_MAX_RATES];
@@ -492,14 +501,16 @@ static bool jw__picture_wait(long long until_ms) {
     return pthread_cond_timedwait(&s_picture_changed, &s_picture_lock, &ts) != ETIMEDOUT;
 }
 
-static bool jw__picture_ask(bool on) {
+static bool jw__picture_ask(bool on, bool loud) {
     char said[256];
     if (jw__display_ask("hdmi-picture", on ? "on" : "off", true, said, sizeof(said))) {
         return true;
     }
     said[strcspn(said, "\r\n")] = '\0';
-    jw_log_warn("display: hdmi-picture %s failed: %s", on ? "on" : "off",
-                said[0] ? said : "no answer");
+    if (loud) {
+        jw_log_warn("display: hdmi-picture %s failed: %s", on ? "on" : "off",
+                    said[0] ? said : "no answer");
+    }
     return false;
 }
 
@@ -514,17 +525,28 @@ static void *jw__picture_main(void *arg) {
         unsigned wish = s_picture_wished;
         bool on = s_picture_on;
         pthread_mutex_unlock(&s_picture_lock);
-        bool taken = jw__picture_ask(on);
+        bool taken = jw__picture_ask(on, tries < JW_XYLEM_PICTURE_TRIES);
         pthread_mutex_lock(&s_picture_lock);
 
         if (wish != s_picture_wished) {
             tries = 0;   /* another wish since: that one now */
-        } else if (taken || ++tries >= JW_XYLEM_PICTURE_TRIES) {
+        } else if (taken || (!on && tries + 1 >= JW_XYLEM_PICTURE_TRIES)) {
+            if (taken && tries >= JW_XYLEM_PICTURE_TRIES) {
+                jw_log_info("display: hdmi-picture on taken after %d tries", tries + 1);
+            }
             tries = 0;
             s_picture_done = wish;
             pthread_cond_broadcast(&s_picture_changed);
         } else {
-            long long until = jw__display_now_ms() + JW_XYLEM_PICTURE_RETRY_MS;
+            tries++;
+            long long gap = JW_XYLEM_PICTURE_RETRY_MS;
+            for (int i = 1; on && i < tries && gap < JW_XYLEM_PICTURE_ON_RETRY_MAX_MS; i++) {
+                gap *= 2;
+            }
+            if (gap > JW_XYLEM_PICTURE_ON_RETRY_MAX_MS) {
+                gap = JW_XYLEM_PICTURE_ON_RETRY_MAX_MS;
+            }
+            long long until = jw__display_now_ms() + gap;
             while (wish == s_picture_wished && jw__picture_wait(until)) {
             }
         }

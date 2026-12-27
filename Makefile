@@ -1541,7 +1541,8 @@ xylem-power-test: | $(BUILD)/bin
 # in a scratch directory. Linux only.
 .PHONY: xylem-display-test
 xylem-display-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-display-test \
+	$(CC) $(CFLAGS_COMMON) -DJW_XYLEM_PICTURE_RETRY_MS=50 \
+		-DJW_XYLEM_PICTURE_ON_RETRY_MAX_MS=200 -o $(BUILD)/bin/xylem-display-test \
 		internal/platform/xylem_display_test.c internal/platform/xylem_display.c \
 		internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-display-test
