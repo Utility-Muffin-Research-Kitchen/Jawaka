@@ -102,13 +102,3 @@ void jw_osd_banner_layout_for(const jw_osd_banner_metrics *metrics,
         out->action_y = out->title_y + row_h + metrics->pad_y;
     }
 }
-
-bool jw_osd_rect_equal(jw_osd_rect a, jw_osd_rect b) {
-    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
-}
-
-jw_osd_rect jw_osd_damage_rect(bool prev_valid, jw_osd_rect prev, jw_osd_rect next,
-                               int surface_w, int surface_h) {
-    if (prev_valid && jw_osd_rect_equal(prev, next)) return next;
-    return (jw_osd_rect){ 0, 0, surface_w, surface_h };
-}

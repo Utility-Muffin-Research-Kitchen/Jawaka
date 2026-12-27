@@ -6,11 +6,11 @@
 #include <string.h>
 
 #define SHA "1111111111111111111111111111111111111111111111111111111111111111"
-#define PACKAGE_WITH_GATE(board, pak, gate) \
+#define PACKAGE_AT(board, pak, version, gate) \
     "{" \
         "\"platform\":\"" board "\"," \
         "\"runtime\":\"leaf\"," \
-        "\"version\":\"0.3.3\"," \
+        "\"version\":\"" version "\"," \
         "\"install_name\":\"" pak "\"," \
         "\"runtime_manifest_path\":\"pak.json\"," \
         gate \
@@ -23,6 +23,7 @@
           "\"sha256\":\"" SHA "\"" \
         "}" \
     "}"
+#define PACKAGE_WITH_GATE(board, pak, gate) PACKAGE_AT(board, pak, "0.3.3", gate)
 #define PACKAGE(board, pak) PACKAGE_WITH_GATE(board, pak, "")
 #define GATED_PACKAGE(board, pak) \
     PACKAGE_WITH_GATE(board, pak, "\"min_leaf_version\":\"0.14.0\",")
@@ -82,6 +83,26 @@ static const char *catalog_left_out_twin =
           PACKAGE("mlp1", "VideoFromHell.pak") ","
           PACKAGE("mlp1-xylem", "VideoXylem.pak") ","
           PACKAGE("rgdsplus-xylem", "VideoXylem.pak"))
+    "]}";
+
+/* The entry's version is stock's; the -xylem packages have their own. */
+static const char *catalog_own_versions =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.example.twin", "Twin",
+          PACKAGE("mlp1", "Twin.pak") ","
+          PACKAGE_AT("mlp1-xylem", "TwinXylem.pak", "0.4.0", "") ","
+          PACKAGE_AT("rgdsplus-xylem", "TwinXylem.pak", "0.4.1", ""))
+    "],\"content\":["
+      APP("org.example.core", "Core",
+          GATED_PACKAGE("mlp1", "Core.pak") ","
+          PACKAGE_AT("mlp1-xylem", "CoreXylem.pak", "0.5.0",
+                     "\"min_leaf_version\":\"1.0.0\","))
+    "]}";
+
+/* A package for the board itself still has to have the entry's version. */
+static const char *catalog_stock_version_off =
+    "{\"schema\":1,\"product\":\"pak-rat\",\"apps\":["
+      APP("org.example.off", "Off", PACKAGE_AT("mlp1", "Off.pak", "0.4.0", ""))
     "]}";
 
 static const char *catalog_gated_stock =
@@ -199,6 +220,25 @@ int main(void) {
                                               "v0.14.0", 0, out, 8, &count) == 0);
     assert(count == 1);
     check_xylem_package(&out[0].package, "rgdsplus", "rgdsplus/VideoXylem.pak");
+
+    assert(jw_pakrat_catalog_parse_and_select(catalog_own_versions, "mlp1", "v1.0.0", 0,
+                                              out, 8, &count) == 0);
+    assert(count == 2);
+    check_xylem_package(find_selected(out, count, "org.example.twin"), "mlp1",
+                        "mlp1/TwinXylem.pak");
+    assert(strcmp(find_selected(out, count, "org.example.twin")->version, "0.4.0") == 0);
+    assert(strcmp(find_selected(out, count, "org.example.core")->version, "0.5.0") == 0);
+    assert(jw_pakrat_catalog_find_exact(catalog_own_versions, "mlp1", "org.example.twin",
+                                        "0.4.0", &exact) == 0);
+    check_xylem_package(&exact, "mlp1", "mlp1/TwinXylem.pak");
+    assert(jw_pakrat_catalog_find_exact(catalog_own_versions, "mlp1", "org.example.twin",
+                                        "0.3.3", &exact) == 1);
+    assert(jw_pakrat_catalog_parse_and_select(catalog_own_versions, "rgdsplus", "v1.0.0",
+                                              0, out, 8, &count) == 0);
+    assert(count == 1);
+    assert(strcmp(out[0].package.version, "0.4.1") == 0);
+    assert(jw_pakrat_catalog_parse_and_select(catalog_stock_version_off, "mlp1", "v1.0.0",
+                                              0, out, 8, &count) == -1);
 
     printf("pakrat_catalog_xylem_test: ok\n");
     return 0;

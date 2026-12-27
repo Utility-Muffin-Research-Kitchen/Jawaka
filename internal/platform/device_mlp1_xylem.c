@@ -6,6 +6,7 @@
 #include "internal/platform/platform_id.h"
 #include "internal/platform/power_supply_sysfs.h"
 #include "internal/platform/xylem_bt_audio.h"
+#include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_radio.h"
 
 #include <errno.h>
@@ -18,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -27,7 +29,12 @@
 #define JW_XYLEM_JACK_RESCAN_MS 5000LL
 /* A route PulseAudio refused (it may start after jawakad) is tried again this
    often. */
+#ifndef JW_XYLEM_ROUTE_RETRY_MS
 #define JW_XYLEM_ROUTE_RETRY_MS 2000LL
+#endif
+/* How long a sleep waits for the TV's picture to be off: the OS takes well
+   under 100 ms, and gives up after 1 s. */
+#define JW_XYLEM_PICTURE_OFF_MS 1000
 /* PulseAudio, 3 s at most: a stuck one would otherwise hold each call for
    libpulse's 30 s (xylem 2026-12-20). KILL, since pactl takes a TERM like
    Ctrl-C and exits 0 with nothing done. */
@@ -117,12 +124,17 @@ static void jw__xylem_second_panel_light(const jw_xylem_board *board, bool lit) 
     }
 }
 
-int jw_mlp1_xylem_blank(bool blank) {
+int jw_mlp1_xylem_panel_power(const char *backlight_dir, bool blank) {
+    bool dark = blank || jw_xylem_display_tv_alone();
+    return jw__xylem_backlight_write(backlight_dir, "bl_power", dark ? 4 : 0);
+}
+
+/* The panels' part of a blank. */
+static int jw__xylem_backlights_blank(bool blank) {
     /* FB_BLANK: 0 unblank, 4 powerdown. A second panel goes dark with the
        screen. It is lit again only when something shows there: with nothing
        drawn, there is no picture behind its backlight. */
     const jw_xylem_board *board = jw_xylem_board_current();
-    atomic_store(&s_screen_blanked, blank);
     if (board->second_backlight) {
         if (blank || !atomic_load(&s_second_panel_shows)) {
             (void)jw__xylem_backlight_write(board->second_backlight, "bl_power", 4);
@@ -130,7 +142,37 @@ int jw_mlp1_xylem_blank(bool blank) {
             jw__xylem_second_panel_light(board, true);
         }
     }
-    return jw__xylem_backlight_write(board->backlight, "bl_power", blank ? 4 : 0);
+    return jw_mlp1_xylem_panel_power(board->backlight, blank);
+}
+
+int jw_mlp1_xylem_blank(bool blank) {
+    atomic_store(&s_screen_blanked, blank);
+    int rc = jw__xylem_backlights_blank(blank);
+    int saved_errno = errno;
+    jw_xylem_display_set_picture(!blank);
+    errno = saved_errno;
+    return rc;
+}
+
+void jw_mlp1_xylem_follow_tv(void) {
+    static bool was_alone;
+    bool alone = jw_xylem_display_tv_alone();
+    bool blanked = atomic_load(&s_screen_blanked);
+    /* The kernel lights a panel's backlight when it turns the panel on, which
+       it may do after the screen went dark again. */
+    bool lit_by_kernel = (alone || blanked) &&
+        jw__xylem_backlight_read(jw_xylem_board_current()->backlight, "bl_power") == 0;
+    if (alone == was_alone && !lit_by_kernel) {
+        return;
+    }
+    if (alone != was_alone) {
+        was_alone = alone;
+        jw_log_info("display: %s", alone ? "the TV has the picture, the panel is off"
+                                         : "the panel has the picture again");
+    }
+    if (jw__xylem_backlights_blank(blanked) != 0) {
+        jw_log_warn("platform: backlight after a TV change failed: %s", strerror(errno));
+    }
 }
 
 void jw_mlp1_xylem_second_panel(bool shows) {
@@ -174,8 +216,6 @@ bool jw_mlp1_xylem_action_unsupported(jw_platform_action action) {
         /* jawakad owns idle sleep directly; there is no separate power daemon
            auto-sleep timer to configure. */
         case JW_PLATFORM_ACTION_SET_AUTO_SLEEP:
-        /* HDMI output switching is not implemented on xylem. */
-        case JW_PLATFORM_ACTION_SET_HDMI_OUTPUT:
             return true;
         default:
             return false;
@@ -191,6 +231,15 @@ static int s_xylem_jack_state = -1;   /* 1 plugged, 0 unplugged, -1 unknown */
 static long long s_xylem_jack_rescan_at_ms = 0;
 /* The route last applied, so status polls cost no amixer fork. */
 static jw_platform_audio_output s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+/* A board whose speaker and jack share one sink: another output's may be the
+   default, so the way back has to name that one again. */
+static bool s_xylem_own_sink_left = false;
+/* The levels as jawakad keeps them: a TV has its own, full until it is turned
+   down (a TV has a volume too), the others share one. -1 until jawakad tells
+   them, which is after the first route: a jawakad that starts again with a game
+   on the TV leaves that one as loud as it is. */
+static int s_xylem_tv_level = -1;
+static int s_xylem_level = -1;
 
 static void jw__xylem_jack_close(void) {
     if (s_xylem_jack_fd >= 0) {
@@ -306,11 +355,72 @@ static bool jw__xylem_headphones_in(void) {
     return state >= 0 ? state == 1 : jw__xylem_jack_amixer();
 }
 
+/* A USB sound card (USB-C headphones, a DAC) plays through the sink the OS
+   names leaf_usb while the card is plugged in. Its card is in
+   /proc/asound/cards as "USB-Audio", behind the card's number: a file read,
+   cheap enough for every tick. A USB microphone or webcam is there too, with
+   nothing to play on and no leaf_usb: only a card with a playback device
+   counts. The sink may come a moment after the card; routing to it before then
+   fails and the retry tick tries again. */
+#define JW_XYLEM_USB_SINK "leaf_usb"
+#ifndef JW_XYLEM_ASOUND_CARDS
+#define JW_XYLEM_ASOUND_CARDS "/proc/asound/cards"
+#endif
+#ifndef JW_XYLEM_SND_DIR
+#define JW_XYLEM_SND_DIR "/dev/snd"
+#endif
+
+static bool jw__xylem_usb_audio_present(void) {
+    FILE *fp = fopen(JW_XYLEM_ASOUND_CARDS, "re");
+    if (!fp) {
+        return false;
+    }
+    char line[256];
+    bool present = false;
+    while (fgets(line, sizeof(line), fp)) {
+        int card = -1;
+        if (!strstr(line, ": USB-Audio - ") || sscanf(line, "%d", &card) != 1) {
+            continue;
+        }
+        char pcm[256];
+        snprintf(pcm, sizeof(pcm), "%s/pcmC%dD0p", JW_XYLEM_SND_DIR, card);
+        if (access(pcm, F_OK) == 0) {
+            present = true;
+            break;
+        }
+    }
+    fclose(fp);
+    return present;
+}
+
+/* A TV that plays sound has the sink leaf_hdmi for as long as it shows the
+   picture, and the OS says so in this file: "leaf_hdmi", else "off". */
+#define JW_XYLEM_TV_SINK "leaf_hdmi"
+#ifndef JW_XYLEM_TV_AUDIO_FILE
+#define JW_XYLEM_TV_AUDIO_FILE "/run/xylem/display/hdmi-audio"
+#endif
+
+static bool jw__xylem_tv_audio_present(void) {
+    FILE *fp = fopen(JW_XYLEM_TV_AUDIO_FILE, "re");
+    if (!fp) {
+        return false;
+    }
+    char line[32] = "";
+    bool present = fgets(line, sizeof(line), fp) != NULL;
+    fclose(fp);
+    line[strcspn(line, "\r\n")] = '\0';
+    return present && strcmp(line, JW_XYLEM_TV_SINK) == 0;
+}
+
 static jw_platform_audio_output jw__xylem_desired_output(void) {
-    /* A plugged headphone cable takes priority over a connected Bluetooth headset. */
-    return jw__xylem_headphones_in()      ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-           : jw_xylem_bt_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
-                                         : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
+    /* Wired before wireless: a plugged headphone cable, then a USB sound card,
+       then a connected Bluetooth headset. Then a TV, which everyone in the room
+       hears, else the speaker. */
+    return jw__xylem_headphones_in()       ? JW_PLATFORM_AUDIO_OUTPUT_HEADSET
+           : jw__xylem_usb_audio_present() ? JW_PLATFORM_AUDIO_OUTPUT_USB
+           : jw_xylem_bt_audio_present()   ? JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH
+           : jw__xylem_tv_audio_present()  ? JW_PLATFORM_AUDIO_OUTPUT_HDMI
+                                           : JW_PLATFORM_AUDIO_OUTPUT_SPEAKER;
 }
 
 jw_platform_audio_output jw_mlp1_xylem_audio_output(void) {
@@ -323,46 +433,94 @@ unsigned jw_mlp1_xylem_audio_outputs(void) {
     if (jw__xylem_headphones_in()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HEADSET);
     }
+    if (jw__xylem_usb_audio_present()) {
+        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_USB);
+    }
     if (jw_xylem_bt_audio_present()) {
         mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH);
+    }
+    if (jw__xylem_tv_audio_present()) {
+        mask |= JW_PLATFORM_AUDIO_OUTPUT_BIT(JW_PLATFORM_AUDIO_OUTPUT_HDMI);
     }
     return mask;
 }
 
-/* Two sinks: make the output's one the default and bring the streams playing
-   along. PulseAudio moves those that follow the default; one that is told to
+/* The one sink a board has for its speaker and jack: PulseAudio names it after
+   the card, so it is the one that is no other output's. */
+#define JW_XYLEM_OWN_SINK \
+    "$(pactl list short sinks | awk '$2 !~ /^(bluez_sink\\.|leaf_usb$|leaf_hdmi$|auto_null$)/ " \
+    "{ print $2; exit }')"
+
+/* Make the output's sink the default and bring the streams playing along.
+   PulseAudio moves those that follow the default; one that is told to
    move remembers the sink and would start there next time, so only what is
    left elsewhere is told. The level comes along too, since Leaf keeps one for
-   both outputs: the new sink would otherwise play at whatever it last had, full
-   by default. */
-static int jw__xylem_route_sink(const char *sink) {
-    char cmd[1024];
+   its outputs: the new sink would otherwise play at whatever it last had, full
+   by default. Not to or from a TV, which has its own: `level` is set then, also
+   on a sink that is the default already (a TV that goes takes its sink along,
+   and PulseAudio picks another), and before the sound moves. -1 copies. */
+static int jw__xylem_route_sink(const char *sink, int level) {
+    char cmd[1536], force[16] = "", shared[16] = "";
+    if (level >= 0) {
+        snprintf(force, sizeof(force), "%d", level);
+    }
+    if (s_xylem_level >= 0) {
+        snprintf(shared, sizeof(shared), "%d", s_xylem_level);
+    }
     snprintf(cmd, sizeof(cmd),
              JW_XYLEM_PACTL_SH
-             "s=%s; exec 2>/dev/null; "
+             "exec 2>/dev/null; s=%s; [ -n \"$s\" ] || exit 1; "
              "cur=$(pactl get-default-sink) || exit 1; "
-             "if [ \"$cur\" != \"$s\" ]; then "
-             "v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
-             "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); "
+             "v=%s; if [ -z \"$v\" ] && [ \"$cur\" != \"$s\" ]; then "
+             "if [ \"$cur\" = " JW_XYLEM_TV_SINK " ]; then v=%s; "
+             "else v=$(pactl get-sink-volume @DEFAULT_SINK@ | "
+             "sed -n 's#^[^/]*/ *\\([0-9]*\\)%%.*#\\1#p'); fi; fi; "
              "[ -z \"$v\" ] || pactl set-sink-volume \"$s\" \"$v%%\"; "
-             "pactl set-default-sink \"$s\" || exit 1; fi; "
+             "[ \"$cur\" = \"$s\" ] || pactl set-default-sink \"$s\" || exit 1; "
              "at=$(pactl list short sinks | awk -v s=\"$s\" '$2 == s { print $1 }'); "
              "pactl list short sink-inputs | while read -r id on _rest; do "
              "[ \"$on\" = \"$at\" ] || pactl move-sink-input \"$id\" \"$s\"; done; exit 0",
-             sink);
+             sink, force, shared);
     return jw__xylem_shell(cmd);
+}
+
+static void jw__xylem_give_level(int percent) {
+    char cmd[96];
+    snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
+             percent);
+    (void)jw__xylem_shell(cmd);
 }
 
 /* Off the headset, onto the board's sink for this output; on a board with one
    sink, onto that one. */
 static void jw__xylem_leave_bluetooth(jw_platform_audio_output output) {
     const jw_xylem_board *board = jw_xylem_board_current();
-    jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET
-                                ? board->headphone_sink
-                                : board->speaker_sink);
+    jw_xylem_bt_audio_leave(output == JW_PLATFORM_AUDIO_OUTPUT_USB      ? JW_XYLEM_USB_SINK
+                            : output == JW_PLATFORM_AUDIO_OUTPUT_HDMI    ? JW_XYLEM_TV_SINK
+                            : output == JW_PLATFORM_AUDIO_OUTPUT_HEADSET ? board->headphone_sink
+                                                                         : board->speaker_sink);
+}
+
+void jw_mlp1_xylem_levels(int shared, int tv) {
+    s_xylem_level = shared;
+    s_xylem_tv_level = tv >= 0 ? tv : 100;
+}
+
+void jw_mlp1_xylem_level_set(int percent) {
+    if (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        s_xylem_tv_level = percent;
+    } else {
+        s_xylem_level = percent;
+    }
 }
 
 int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
+    /* From a TV: the level the others share, not the TV's. */
+    static bool from_tv = false;
+    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+        from_tv = s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_HDMI;
+    }
+    int level = from_tv ? s_xylem_level : -1;
     if (output == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         if (jw_xylem_bt_audio_route() != 0) {
             jw_log_warn("audio: could not route to the Bluetooth headset");
@@ -371,8 +529,43 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
         s_xylem_route = output;
         return 0;
     }
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        static bool tv_warned = false;
+        s_xylem_own_sink_left = true;
+        if (jw__xylem_route_sink(JW_XYLEM_TV_SINK, s_xylem_tv_level) != 0) {
+            if (!tv_warned) {
+                tv_warned = true;
+                jw_log_warn("audio: could not make " JW_XYLEM_TV_SINK " the default sink");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        tv_warned = false;
+        s_xylem_route = output;
+        return 0;
+    }
     if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
         jw__xylem_leave_bluetooth(output);
+    }
+    if (output == JW_PLATFORM_AUDIO_OUTPUT_USB) {
+        static bool usb_warned = false;
+        s_xylem_own_sink_left = true;
+        /* PulseAudio may have made it the default by itself, at the level it
+           last had: full, the first time. */
+        if (s_xylem_route != output) {
+            level = s_xylem_level;
+        }
+        if (jw__xylem_route_sink(JW_XYLEM_USB_SINK, level) != 0) {
+            if (!usb_warned) {
+                usb_warned = true;
+                jw_log_warn("audio: could not make " JW_XYLEM_USB_SINK " the default sink");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        usb_warned = false;
+        s_xylem_route = output;
+        return 0;
     }
     if (output != JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
         output != JW_PLATFORM_AUDIO_OUTPUT_HEADSET) {
@@ -383,7 +576,7 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
     if (board->speaker_sink) {
         const char *sink = headphones ? board->headphone_sink : board->speaker_sink;
         static bool sink_warned = false;
-        if (jw__xylem_route_sink(sink) != 0) {
+        if (jw__xylem_route_sink(sink, level) != 0) {
             if (!sink_warned) {
                 sink_warned = true;
                 jw_log_warn("audio: could not make %s the default sink", sink);
@@ -411,11 +604,27 @@ int jw_mlp1_xylem_route_audio(jw_platform_audio_output output) {
                     headphones ? "off" : "on");
         return -1;
     }
+    /* After the switch: what comes back must not blare past the headphones. */
+    if (s_xylem_own_sink_left) {
+        static bool own_warned = false;
+        if (jw__xylem_route_sink(JW_XYLEM_OWN_SINK, level) != 0) {
+            if (!own_warned) {
+                own_warned = true;
+                jw_log_warn("audio: could not make the board's own sink the default");
+            }
+            s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;   /* the tick tries again */
+            return -1;
+        }
+        own_warned = false;
+        s_xylem_own_sink_left = false;
+    }
     s_xylem_route = output;
     return 0;
 }
 
 void jw_mlp1_xylem_init(void) {
+    /* The jawakad before this one may have left another output's the default. */
+    s_xylem_own_sink_left = jw__xylem_usb_audio_present() || jw__xylem_tv_audio_present();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (jw_mlp1_xylem_route_audio(target) == 0) {
         jw_log_info("audio: %s, routed to %s",
@@ -430,7 +639,8 @@ void jw_mlp1_xylem_shutdown(void) {
 }
 
 /* A Bluetooth headset connected or disconnected on its own: connecting takes
-   over from the speaker only; disconnecting returns playback to the board. */
+   over from the speaker or a TV only; disconnecting returns playback to what
+   comes first then. */
 static unsigned jw__xylem_bt_tick(void) {
     static int last_bt = -1;
     jw_xylem_bt_audio_tick();
@@ -443,7 +653,8 @@ static unsigned jw__xylem_bt_tick(void) {
     jw_platform_audio_output current = jw_mlp1_xylem_audio_output();
     jw_platform_audio_output target = jw__xylem_desired_output();
     if (bt) {
-        if (current == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER &&
+        if ((current == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER ||
+             current == JW_PLATFORM_AUDIO_OUTPUT_HDMI) &&
             target == JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
             (void)jw_mlp1_xylem_route_audio(target);
         } else if (current != JW_PLATFORM_AUDIO_OUTPUT_BLUETOOTH) {
@@ -466,9 +677,59 @@ static unsigned jw__xylem_bt_tick(void) {
            JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
 
+/* A USB sound card plugged in or pulled out: route to whatever comes first now. */
+static unsigned jw__xylem_usb_tick(void) {
+    static int last_usb = -1;
+    int usb = jw__xylem_usb_audio_present() ? 1 : 0;
+    int prev = last_usb;
+    last_usb = usb;
+    if (usb == prev || (!usb && prev < 0)) {
+        return 0;
+    }
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    (void)jw_mlp1_xylem_route_audio(target);
+    /* Its sink may have gone first: PulseAudio then played on by itself on the
+       next one, at the level that one last had. It would also go back to
+       leaf_usb by itself, at the level of now, unless told that this one is the
+       default. */
+    if (!usb) {
+        (void)jw__xylem_shell(JW_XYLEM_PACTL_SH
+                              "pactl set-default-sink \"$(pactl get-default-sink)\" 2>/dev/null");
+        if (s_xylem_level >= 0 && target != JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+            jw__xylem_give_level(s_xylem_level);
+        }
+    }
+    jw_log_info("audio: USB audio %s, routed to %s",
+                usb ? "connected" : "removed",
+                jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+}
+
+/* A TV's sound came or went. Coming, it takes over from the speaker only, and
+   going, it leaves alone what plays elsewhere. */
+static unsigned jw__xylem_tv_tick(void) {
+    static int last_tv = -1;
+    int tv = jw__xylem_tv_audio_present() ? 1 : 0;
+    int prev = last_tv;
+    last_tv = tv;
+    if (tv == prev || (!tv && prev < 0)) {
+        return 0;
+    }
+    jw_platform_audio_output target = jw__xylem_desired_output();
+    if (tv ? target != JW_PLATFORM_AUDIO_OUTPUT_HDMI
+           : s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_HDMI &&
+                 s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+        return 0;
+    }
+    (void)jw_mlp1_xylem_route_audio(target);
+    jw_log_info("audio: TV %s, routed to %s", tv ? "connected" : "gone",
+                jw_platform_audio_output_label(target));
+    return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
+}
+
 unsigned jw_mlp1_xylem_audio_tick(void) {
     static int last_present = -1;
-    unsigned events = jw__xylem_bt_tick();
+    unsigned events = jw__xylem_bt_tick() | jw__xylem_usb_tick() | jw__xylem_tv_tick();
     int present = jw__xylem_jack_state();
     if (present < 0 || present == last_present) {
         return events;
@@ -489,10 +750,49 @@ void jw_mlp1_xylem_volume_refused(int percent) {
     s_xylem_refused_volume = percent;
 }
 
+/* PulseAudio's socket. A PulseAudio that starts makes a new one, once its sinks
+   are there, so a stat a tick tells that it started again (xylem-radio does
+   that to one that no longer answers). It knows nothing of the one before: it
+   plays on the speaker, whatever is plugged in, at the OS's own low level. */
+#ifndef JW_XYLEM_PULSE_SOCKET
+#define JW_XYLEM_PULSE_SOCKET "/run/pulse/native"
+#endif
+
+static bool jw__xylem_pulse_is_new(void) {
+    static ino_t last_ino = 0;
+    static struct timespec last_at = { 0, 0 };
+    struct stat st;
+    if (stat(JW_XYLEM_PULSE_SOCKET, &st) != 0 ||
+        (st.st_ino == last_ino && st.st_mtim.tv_sec == last_at.tv_sec &&
+         st.st_mtim.tv_nsec == last_at.tv_nsec)) {
+        return false;
+    }
+    bool first = last_ino == 0;
+    last_ino = st.st_ino;
+    last_at = st.st_mtim;
+    return !first;
+}
+
 unsigned jw_mlp1_xylem_audio_retry(void) {
     static long long retry_at_ms = 0;
-    if (!jw_xylem_board_current()->speaker_sink ||
-        s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+    /* A PulseAudio that started again and hasn't been told anything yet, and
+       where the sound was before: it may have been chosen by hand. */
+    static bool fresh = false;
+    static jw_platform_audio_output back_to = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+    if (!jw_xylem_board_current()->speaker_sink && !s_xylem_own_sink_left) {
+        return 0;
+    }
+    if (jw__xylem_pulse_is_new()) {
+        jw_log_info("audio: PulseAudio started again");
+        if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN) {
+            back_to = s_xylem_route;
+        }
+        s_xylem_route = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+        s_xylem_refused_volume = s_xylem_level;
+        fresh = true;
+        retry_at_ms = 0;
+    }
+    if (s_xylem_route != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN && !fresh) {
         return 0;
     }
     long long now = jw__xylem_monotonic_ms();
@@ -500,17 +800,23 @@ unsigned jw_mlp1_xylem_audio_retry(void) {
         return 0;
     }
     retry_at_ms = now + JW_XYLEM_ROUTE_RETRY_MS;
-    jw_platform_audio_output target = jw__xylem_desired_output();
+    jw_platform_audio_output target = jw_mlp1_xylem_audio_output();
+    if (s_xylem_route == JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN &&
+        back_to != JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN &&
+        (jw_mlp1_xylem_audio_outputs() & JW_PLATFORM_AUDIO_OUTPUT_BIT(back_to))) {
+        target = back_to;
+    }
     if (jw_mlp1_xylem_route_audio(target) != 0) {
         return 0;
     }
-    if (s_xylem_refused_volume >= 0) {
-        char cmd[96];
-        snprintf(cmd, sizeof(cmd), JW_XYLEM_PACTL " set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null",
-                 s_xylem_refused_volume);
-        (void)jw__xylem_shell(cmd);
-        s_xylem_refused_volume = -1;
+    fresh = false;
+    back_to = JW_PLATFORM_AUDIO_OUTPUT_UNKNOWN;
+    /* A TV has got its own with the route. */
+    if (s_xylem_refused_volume >= 0 && s_xylem_level >= 0 &&
+        target != JW_PLATFORM_AUDIO_OUTPUT_HDMI) {
+        jw__xylem_give_level(s_xylem_level);
     }
+    s_xylem_refused_volume = -1;
     jw_log_info("audio: routed to %s", jw_platform_audio_output_label(target));
     return JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED;
 }
@@ -657,6 +963,12 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
     const char *ps_dir = (paths && paths->power_supply_dir)
         ? paths->power_supply_dir : JW_POWER_SUPPLY_SYSFS_DIR;
 
+    /* A TV's picture is turned off by another process, which `mem` would
+       freeze halfway. First of all here, since a late "on" lights the panel. */
+    if (!jw_xylem_display_settle_picture(JW_XYLEM_PICTURE_OFF_MS)) {
+        jw_log_warn("sleep: the TV's picture isn't off yet; sleeping anyway");
+    }
+
     char battery_dir[JW_POWER_SUPPLY_PATH_MAX] = "";
     char alarm_buf[32];
     snprintf(alarm_buf, sizeof(alarm_buf), "+%ld\n", JW_XYLEM_RTC_WAKEALARM_SECONDS);
@@ -787,10 +1099,11 @@ int jw_mlp1_xylem_suspend_loop(const jw_mlp1_xylem_suspend_paths *paths,
                     (void)jw__xylem_backlight_write(second_backlight_dir, "bl_power", 4);
                 }
             }
-            if (jw__xylem_backlight_write(backlight_dir, "bl_power", 0) != 0) {
+            if (jw_mlp1_xylem_panel_power(backlight_dir, false) != 0) {
                 jw_log_warn("platform: backlight unblank after suspend failed: %s",
                             strerror(errno));
             }
+            jw_xylem_display_set_picture(true);
         } else if (loop_rc != 0) {
             (void)jw__xylem_backlight_write(backlight_dir, "bl_power", 4);
             if (second_backlight_dir) {
@@ -864,8 +1177,7 @@ int jw_mlp1_xylem_suspend(int restore_brightness_raw) {
 /* On mainline, mmcblk numbering varies by boot order, so locate the second
    slot's card by its SD controller path. */
 #define JW_XYLEM_SECONDARY_MOUNT "/roms"
-#define JW_XYLEM_SECONDARY_GLOB \
-    "/sys/bus/platform/devices/%s/mmc_host/mmc*/mmc*:*/block/mmcblk*/mmcblk*p1"
+#define JW_XYLEM_SECONDARY_SLOT "/sys/bus/platform/devices/%s/mmc_host"
 
 /* ── Launcher ready ─────────────────────────────────────────────────────── */
 
@@ -969,31 +1281,72 @@ const char *jw_mlp1_xylem_secondary_mount(void) {
     return path && path[0] == '/' ? path : JW_XYLEM_SECONDARY_MOUNT;
 }
 
-bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size) {
-    bool found = false;
-    char pattern[160];
-    snprintf(pattern, sizeof(pattern), JW_XYLEM_SECONDARY_GLOB,
-             jw_xylem_board_current()->secondary_mmc);
-    glob_t g;
-    if (glob(pattern, 0, NULL, &g) == 0) {
-        for (size_t i = 0; i < g.gl_pathc && !found; i++) {
-            const char *name = strrchr(g.gl_pathv[i], '/');
-            char dev[64];
-            if (!name || (size_t)snprintf(dev, sizeof(dev), "/dev%s", name) >= sizeof(dev) ||
-                access(dev, F_OK) != 0) {
-                continue;
-            }
-            if (out && out_size > 0) {
-                snprintf(out, out_size, "%s", dev);
-            }
-            found = true;
-        }
-        globfree(&g);
+/* Whether the disk's sysfs folder holds a partition of it. */
+static bool jw__xylem_disk_has_partitions(const char *disk_path, const char *disk) {
+    char pattern[PATH_MAX];
+    if (snprintf(pattern, sizeof(pattern), "%s/%sp[0-9]*", disk_path, disk) >=
+        (int)sizeof(pattern)) {
+        return false;
     }
-    if (!found && out && out_size > 0) {
+    glob_t g;
+    if (glob(pattern, GLOB_NOSORT, NULL, &g) != 0) {
+        return false;
+    }
+    globfree(&g);
+    return true;
+}
+
+bool jw_mlp1_xylem_slot_block(const char *slot_dir, const char *dev_dir,
+                              char *out, size_t out_size) {
+    bool found = false;
+    char pattern[PATH_MAX];
+    if (out && out_size > 0) {
         out[0] = '\0';
     }
+    if (snprintf(pattern, sizeof(pattern), "%s/mmc*/mmc*:*/block/mmcblk*", slot_dir) >=
+        (int)sizeof(pattern)) {
+        return false;
+    }
+    glob_t g;
+    if (glob(pattern, 0, NULL, &g) != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < g.gl_pathc && !found; i++) {
+        const char *slash = strrchr(g.gl_pathv[i], '/');
+        const char *disk = slash ? slash + 1 : g.gl_pathv[i];
+        char path[PATH_MAX];
+        if (snprintf(path, sizeof(path), "%s/%sp1", g.gl_pathv[i], disk) >=
+            (int)sizeof(path)) {
+            continue;
+        }
+        bool first = access(path, F_OK) == 0;
+        /* No partitions: the whole card is one volume, as a computer can
+           format it and stock mounts it. Seen in the moment before the kernel
+           has read a card's partition table too, but then mounting it fails,
+           since its first sector is no volume, and the card's event mounts it
+           again. */
+        if (!first && jw__xylem_disk_has_partitions(g.gl_pathv[i], disk)) {
+            continue;
+        }
+        if (snprintf(path, sizeof(path), "%s/%s%s", dev_dir, disk, first ? "p1" : "") >=
+                (int)sizeof(path) ||
+            access(path, F_OK) != 0) {
+            continue;
+        }
+        if (out && out_size > 0) {
+            snprintf(out, out_size, "%s", path);
+        }
+        found = true;
+    }
+    globfree(&g);
     return found;
+}
+
+bool jw_mlp1_xylem_secondary_block(char *out, size_t out_size) {
+    char slot[160];
+    snprintf(slot, sizeof(slot), JW_XYLEM_SECONDARY_SLOT,
+             jw_xylem_board_current()->secondary_mmc);
+    return jw_mlp1_xylem_slot_block(slot, "/dev", out, out_size);
 }
 
 bool jw_mlp1_xylem_containing_mount(const char *path, char *device, size_t device_size) {

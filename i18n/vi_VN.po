@@ -600,6 +600,10 @@ msgstr "Đã bật ADB"
 msgid "ADB unavailable"
 msgstr "ADB không khả dụng"
 
+#: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "Can't record"
 msgstr ""
@@ -624,6 +628,14 @@ msgstr "Không thể tắt ADB"
 msgid "Couldn't turn ADB on"
 msgstr "Không thể bật ADB"
 
+#: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "Xuất hình HDMI"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "Chuyển chế độ xuất hình HDMI thất bại"
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "It stopped: your SD card is full"
 msgstr ""
@@ -631,6 +643,10 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Neutral"
 msgstr "Trung tính"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Recording Hotkey"
@@ -642,6 +658,18 @@ msgstr ""
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Something went wrong"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "TV connected. If the game runs slowly, restart it."
 msgstr ""
 
 #: cmd/jawaka-osd/game_launch.c
@@ -2180,14 +2208,6 @@ msgstr "Dạng lưới"
 msgid "Grid Size"
 msgstr "Kích cỡ lưới"
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr ""
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -2431,10 +2451,6 @@ msgstr ""
 #: internal/retroarch/shader_strings.c
 msgid "Keep mGBA BFI off: the no-shader core path already falls below full speed at 120Hz with BFI."
 msgstr "Nên tắt BFI trên mGBA: nhân giả lập gốc đã chạy dưới tốc độ chuẩn khi bật BFI ở 120Hz."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr ""
 
 #: internal/retroarch/shader_strings.c
 msgid "Keeps pixel art crisp at integer and non-integer scaling without adding a CRT effect."
@@ -3393,10 +3409,6 @@ msgid "Preparing to save"
 msgstr ""
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Nhấn MENU để thoát"
 
@@ -3870,18 +3882,6 @@ msgstr "Quay lại Leaf?"
 
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Hoàn tác"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr ""
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -6710,10 +6710,6 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
-msgstr ""
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
 msgstr ""
 
 #: internal/ipc/ipc_client.c

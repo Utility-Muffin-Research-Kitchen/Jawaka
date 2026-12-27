@@ -683,6 +683,10 @@ msgstr "ADB activé"
 msgid "ADB unavailable"
 msgstr "ADB indisponible"
 
+#: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr ""
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "Can't record"
 msgstr ""
@@ -707,6 +711,14 @@ msgstr "Impossible de désactiver ADB"
 msgid "Couldn't turn ADB on"
 msgstr "Impossible d’activer ADB"
 
+#: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "Sortie HDMI"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "Échec du changement de sortie HDMI"
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "It stopped: your SD card is full"
 msgstr ""
@@ -714,6 +726,10 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Neutral"
 msgstr "Neutre"
+
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr ""
 
 #: internal/settings/settings.c
 msgid "Recording Hotkey"
@@ -725,6 +741,18 @@ msgstr ""
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Something went wrong"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr ""
+
+#: cmd/jawakad/main.c
+msgid "TV connected. If the game runs slowly, restart it."
 msgstr ""
 
 #: cmd/jawaka-osd/game_launch.c
@@ -2298,14 +2326,6 @@ msgstr "Grille"
 msgid "Grid Size"
 msgstr "Taille de la grille"
 
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed"
-msgstr "Échec de la sortie HDMI"
-
-#: internal/ipc/ipc_client.c
-msgid "HDMI output failed: daemon unavailable"
-msgstr "Échec de la sortie HDMI : daemon indisponible"
-
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
 msgstr "HLE"
@@ -2554,10 +2574,6 @@ msgid ""
 msgstr ""
 "Garder le BFI désactivé pour mGBA : le cœur no-shader passe déjà en dessous "
 "de sa vitesse maximale à 120Hz avec le BFI."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "Conserver ce mode d’affichage du téléviseur ?\n\nEnvoi en 1080p à 120 Hz par HDMI. Si l’écran de votre téléviseur reste noir, il ne prend pas en charge ce mode : quittez-le et Leaf rétablira une image sûre."
 
 #: internal/retroarch/shader_strings.c
 msgid ""
@@ -3524,10 +3540,6 @@ msgstr ""
 "entier provoque un scintillement visible."
 
 #: cmd/jawaka-launcher/main.c
-msgid "Press L1 then R1 to keep"
-msgstr "Appuyez sur L1 puis R1 pour conserver"
-
-#: cmd/jawaka-launcher/main.c
 msgid "Press MENU to exit"
 msgstr "Appuyez sur MENU pour quitter"
 
@@ -3992,18 +4004,6 @@ msgstr "Retourner vers Leaf ?"
 #: cmd/jawakad/main.c
 msgid "Return to the launcher before deleting ROMs."
 msgstr "Revenez au launcher avant de supprimer des ROM."
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "Rétablir"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "Retour aux paramètres précédents dans %d seconde"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "Retour aux paramètres précédents dans %d secondes"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"
@@ -6928,10 +6928,6 @@ msgstr "échec du changement : jeu manquant"
 #: cmd/jawakad/main.c
 msgid "switch-game failed"
 msgstr "échec de switch-game"
-
-#: internal/ipc/ipc_client.c
-msgid "switching HDMI output"
-msgstr "changement de sortie HDMI"
 
 #: internal/ipc/ipc_client.c
 msgid "switching to 60 Hz"
