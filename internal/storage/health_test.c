@@ -455,6 +455,35 @@ static void test_refresh_request(void) {
     assert(!jw_storage_take_refresh_request());
 }
 
+/* Beside the mount table, the probe asks the filesystem itself. A folder that
+   isn't there can't be asked, and one its owner may not write is still on a
+   card that takes writes. (A read-only mount needs root to make.) */
+static void test_filesystem_asked(void) {
+    char *root = realpath(g_tmp, NULL);
+    assert(root);
+    char card[1024], gone[1024], mountinfo[4096];
+    snprintf(card, sizeof(card), "%s/card", root);
+    snprintf(gone, sizeof(gone), "%s/gone", root);
+    free(root);
+    snprintf(mountinfo, sizeof(mountinfo),
+             "20 1 179:32 / %s rw,noatime - vfat /dev/mmcblk2 rw\n"
+             "21 1 179:33 / %s rw,noatime - vfat /dev/mmcblk2p1 rw\n", card, gone);
+    mkdir_p(card);
+
+    jw_storage_probe_env env;
+    fixture_env(&env, mountinfo);
+    env.skip_statvfs = false;
+    jw_storage_health health;
+    jw_storage_health_probe(&env, "secondary_sd", card, NULL, &health);
+    assert(health.mounted && health.access == JW_STORAGE_ACCESS_READ_WRITE);
+    assert(chmod(card, 0555) == 0);
+    jw_storage_health_probe(&env, "secondary_sd", card, NULL, &health);
+    assert(health.mounted && health.access == JW_STORAGE_ACCESS_READ_WRITE);
+    assert(chmod(card, 0755) == 0);
+    jw_storage_health_probe(&env, "secondary_sd", gone, NULL, &health);
+    assert(health.mounted && health.access == JW_STORAGE_ACCESS_UNKNOWN);
+}
+
 int main(void) {
     const char *base = getenv("TMPDIR");
     snprintf(g_tmp, sizeof(g_tmp), "%s/jw-storage-health-XXXXXX",
@@ -469,6 +498,7 @@ int main(void) {
     test_path_check();
     test_unmounted_hold();
     test_refresh_request();
+    test_filesystem_asked();
 
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_tmp);
