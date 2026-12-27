@@ -609,8 +609,8 @@ msgid "A: On/Off   X: Grab to reorder"
 msgstr "A: Вкл/Выкл   X: Переместить"
 
 #: internal/settings/settings.c
-msgid "ADB"
-msgstr "ADB"
+msgid "ADB over USB"
+msgstr "ADB по USB"
 
 #: internal/settings/settings.c
 msgid "ADB off"

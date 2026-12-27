@@ -9,6 +9,7 @@
 #define JW_XYLEM_BT_SETTLE_MS 300
 #define JW_XYLEM_BT_RETRY_MS 300
 #define JW_XYLEM_ASOUND_CARDS t_path("cards")
+#define JW_XYLEM_SND_DIR t_path("snd")
 #define JW_XYLEM_TV_AUDIO_FILE t_path("hdmi-audio")
 #include "internal/platform/xylem_bt_audio.c"
 #include "internal/platform/device_mlp1_xylem.c"
@@ -232,6 +233,8 @@ int main(void) {
     t_script("bin/amixer", "#!/bin/sh\necho \"$*\" >> $T/amixer.log\n"
                            "case \"$*\" in *Jack*) echo \"  : values=$(cat $T/jack)\" ;; esac\n");
     t_write("jack", "off\n");
+    CHECK(mkdir(t_path("snd"), 0755) == 0);
+    t_write("snd/pcmC1D0p", "");   /* the USB card's playback device */
     t_write("inputs", "7\t0\t12\tprotocol-native.c\ts16le 2ch 48000Hz\n"
                       "9\t0\t13\tprotocol-native.c\ts16le 2ch 48000Hz\n");
     sinks(NULL);

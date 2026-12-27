@@ -13,7 +13,7 @@
    Banners are laid out against the full output (CAT_WINDOW_WIDTH x
    CAT_WINDOW_HEIGHT, 960 x 720 by default) and the window is sized to the
    banner box, so text, shortening and actions match the device; placement
-   and damage only show on the Wayland backend. */
+   only shows on the Wayland backend. */
 
 #define JW_OSD_LEVEL_W 480
 #define JW_OSD_LEVEL_H 96

@@ -45,23 +45,48 @@
 #define JW_OSD_LINE_TAIL       26   /* gap between the line and the pill edge */
 
 typedef struct {
+    struct wl_buffer *buffer;
+    uint32_t *pixels;
+    int w, h;
+} jw_osd_buffer;
+
+/* The window is two transparent pixels, in the output's first and last corner,
+   and the picture between them is a subsurface no larger than what it shows.
+
+   The compositor blends every pixel of a window over the game on every frame,
+   whatever it holds. As one transparent window of the output's size, the level
+   pill doubled Weston's GPU time (2.1 to 4.1 ms with the MLP1's GPU at its
+   lowest clock). That is past what Weston has before the refresh, and it
+   halved a light game's frame rate for as long as the pill was up.
+
+   The corners are there for the kiosk shell, which has no way to ask for a
+   position: it centres a window on the output, its subsurfaces counted. */
+typedef struct {
+    struct wl_surface *surface;             /* the first corner */
+    struct xdg_surface *xdg_surface;
+    struct xdg_toplevel *toplevel;
+    struct wl_surface *corner;              /* the last corner */
+    struct wl_subsurface *corner_role;
+    struct wl_surface *picture;
+    struct wl_subsurface *picture_role;
+    jw_osd_buffer pixel;                    /* both corners */
+    jw_osd_buffer image;                    /* the picture */
+    bool configured;
+} jw_osd_window;
+
+typedef struct {
     struct wl_display *display;
     struct wl_registry *registry;
     struct wl_compositor *compositor;
+    struct wl_subcompositor *subcompositor;
     struct wl_shm *shm;
     struct xdg_wm_base *wm_base;
 
-    struct wl_surface *surface;
-    struct xdg_surface *xdg_surface;
-    struct xdg_toplevel *toplevel;
-    struct wl_buffer *buffer;
-    void *pixels;
-    size_t buffer_size;
-    int width;
+    jw_osd_window window;
+    int width;                    /* the output's */
     int height;
     jw_osd_view view;
     bool visible;
-    bool configured;
     bool display_lost;            /* logged once; the OSD exits */
 } jw_wayland_osd;
 
@@ -313,84 +338,68 @@ static void jw__draw_speaker(uint32_t *pixels, int width, int height,
     jw__fill_rect(pixels, width, height, cx + 14, cy - 8, 3, 16, color);
 }
 
-static void jw__toast_rect(int *out_x, int *out_y, int *out_w, int *out_h);
+/* The level pill's rectangle on the output. */
+static jw_osd_rect jw__level_rect(void) {
+    int w = s_osd.width * JW_OSD_PILL_PCT / 100;
+    if (w > s_osd.width - JW_OSD_INSET * 2) w = s_osd.width - JW_OSD_INSET * 2;
+    return (jw_osd_rect){ JW_OSD_INSET, JW_OSD_INSET, w, JW_OSD_PILL_H };
+}
 
-static int jw__draw_osd(jw_osd_rect *out_rect) {
-    uint32_t *pixels = (uint32_t *)s_osd.pixels;
-    if (!pixels || !out_rect) return -1;
-
-    /* Start from nothing every time. The buffer is only zeroed when it is
-       created, and these draws composite rather than overwrite, so a surface
-       that stays up across repeated presses would stack one translucent pill on
-       the last until it read as opaque. Whole buffer, not the damaged rect: the
-       modes do not share a region, so clearing only the current one would leave
-       the other mode's pixels behind. */
-    memset(pixels, 0, s_osd.buffer_size);
-
-    if (s_osd.view.kind == JW_OSD_VIEW_STAGE) {
-        /* The launcher's launch-notice pill: opaque, a thin border and small
-           text, bottom-centred against the full output. */
-        jw_osd_banner banner;
-        if (jw_osd_banner_render(s_osd.view.stage, s_osd.view.pending_items,
-                                 s_osd.width, s_osd.height, &banner) != 0) {
-            return -1;
-        }
-        const jw_osd_rect box = banner.layout.box;
-        int border = banner.metrics.border;
-        jw__fill_round_rect(pixels, s_osd.width, s_osd.height,
-                            box.x, box.y, box.w, box.h, banner.metrics.radius,
-                            jw__opaque(JW_OSD_BANNER_MUTED));
-        jw__fill_round_rect(pixels, s_osd.width, s_osd.height,
-                            box.x + border, box.y + border,
-                            box.w - 2 * border, box.h - 2 * border,
-                            banner.metrics.inner_radius,
-                            jw__opaque(JW_OSD_BANNER_BACKGROUND));
-        jw__blit_text(pixels, s_osd.width, s_osd.height, banner.title,
-                      banner.layout.title_x, banner.layout.title_y, &box);
-        if (banner.action) {
-            jw__blit_text(pixels, s_osd.width, s_osd.height, banner.action,
-                          banner.layout.action_x, banner.layout.action_y, &box);
-        }
-        jw_osd_banner_free(&banner);
-        *out_rect = box;
-        return 0;
+/* The launcher's launch-notice pill: opaque, a thin border and small text. The
+   layout is against the full output; the picture is just its box. */
+static void jw__draw_banner(const jw_osd_banner *banner) {
+    uint32_t *pixels = s_osd.window.image.pixels;
+    const jw_osd_rect at = banner->layout.box;
+    const jw_osd_rect box = { 0, 0, at.w, at.h };
+    int border = banner->metrics.border;
+    jw__fill_round_rect(pixels, box.w, box.h, 0, 0, box.w, box.h,
+                        banner->metrics.radius, jw__opaque(JW_OSD_BANNER_MUTED));
+    jw__fill_round_rect(pixels, box.w, box.h, border, border,
+                        box.w - 2 * border, box.h - 2 * border,
+                        banner->metrics.inner_radius,
+                        jw__opaque(JW_OSD_BANNER_BACKGROUND));
+    jw__blit_text(pixels, box.w, box.h, banner->title,
+                  banner->layout.title_x - at.x, banner->layout.title_y - at.y, &box);
+    if (banner->action) {
+        jw__blit_text(pixels, box.w, box.h, banner->action,
+                      banner->layout.action_x - at.x,
+                      banner->layout.action_y - at.y, &box);
     }
+}
 
-    /* ---- volume and brightness ----------------------------------------------
-       A pill in the top-left corner: the glyph for what is changing, and one
-       line for where it now sits. No number -- the length is the readout, and a
-       digit is something to read rather than glance at. */
-    int x, y, pill_w, pill_h;
-    jw__toast_rect(&x, &y, &pill_w, &pill_h);
-    *out_rect = (jw_osd_rect){ x, y, pill_w, pill_h };
+/* Volume and brightness: the glyph for what is changing, and one line for
+   where it now sits. No number -- the length is the readout, and a digit is
+   something to read rather than glance at. */
+static void jw__draw_level(void) {
+    uint32_t *pixels = s_osd.window.image.pixels;
+    int pill_w = s_osd.window.image.w;
+    int pill_h = s_osd.window.image.h;
     int radius = pill_h / 2;
 
-    jw__fill_round_rect(pixels, s_osd.width, s_osd.height,
-                        x, y, pill_w, pill_h, radius,
+    jw__fill_round_rect(pixels, pill_w, pill_h, 0, 0, pill_w, pill_h, radius,
                         jw__premul(JW_OSD_PILL_ALPHA, 16, 18, 22));
 
     int box = pill_h - JW_OSD_GLYPH_PAD * 2;
-    int gx  = x + JW_OSD_GLYPH_PAD + JW_OSD_GLYPH_PAD / 2;
-    int gy  = y + (pill_h - box) / 2;
+    int gx  = JW_OSD_GLYPH_PAD + JW_OSD_GLYPH_PAD / 2;
+    int gy  = (pill_h - box) / 2;
 
     bool volume = s_osd.view.kind == JW_OSD_VIEW_VOLUME;
     jw_osd_glyph *glyph = volume ? &s_glyph_volume : &s_glyph_brightness;
     jw__glyph_load(glyph, volume ? "osd-volume" : "osd-brightness");
     if (glyph->pixels) {
-        jw__draw_glyph(pixels, s_osd.width, s_osd.height, glyph, gx, gy, box,
-                       255, 255, 255);
+        jw__draw_glyph(pixels, pill_w, pill_h, glyph, gx, gy, box, 255, 255, 255);
     } else if (volume) {
-        jw__draw_speaker(pixels, s_osd.width, s_osd.height,
-                         gx + box / 2, gy + box / 2, jw__premul(255, 255, 255, 255));
+        jw__draw_speaker(pixels, pill_w, pill_h, gx + box / 2, gy + box / 2,
+                         jw__premul(255, 255, 255, 255));
     } else {
-        jw__draw_sun(pixels, s_osd.width, s_osd.height,
-                     gx + box / 2, gy + box / 2, jw__premul(255, 255, 255, 255));
+        jw__draw_sun(pixels, pill_w, pill_h, gx + box / 2, gy + box / 2,
+                     jw__premul(255, 255, 255, 255));
     }
 
     /* The line stops short of the pill's right edge rather than running to it,
        so the pill reads as holding the line instead of being cropped by it. */
     int line_x = gx + box + JW_OSD_GLYPH_PAD + JW_OSD_GLYPH_PAD / 2;
-    int line_w = x + pill_w - JW_OSD_LINE_TAIL - line_x;
+    int line_w = pill_w - JW_OSD_LINE_TAIL - line_x;
     if (line_w < JW_OSD_LINE_ON) line_w = JW_OSD_LINE_ON;
 
     int on_h  = JW_OSD_LINE_ON;
@@ -399,64 +408,71 @@ static int jw__draw_osd(jw_osd_rect *out_rect) {
     if (on_w < on_h) on_w = on_h;          /* never shorter than its own cap */
 
     /* Rest of the line first, full width, so the filled part caps over it. */
-    jw__fill_round_rect(pixels, s_osd.width, s_osd.height,
-                        line_x, y + (pill_h - off_h) / 2, line_w, off_h, off_h / 2,
+    jw__fill_round_rect(pixels, pill_w, pill_h,
+                        line_x, (pill_h - off_h) / 2, line_w, off_h, off_h / 2,
                         jw__premul(JW_OSD_LINE_OFF_ALPHA, 255, 255, 255));
-    jw__fill_round_rect(pixels, s_osd.width, s_osd.height,
-                        line_x, y + (pill_h - on_h) / 2, on_w, on_h, on_h / 2,
+    jw__fill_round_rect(pixels, pill_w, pill_h,
+                        line_x, (pill_h - on_h) / 2, on_w, on_h, on_h / 2,
                         jw__premul(255, 255, 255, 255));
+}
+
+static size_t jw__buffer_size(int w, int h) {
+    return (size_t)w * (size_t)h * 4u;
+}
+
+static void jw__destroy_buffer(jw_osd_buffer *buf) {
+    if (buf->buffer) wl_buffer_destroy(buf->buffer);
+    if (buf->pixels) munmap(buf->pixels, jw__buffer_size(buf->w, buf->h));
+    memset(buf, 0, sizeof(*buf));
+}
+
+/* Its pixels start at zero: transparent. */
+static int jw__create_buffer(jw_osd_buffer *buf, int w, int h) {
+    size_t size = jw__buffer_size(w, h);
+    memset(buf, 0, sizeof(*buf));
+    int fd = jw__create_shm_file(size);
+    if (fd < 0) {
+        return -1;
+    }
+
+    void *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (pixels == MAP_FAILED) {
+        close(fd);
+        return -1;
+    }
+    *buf = (jw_osd_buffer){ .pixels = pixels, .w = w, .h = h };
+
+    struct wl_shm_pool *pool = wl_shm_create_pool(s_osd.shm, fd, (int32_t)size);
+    close(fd);
+    if (pool) {
+        buf->buffer = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
+                                                WL_SHM_FORMAT_ARGB8888);
+        wl_shm_pool_destroy(pool);
+    }
+    if (!buf->buffer) {
+        jw__destroy_buffer(buf);
+        return -1;
+    }
     return 0;
 }
 
-/* The level pill's rectangle. The draw reports it back as the damaged region,
-   so the two cannot drift apart again the way they did when the overlay moved
-   to the top-left and the damage rect kept pointing at the bottom. */
-static void jw__toast_rect(int *out_x, int *out_y, int *out_w, int *out_h) {
-    int h = JW_OSD_PILL_H;
-    int w = s_osd.width * JW_OSD_PILL_PCT / 100;
-    if (w > s_osd.width - JW_OSD_INSET * 2) w = s_osd.width - JW_OSD_INSET * 2;
-    int x = JW_OSD_INSET;
-    int y = JW_OSD_INSET;
-    if (out_x) *out_x = x;
-    if (out_y) *out_y = y;
-    if (out_w) *out_w = w;
-    if (out_h) *out_h = h;
-}
-
-/* Which mode the last damage rectangle described. -1 means "nothing on screen
-   yet", which forces a full-surface damage on the next show. */
-static int s_damaged_mode = -1;
-static jw_osd_rect s_damaged_rect;
-
 static void jw__destroy_surface(void) {
-    if (s_osd.buffer) {
-        wl_buffer_destroy(s_osd.buffer);
-        s_osd.buffer = NULL;
-    }
-    if (s_osd.pixels) {
-        munmap(s_osd.pixels, s_osd.buffer_size);
-        s_osd.pixels = NULL;
-        s_osd.buffer_size = 0;
-    }
-    if (s_osd.toplevel) {
-        xdg_toplevel_destroy(s_osd.toplevel);
-        s_osd.toplevel = NULL;
-    }
-    if (s_osd.xdg_surface) {
-        xdg_surface_destroy(s_osd.xdg_surface);
-        s_osd.xdg_surface = NULL;
-    }
-    if (s_osd.surface) {
-        wl_surface_destroy(s_osd.surface);
-        s_osd.surface = NULL;
-    }
+    jw_osd_window *win = &s_osd.window;
+    if (win->picture_role) wl_subsurface_destroy(win->picture_role);
+    if (win->picture) wl_surface_destroy(win->picture);
+    if (win->corner_role) wl_subsurface_destroy(win->corner_role);
+    if (win->corner) wl_surface_destroy(win->corner);
+    if (win->toplevel) xdg_toplevel_destroy(win->toplevel);
+    if (win->xdg_surface) xdg_surface_destroy(win->xdg_surface);
+    if (win->surface) wl_surface_destroy(win->surface);
+    jw__destroy_buffer(&win->image);
+    jw__destroy_buffer(&win->pixel);
+    memset(win, 0, sizeof(*win));
     s_osd.visible = false;
-    s_osd.configured = false;
-    s_damaged_mode = -1;      /* a new surface shows nothing yet */
 }
 
 static void jw__hide_surface(void) {
-    if (!s_osd.surface) {
+    if (!s_osd.window.surface) {
         return;
     }
 
@@ -476,10 +492,9 @@ static const struct xdg_wm_base_listener s_wm_base_listener = {
 };
 
 static void jw__xdg_surface_configure(void *data, struct xdg_surface *surface, uint32_t serial) {
-    (void)surface;
     jw_wayland_osd *osd = (jw_wayland_osd *)data;
-    xdg_surface_ack_configure(osd->xdg_surface, serial);
-    osd->configured = true;
+    xdg_surface_ack_configure(surface, serial);
+    osd->window.configured = true;
 }
 
 static const struct xdg_surface_listener s_xdg_surface_listener = {
@@ -514,6 +529,9 @@ static void jw__registry_global(void *data, struct wl_registry *registry,
     if (strcmp(interface, wl_compositor_interface.name) == 0) {
         osd->compositor = wl_registry_bind(registry, name, &wl_compositor_interface,
                                            version < 4 ? version : 4);
+    } else if (strcmp(interface, wl_subcompositor_interface.name) == 0) {
+        osd->subcompositor = wl_registry_bind(registry, name,
+                                              &wl_subcompositor_interface, 1);
     } else if (strcmp(interface, wl_shm_interface.name) == 0) {
         osd->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
@@ -533,102 +551,122 @@ static const struct wl_registry_listener s_registry_listener = {
     .global_remove = jw__registry_remove,
 };
 
-static int jw__create_buffer(void) {
-    s_osd.buffer_size = (size_t)s_osd.width * (size_t)s_osd.height * 4u;
-    int fd = jw__create_shm_file(s_osd.buffer_size);
-    if (fd < 0) {
-        return -1;
+/* A surface that takes no touch or pointer. */
+static struct wl_surface *jw__create_surface(void) {
+    struct wl_surface *surface = wl_compositor_create_surface(s_osd.compositor);
+    struct wl_region *empty = surface
+        ? wl_compositor_create_region(s_osd.compositor) : NULL;
+    if (empty) {
+        wl_surface_set_input_region(surface, empty);
+        wl_region_destroy(empty);
     }
-
-    s_osd.pixels = mmap(NULL, s_osd.buffer_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (s_osd.pixels == MAP_FAILED) {
-        s_osd.pixels = NULL;
-        close(fd);
-        return -1;
-    }
-
-    struct wl_shm_pool *pool = wl_shm_create_pool(s_osd.shm, fd, (int32_t)s_osd.buffer_size);
-    close(fd);
-    if (!pool) {
-        munmap(s_osd.pixels, s_osd.buffer_size);
-        s_osd.pixels = NULL;
-        return -1;
-    }
-
-    s_osd.buffer = wl_shm_pool_create_buffer(pool, 0, s_osd.width, s_osd.height,
-                                            s_osd.width * 4, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    if (s_osd.buffer) {
-        memset(s_osd.pixels, 0, s_osd.buffer_size);
-    }
-    return s_osd.buffer ? 0 : -1;
+    return surface;
 }
 
-static int jw__ensure_surface(void) {
-    if (s_osd.surface && s_osd.buffer && s_osd.pixels) {
+static void jw__put_buffer(struct wl_surface *surface, const jw_osd_buffer *buf) {
+    wl_surface_attach(surface, buf->buffer, 0, 0);
+    wl_surface_damage_buffer(surface, 0, 0, buf->w, buf->h);
+}
+
+static int jw__ensure_window(void) {
+    jw_osd_window *win = &s_osd.window;
+    if (win->surface) {
         return 0;
     }
 
-    s_osd.surface = wl_compositor_create_surface(s_osd.compositor);
-    if (!s_osd.surface) {
+    win->surface = jw__create_surface();
+    win->corner = jw__create_surface();
+    win->picture = jw__create_surface();
+    if (!win->surface || !win->corner || !win->picture ||
+        jw__create_buffer(&win->pixel, 1, 1) != 0) {
+        jw__destroy_surface();
         return -1;
     }
 
-    struct wl_region *empty = wl_compositor_create_region(s_osd.compositor);
-    if (empty) {
-        wl_surface_set_input_region(s_osd.surface, empty);
-        wl_region_destroy(empty);
-    }
+    win->corner_role = wl_subcompositor_get_subsurface(s_osd.subcompositor,
+                                                       win->corner, win->surface);
+    wl_subsurface_set_position(win->corner_role, s_osd.width - 1, s_osd.height - 1);
+    jw__put_buffer(win->corner, &win->pixel);
+    wl_surface_commit(win->corner);      /* waits for the window's own commit */
+    win->picture_role = wl_subcompositor_get_subsurface(s_osd.subcompositor,
+                                                        win->picture, win->surface);
 
-    s_osd.xdg_surface = xdg_wm_base_get_xdg_surface(s_osd.wm_base, s_osd.surface);
-    s_osd.toplevel = xdg_surface_get_toplevel(s_osd.xdg_surface);
-    xdg_surface_add_listener(s_osd.xdg_surface, &s_xdg_surface_listener, &s_osd);
-    xdg_toplevel_add_listener(s_osd.toplevel, &s_toplevel_listener, &s_osd);
-    xdg_toplevel_set_title(s_osd.toplevel, "Jawaka OSD");
-    xdg_toplevel_set_fullscreen(s_osd.toplevel, NULL);
-    wl_surface_commit(s_osd.surface);
+    win->xdg_surface = xdg_wm_base_get_xdg_surface(s_osd.wm_base, win->surface);
+    win->toplevel = xdg_surface_get_toplevel(win->xdg_surface);
+    xdg_surface_add_listener(win->xdg_surface, &s_xdg_surface_listener, &s_osd);
+    xdg_toplevel_add_listener(win->toplevel, &s_toplevel_listener, &s_osd);
+    xdg_toplevel_set_title(win->toplevel, "Jawaka OSD");
+    xdg_toplevel_set_fullscreen(win->toplevel, NULL);
+    wl_surface_commit(win->surface);
     wl_display_roundtrip(s_osd.display);
 
-    if (!s_osd.configured) {
+    if (!win->configured) {
         jw__destroy_surface();
         return -1;
     }
-
-    if (jw__create_buffer() != 0) {
-        jw__destroy_surface();
-        return -1;
-    }
-
     return 0;
 }
 
-static int jw__show_surface(void) {
-    if (jw__ensure_surface() != 0) {
+/* The window, with an empty image of `rect`'s size to draw in. An image of
+   another size is handed back in `old`: it stays until the new one is up. */
+static int jw__begin_picture(jw_osd_rect rect, jw_osd_buffer *old) {
+    jw_osd_window *win = &s_osd.window;
+    memset(old, 0, sizeof(*old));
+    if (jw__ensure_window() != 0) {
         return -1;
     }
-
-    jw_osd_rect rect;
-    if (jw__draw_osd(&rect) != 0) {
+    if (win->image.w == rect.w && win->image.h == rect.h) {
+        /* Start from nothing every time: the draws composite rather than
+           overwrite, so a picture that stays up across repeated presses would
+           stack one translucent pill on the last until it read as opaque. */
+        memset(win->image.pixels, 0, jw__buffer_size(rect.w, rect.h));
+        return 0;
+    }
+    *old = win->image;
+    if (jw__create_buffer(&win->image, rect.w, rect.h) != 0) {
+        jw__destroy_buffer(old);
+        jw__destroy_surface();
         return -1;
     }
-    wl_surface_attach(s_osd.surface, s_osd.buffer, 0, 0);
+    return 0;
+}
 
-    /* Damage is the region where the new buffer differs from what the surface
-       already shows -- clearing shared memory does not tell the compositor
-       anything. The level pill sits top-left and the banner bottom-centre, and
-       a banner changes size with its text, so any change of mode or bounds
-       (a width that only shrinks included) reports the whole surface. Only a
-       redraw into the same rectangle keeps the tight region. */
-    jw_osd_rect damage = jw_osd_damage_rect(s_damaged_mode == (int)s_osd.view.kind,
-                                            s_damaged_rect, rect,
-                                            s_osd.width, s_osd.height);
-    wl_surface_damage_buffer(s_osd.surface, damage.x, damage.y, damage.w, damage.h);
-    s_damaged_mode = (int)s_osd.view.kind;
-    s_damaged_rect = rect;
-    wl_surface_commit(s_osd.surface);
+/* The picture's new place and content show together, with the window's commit. */
+static void jw__finish_picture(jw_osd_rect rect, jw_osd_buffer *old) {
+    jw_osd_window *win = &s_osd.window;
+    wl_subsurface_set_position(win->picture_role, rect.x, rect.y);
+    jw__put_buffer(win->picture, &win->image);
+    wl_surface_commit(win->picture);
+    jw__put_buffer(win->surface, &win->pixel);
+    wl_surface_commit(win->surface);
+    jw__destroy_buffer(old);
     wl_display_flush(s_osd.display);
     s_osd.visible = true;
-    return 0;
+}
+
+static int jw__show_surface(void) {
+    jw_osd_banner banner;
+    bool stage = s_osd.view.kind == JW_OSD_VIEW_STAGE;
+    if (stage && jw_osd_banner_render(s_osd.view.stage, s_osd.view.pending_items,
+                                      s_osd.width, s_osd.height, &banner) != 0) {
+        return -1;
+    }
+
+    jw_osd_rect rect = stage ? banner.layout.box : jw__level_rect();
+    jw_osd_buffer old;
+    int rc = jw__begin_picture(rect, &old);
+    if (rc == 0) {
+        if (stage) {
+            jw__draw_banner(&banner);
+        } else {
+            jw__draw_level();
+        }
+        jw__finish_picture(rect, &old);
+    }
+    if (stage) {
+        jw_osd_banner_free(&banner);
+    }
+    return rc;
 }
 
 int jw_osd_backend_init(void) {
@@ -655,7 +693,7 @@ int jw_osd_backend_init(void) {
     wl_registry_add_listener(s_osd.registry, &s_registry_listener, &s_osd);
     wl_display_roundtrip(s_osd.display);
 
-    if (!s_osd.compositor || !s_osd.shm || !s_osd.wm_base) {
+    if (!s_osd.compositor || !s_osd.subcompositor || !s_osd.shm || !s_osd.wm_base) {
         jw_osd_backend_shutdown();
         return -1;
     }
@@ -683,17 +721,14 @@ static int jw__apply(jw_osd_view_effect effect) {
 
 int jw_osd_backend_show_picture(const uint32_t *picture, int w, int h) {
     if (!picture || w != s_osd.width || h != s_osd.height) return -1;
-    if (jw__ensure_surface() != 0) return -1;
-    uint32_t *pixels = (uint32_t *)s_osd.pixels;
+    const jw_osd_rect whole = { 0, 0, w, h };
+    jw_osd_buffer old;
+    if (jw__begin_picture(whole, &old) != 0) return -1;
+    uint32_t *pixels = s_osd.window.image.pixels;
     for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
         pixels[i] = 0xFF000000u | (picture[i] & 0xFFFFFFu);
     }
-    wl_surface_attach(s_osd.surface, s_osd.buffer, 0, 0);
-    wl_surface_damage_buffer(s_osd.surface, 0, 0, w, h);
-    s_damaged_mode = -1;
-    wl_surface_commit(s_osd.surface);
-    wl_display_flush(s_osd.display);
-    s_osd.visible = true;
+    jw__finish_picture(whole, &old);
     return 0;
 }
 
@@ -777,6 +812,10 @@ void jw_osd_backend_shutdown(void) {
     if (s_osd.shm) {
         wl_shm_destroy(s_osd.shm);
         s_osd.shm = NULL;
+    }
+    if (s_osd.subcompositor) {
+        wl_subcompositor_destroy(s_osd.subcompositor);
+        s_osd.subcompositor = NULL;
     }
     if (s_osd.compositor) {
         wl_compositor_destroy(s_osd.compositor);
