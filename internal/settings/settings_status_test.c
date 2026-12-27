@@ -835,6 +835,9 @@ static int check_layout_viewport(const char *platform) {
                         return fail("settings drew outside its viewport");
             cat_list_state_move(&ui.home_screen_list, -1, JW_HOMESCREEN_ROW_COUNT);
             cat_list_state_move(&ui.home_screen_list, 1, JW_HOMESCREEN_ROW_COUNT);
+            /* Look at the row at rest: a stall between the two moves would leave it
+               gliding back, with its label between two colors. */
+            ui.home_screen_list.anim_active = false;
         }
     }
 
