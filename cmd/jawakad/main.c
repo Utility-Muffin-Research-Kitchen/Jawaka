@@ -18643,7 +18643,7 @@ static void jw__tv_slows_game(jw_daemon_state *state) {
         return;   /* the launch's own is still to be shown */
     }
     snprintf(session->warning, sizeof(session->warning), "%s",
-             "TV connected. If the game runs slowly, restart it.");
+             JW_UI("TV connected. If the game runs slowly, restart it."));
     session->warning_pending = true;
     session->warning_attempts = 0;
     session->warning_next_ms = 0;
