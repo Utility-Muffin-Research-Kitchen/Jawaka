@@ -377,9 +377,10 @@ int jw_ipc_platform_action(const char *socket_path, const char *action, int valu
 /* Brightness and volume from jawakad's cache (platform-levels), cheap enough to
  * poll: platform-status re-reads the audio route and volume with several
  * process spawns. jw_ipc_platform_brightness() and jw_ipc_platform_volume() are
- * the one-value forms. Either output may be NULL; -1 means unknown. */
+ * the one-value forms. out_hdmi_active: what the screens show, as in
+ * jw_ipc_display_status. Any output may be NULL; -1 means unknown. */
 int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
-                           int *out_volume);
+                           int *out_volume, int *out_hdmi_active);
 int jw_ipc_platform_brightness(const char *socket_path, int *out_percent);
 /* platform-status's battery, charging and volume in one request; each -1 when
    unknown. Any output may be NULL. */

@@ -1629,12 +1629,15 @@ int jw_ipc_frontend_ready(const char *socket_path, const char *role) {
 }
 
 int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
-                           int *out_volume) {
+                           int *out_volume, int *out_hdmi_active) {
     if (out_brightness) {
         *out_brightness = -1;
     }
     if (out_volume) {
         *out_volume = -1;
+    }
+    if (out_hdmi_active) {
+        *out_hdmi_active = -1;
     }
 
     cJSON *req = cJSON_CreateObject();
@@ -1655,6 +1658,10 @@ int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
         if (out_volume) {
             *out_volume = volume->valueint;
         }
+        const cJSON *active = cJSON_GetObjectItemCaseSensitive(resp, "hdmi_active");
+        if (out_hdmi_active && cJSON_IsNumber(active)) {
+            *out_hdmi_active = active->valueint;
+        }
         rc = 0;
     }
 
@@ -1663,7 +1670,7 @@ int jw_ipc_platform_levels(const char *socket_path, int *out_brightness,
 }
 
 int jw_ipc_platform_brightness(const char *socket_path, int *out_percent) {
-    return jw_ipc_platform_levels(socket_path, out_percent, NULL);
+    return jw_ipc_platform_levels(socket_path, out_percent, NULL, NULL);
 }
 
 int jw_ipc_platform_power_status(const char *socket_path,
@@ -1761,7 +1768,7 @@ int jw_ipc_set_brightness(const char *socket_path, int percent,
 }
 
 int jw_ipc_platform_volume(const char *socket_path, int *out_percent) {
-    return jw_ipc_platform_levels(socket_path, NULL, out_percent);
+    return jw_ipc_platform_levels(socket_path, NULL, out_percent, NULL);
 }
 
 int jw_ipc_set_volume(const char *socket_path, int percent,

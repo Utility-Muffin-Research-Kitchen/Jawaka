@@ -681,9 +681,14 @@ static void jw__refresh_audio_status(jw_settings_ui *ui) {
    (almost none of it work), and this page used to make four of them in a row
    every 300ms, which is what made its cursor movement drag. */
 void jw_settings_ui_apply_av(jw_settings_ui *ui, int brightness_percent,
-                             int volume_percent,
+                             int volume_percent, int hdmi_active,
                              const jw_ipc_audio_status *audio) {
     if (!ui) return;
+    /* A TV comes and goes on its own, and a moment after HDMI Output leaves
+       Off: the Black Frame Insertion row goes by it. */
+    if (hdmi_active >= 0 && ui->hdmi_supported) {
+        ui->hdmi_active = hdmi_active;
+    }
     if (brightness_percent >= 0) {
         ui->brightness_percent = jw_platform_clamp_brightness_percent(brightness_percent);
     }

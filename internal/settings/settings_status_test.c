@@ -520,10 +520,10 @@ static bool text_cache_has(const char *want) {
 
 /* A daemon for HDMI Output: takes `sets` choices, and refuses the last of them
    after having kept it, as the OS does when the compositor doesn't take one;
-   the page then asks for the status once. Exits 0 when the choices came in
-   this order. */
+   the page then asks for the status once, and the poll for the levels. Exits 0
+   when all came in this order. */
 static int hdmi_daemon(jw_ipc_server *server, const int *sets, int count) {
-    for (int i = 0; i <= count; ++i) {
+    for (int i = 0; i <= count + 1; ++i) {
         jw_ipc_client *peer = NULL;
         char *json = NULL;
         size_t len = 0;
@@ -537,6 +537,11 @@ static int hdmi_daemon(jw_ipc_server *server, const int *sets, int count) {
             snprintf(answer, sizeof(answer), "%s",
                      i < count - 1 ? "{\"type\":\"ok\",\"message\":\"HDMI output set\"}"
                                    : "{\"type\":\"error\"}");
+        } else if (i > count) {
+            if (!strstr(json, "platform-levels")) return 1;
+            snprintf(answer, sizeof(answer),
+                     "{\"type\":\"platform-levels\",\"brightness_percent\":40,"
+                     "\"volume_percent\":55,\"hdmi_active\":2}");
         } else {
             if (!strstr(json, "platform-status")) return 1;
             snprintf(answer, sizeof(answer),
@@ -593,6 +598,18 @@ static int check_hdmi_output_row(void) {
         return fail("a refused HDMI Output said nothing");
     if (!ui.hdmi_supported || ui.hdmi_output_mode != 0 || ui.hdmi_active != 1)
         return fail("a refused HDMI Output did not show what the OS kept");
+
+    /* The TV comes on a moment after the choice that left Off: the page's poll
+       brings it. A poll without it changes nothing. */
+    int brightness = -1, volume = -1, active = -1;
+    if (jw_ipc_platform_levels(ui.socket_path, &brightness, &volume, &active) != 0 ||
+        brightness != 40 || volume != 55 || active != 2)
+        return fail("the levels did not say what the screens show");
+    ui.hdmi_active = 0;
+    jw_settings_ui_apply_av(&ui, -1, -1, active, NULL);
+    jw_settings_ui_apply_av(&ui, brightness, volume, -1, NULL);
+    if (ui.hdmi_active != 2 || ui.brightness_percent != 40 || ui.volume_percent != 55)
+        return fail("the Display page did not follow the TV");
     int result = 0;
     if (waitpid(child, &result, 0) != child || !WIFEXITED(result) || WEXITSTATUS(result) != 0)
         return fail("HDMI Output sent something else");
