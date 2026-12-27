@@ -1518,19 +1518,20 @@ xylem-radio-tests: xylem-power-test xylem-second-card-test | $(BUILD)/bin
 	$(BUILD)/bin/bluetooth-xylem-test
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-bt-audio-test \
 		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
-		internal/platform/xylem_board.c \
+		internal/platform/xylem_board.c internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
 	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-usb-audio-test \
 		internal/platform/xylem_usb_audio_test.c internal/platform/xylem_bt_audio.c \
 		internal/platform/platform_common.c internal/platform/xylem_board.c \
-		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
+		internal/platform/xylem_display.c internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-usb-audio-test
 
 xylem-power-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-power-test \
 		internal/platform/xylem_power_test.c internal/platform/device_mlp1_xylem.c \
 		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/platform/platform_common.c \
 		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
@@ -1550,9 +1551,10 @@ xylem-second-card-test: | $(BUILD)/bin
 # in a scratch directory. Linux only.
 .PHONY: xylem-display-test
 xylem-display-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-display-test \
+	$(CC) $(CFLAGS_COMMON) -DJW_XYLEM_PICTURE_RETRY_MS=50 \
+		-DJW_XYLEM_PICTURE_ON_RETRY_MAX_MS=200 -o $(BUILD)/bin/xylem-display-test \
 		internal/platform/xylem_display_test.c internal/platform/xylem_display.c \
-		internal/core/log.c
+		internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-display-test
 
 # What Settings and Info > Device ask xylem: the OS's SSH and USB/ADB scripts
