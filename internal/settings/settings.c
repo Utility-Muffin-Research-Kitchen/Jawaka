@@ -5883,15 +5883,14 @@ static void jw__update_text(const jw_ipc_update_status_info *u, const char *msg,
 }
 
 /* The page's message line, on as many lines as it needs: cut short, "xylem 0.4
-   didn't start, so the one before it is ba..." loses its point. Chinese,
-   Japanese and Korean have no spaces to break at and stay on one. Returns the
+   didn't start, so the one before it is ba..." loses its point. Returns the
    height it took. */
 static int jw__draw_update_message(TTF_Font *font, const char *text,
                                    int x, int y, int w, ap_color color) {
     int line_h = jw__subheader_line_h(font);
-    int wrapped_h = jw_i18n_language_is_cjk(jw_i18n_language())
-                        ? 0 : cat_measure_wrapped_text_height(font, text, w);
-    if (wrapped_h <= TTF_FontLineSkip(font)) {
+    int wrapped_h = cat_measure_wrapped_text_height(font, text, w);
+    /* One line. Those of the CJK fonts are a little taller than `font`'s. */
+    if (wrapped_h * 2 < TTF_FontLineSkip(font) * 3) {
         cat_draw_text_ellipsized(font, text, x, y, color, w);
         return line_h;
     }

@@ -3,6 +3,7 @@
 #define CAT_WIDGETS_IMPLEMENTATION
 #include "catastrophe_widgets.h"
 
+#include "internal/settings/appearance.h"
 #include "internal/settings/settings.h"
 #include "internal/settings/timezones.h"
 #include "internal/i18n/i18n.h"
@@ -627,6 +628,71 @@ static int check_hdmi_output_row(void) {
     return 0;
 }
 
+/* System Update's message in the languages that share the CJK fonts, at every font
+   bump: all of it is on screen, on as many lines as it needs. Cut short, it loses
+   the part that says what to do. */
+static int check_update_message(SDL_Renderer *renderer, const char *platform) {
+    const char *const langs[] = { "zh_CN", "ja_JP", "ko_KR" };
+    const char *const versions[] = { "1.0.12" };
+    const char *english = "xylem 1.0.12 was refused. xylem.log on the card says why.";
+    setenv("UMRK_PLATFORM_PATH", platform, 1);
+    for (int l = 0; l < 3; ++l) {
+        if (!jw_i18n_load(langs[l])) return fail("could not load a CJK translation");
+        const char *face = jw_appearance_cjk_font_path_for_language(langs[l]);
+        setenv("CAT_CJK_FONT_PATH", face[0] ? face :
+               "fonts/SourceHanSansCN/SourceHanSansCN-Regular.otf", 1);
+        char result[256], message[320];
+        jw_i18n_message(english, versions, 1, result, sizeof(result));
+        if (strcmp(result, english) == 0) return fail("the update message has no translation");
+        snprintf(message, sizeof(message), T("Last update: %s"), result);
+
+        for (int bump = 0; bump <= CAT_FONT_BUMP_MAX; ++bump) {
+            if (cat_set_font_bump(bump) != CAT_OK) return fail("font bump failed");
+            jw_settings_ui ui = {0};
+            ui.open = true;
+            ui.screen = JW_SETTINGS_UPDATE;
+            ui.update_have_status = true;
+            snprintf(ui.update.state, sizeof(ui.update.state), "idle");
+            snprintf(ui.update.last_state, sizeof(ui.update.last_state), "refused");
+            snprintf(ui.update.last_os_version, sizeof(ui.update.last_os_version), "1.0.12");
+            snprintf(ui.update.last_message, sizeof(ui.update.last_message), "%s", english);
+            cat_list_state_init(&ui.update_list, JW_UPDATE_ROW_COUNT);
+            cat__text_cache_clear();
+            SDL_SetRenderDrawColor(renderer, 13, 29, 47, 255);
+            SDL_RenderClear(renderer);
+            jw_settings_ui_render(&ui, 12, 60, 936, 620);
+
+            /* Follow the message through the lines that were drawn. */
+            TTF_Font *font = cat_get_font(CAT_FONT_SMALL);
+            int width = 936 - cat_scale(24), lines = 0;
+            for (const char *p = message; *p; ++lines) {
+                size_t len = 0;
+                for (int i = 0; i < cat__g.text_cache.count; ++i) {
+                    const char *line = cat__g.text_cache.entries[i].text;
+                    size_t n = strlen(line);
+                    if (n > len && strncmp(p, line, n) == 0 &&
+                        cat_measure_text(font, line) <= width) len = n;
+                }
+                if (len == 0) {
+                    fprintf(stderr, "settings-status-test: %s update message is cut short "
+                                    "at font bump %d, before: %s\n", langs[l], bump, p);
+                    return 1;
+                }
+                p += len;
+                while (*p == ' ') p++;
+            }
+            if ((lines > 1) != (cat_measure_text(font, message) > width))
+                return fail("the update message wraps when it fits, or the reverse");
+            if (bump == CAT_FONT_BUMP_MAX && lines < 2)
+                return fail("the update message is too short for this check");
+        }
+        jw_i18n_shutdown();
+    }
+    unsetenv("CAT_CJK_FONT_PATH");
+    unsetenv("UMRK_PLATFORM_PATH");
+    return 0;
+}
+
 /* The Display page in a long-worded language at every font bump: a value
    reaches the renderer whole (no byte-truncated UTF-8 prefix), and nothing is
    drawn outside the page's viewport. Then in English: row order and count
@@ -835,6 +901,9 @@ static int check_layout_viewport(const char *platform) {
                         return fail("settings drew outside its viewport");
             cat_list_state_move(&ui.home_screen_list, -1, JW_HOMESCREEN_ROW_COUNT);
             cat_list_state_move(&ui.home_screen_list, 1, JW_HOMESCREEN_ROW_COUNT);
+            /* Look at the row at rest: a stall between the two moves would leave it
+               gliding back, with its label between two colors. */
+            ui.home_screen_list.anim_active = false;
         }
     }
 
@@ -923,6 +992,7 @@ static int check_layout_viewport(const char *platform) {
                     return fail("hidden games drew outside its viewport");
     }
     jw_settings_ui_close(&hidden);
+    if (check_update_message(renderer, platform)) return 1;
     if (check_display_page(renderer, pixels, platform)) return 1;
     free(pixels);
     cat_quit();

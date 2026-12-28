@@ -19,7 +19,7 @@ jobs:
         with:
           repository: Utility-Muffin-Research-Kitchen/Catastrophe
           # The newest pin among the launcher UI workflows (launch-notice, i18n).
-          ref: ecc90d27c0e1552dbb08b477fbbb658441b4e21f
+          ref: 4748d6ac226fee8e604ec18dcfb5eb969a6434b4
           path: Catastrophe
       - name: Install native renderer dependencies
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
