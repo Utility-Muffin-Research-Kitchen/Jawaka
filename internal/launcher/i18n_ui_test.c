@@ -24,6 +24,91 @@ static void serve_reply(jw_ipc_server *server, const char *reply) {
     jw_ipc_client_close(client);
 }
 
+/* Whether a dialog drew this text. All of it goes through the text cache, which
+   each dialog starts with empty. */
+static bool drew(const char *text) {
+    for (int i = 0; i < cat__g.text_cache.count; ++i)
+        if (strcmp(cat__g.text_cache.entries[i].text, text) == 0) return true;
+    return false;
+}
+
+/* The next dialog opens, draws one frame and is answered with B. */
+static void answer_b(void) {
+    cat__text_cache_clear();
+    cat__input_queue[cat__input_head] = (cat_input_event){ CAT_BTN_B, true, false };
+    cat__input_queue_ms[cat__input_head] = SDL_GetTicks();
+    cat__input_head = (cat__input_head + 1) % 64;
+    cat_request_frame();
+}
+
+static void expect_buttons(const char *dialog, const char *back, const char *confirm) {
+    const char *labels[] = { back, confirm };
+    for (int i = 0; i < 2; ++i) {
+        if (!labels[i]) continue;
+        const char *shown = T(labels[i]);
+        assert(strcmp(shown, labels[i]));   /* the table has this one */
+        if (drew(shown) && !drew(labels[i])) continue;
+        fprintf(stderr, "i18n-ui-test: %s: \"%s\" is not drawn as \"%s\"\n",
+                dialog, labels[i], shown);
+        exit(1);
+    }
+}
+
+/* Catastrophe draws the labels it is handed, so a dialog that passes its English
+   ones shows them in every language. */
+static void check_dialog_buttons(void) {
+    cat_set_input_delay(0);
+    jw_pakrat_app_state app = {0};
+    snprintf(app.package.name, sizeof(app.package.name), "Demo");
+
+    answer_b();
+    assert(!jw__confirm_pakrat_reinstall(&app));
+    expect_buttons("reinstall", "Cancel", "Reinstall");
+    for (int theme = 0; theme < 2; ++theme) {
+        app.package.kind = theme ? JW_PAKRAT_KIND_THEME : JW_PAKRAT_KIND_APP;
+        answer_b();
+        assert(!jw__confirm_pakrat_adopt(&app));
+        expect_buttons("replace a manual install", "Cancel", "Replace");
+    }
+    app.package.kind = JW_PAKRAT_KIND_APP;
+
+    jw_pakrat_retained_item item = {0};
+    jw_pakrat_uninstall_info info = { .items = &item, .item_count = 1 };
+    answer_b();
+    assert(!jw__confirm_pakrat_uninstall(&app, &info));
+    expect_buttons("uninstall", "Cancel", "Uninstall");
+    answer_b();
+    assert(!jw__confirm_pakrat_remove_retained(&app, &info));
+    expect_buttons("retained data", "Keep data", "Remove");
+
+    for (int missing_only = 0; missing_only < 2; ++missing_only) {
+        answer_b();
+        assert(!jw__confirm_anonymous_batch_scrape(missing_only));
+        expect_buttons("anonymous scrape", "Cancel", "Start");
+    }
+
+    /* No daemon listens here: the dismissal goes nowhere. */
+    const char *socket_path = "/nonexistent/jawakad.sock";
+    jw_blocked_game_launch blocked = { .blocked = true, .pending_items = 2,
+                                       .override_allowed = true };
+    answer_b();
+    assert(!jw__surface_blocked_game_launch(socket_path, &blocked));
+    expect_buttons("sync needs attention", "Cancel", "Play Anyway");
+    snprintf(blocked.reason, sizeof(blocked.reason), "unsafe-card-binding");
+    answer_b();
+    assert(!jw__surface_blocked_game_launch(socket_path, &blocked));
+    expect_buttons("card setup", "Cancel", "Stop & Play");
+    blocked.override_allowed = false;
+    answer_b();
+    assert(!jw__surface_blocked_game_launch(socket_path, &blocked));
+    expect_buttons("launch blocked", NULL, "OK");
+    blocked.sync_pending = true;
+    answer_b();
+    assert(!jw__surface_blocked_game_launch(socket_path, &blocked));
+    expect_buttons("sync before play", "Cancel", "Choose");
+    expect_buttons("sync before play", "Wait for sync", "Play anyway");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char root[] = "/tmp/jw-i18n-ui-XXXXXX";
@@ -89,6 +174,8 @@ int main(int argc, char **argv) {
                                 original, 200 * 4) == 0);
     assert(memcmp(actual, original, sizeof(actual)) == 0);
 
+    check_dialog_buttons();
+
     char socket_path[PATH_MAX];
     snprintf(socket_path, sizeof(socket_path), "%s/ipc.sock", root);
     jw_ipc_server *server = NULL;
@@ -116,6 +203,6 @@ int main(int argc, char **argv) {
     jw_i18n_shutdown();
     cat_quit();
     rmdir(root);
-    puts("i18n-ui-test: scrape, counts, titles and IPC translation passed");
+    puts("i18n-ui-test: scrape, counts, titles, dialog buttons and IPC translation passed");
     return 0;
 }

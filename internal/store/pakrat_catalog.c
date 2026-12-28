@@ -228,7 +228,13 @@ static int jw__parse_package_history(const cJSON *app, const cJSON *package,
                                      jw__package_history *out) {
     jw_pakrat_catalog_package legacy;
     if (!out ||
-        jw__fill_package(app, package, package, lane, &legacy) != 0 ||
+        jw__fill_package(app, package, package, lane, &legacy) != 0) {
+        return -1;
+    }
+    /* The entry's own version is what stock clients hold their package to. A
+       -xylem package shares the entry and has versions of its own: stock's may
+       stay at an old floor, or stop, while xylem's go on. */
+    if (!jw_platform_xylem_target(jw__json_string(package, "platform")) &&
         strcmp(jw__json_string(app, "version"), legacy.version) != 0) {
         return -1;
     }

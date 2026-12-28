@@ -868,6 +868,17 @@ bool jw_storage_repair_last_result(const jw_storage_probe_env *env, const char *
     return true;
 }
 
+/* Whether the filesystem holding `path` refuses writes: 1 yes, 0 no, -1 when it
+   can't be asked. Not statvfs(): it wants the free space too, and the first
+   one after a FAT card is mounted has the kernel count it, reading the card's
+   whole FAT. The daemon's start waits for that before the launcher. */
+static int jw__fs_read_only(const char *path) {
+    if (access(path, W_OK) == 0 || errno == EACCES || errno == EPERM) {
+        return 0;
+    }
+    return errno == EROFS ? 1 : -1;
+}
+
 /* ── Probe ───────────────────────────────────────────────────────────── */
 
 void jw_storage_health_probe(const jw_storage_probe_env *env,
@@ -923,10 +934,10 @@ void jw_storage_health_probe(const jw_storage_probe_env *env,
 
     out->access = read_only ? JW_STORAGE_ACCESS_READ_ONLY : JW_STORAGE_ACCESS_READ_WRITE;
     if (!env->skip_statvfs) {
-        struct statvfs vfs;
-        if (statvfs(lookup, &vfs) != 0) {
+        int refused = jw__fs_read_only(lookup);
+        if (refused < 0) {
             out->access = JW_STORAGE_ACCESS_UNKNOWN;
-        } else if (vfs.f_flag & ST_RDONLY) {
+        } else if (refused) {
             out->access = JW_STORAGE_ACCESS_READ_ONLY;
         }
     }
@@ -1198,11 +1209,11 @@ jw_storage_write_verdict jw_storage_path_check_env(const jw_storage_probe_env *e
         return jw__verdict(JW_STORAGE_WRITE_READ_ONLY, reason, reason_size);
     }
     if (!env->skip_statvfs) {
-        struct statvfs vfs;
-        if (statvfs(abs, &vfs) != 0) {
+        int refused = jw__fs_read_only(abs);
+        if (refused < 0) {
             return jw__verdict(JW_STORAGE_WRITE_UNKNOWN, reason, reason_size);
         }
-        if (vfs.f_flag & ST_RDONLY) {
+        if (refused) {
             return jw__verdict(JW_STORAGE_WRITE_READ_ONLY, reason, reason_size);
         }
     }

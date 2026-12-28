@@ -1386,7 +1386,9 @@ settings-status-test: | $(BUILD)/bin check-catastrophe check-sdl
 	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/settings-status-test \
 		internal/settings/settings_status_test.c $(sort $(UI_SRCS)) $(LDLIBS_UI)
 	mkdir -p $(BUILD)/settings-status/i18n
-	python3 tools/i18n-compile.py i18n/ru_RU.po -o $(BUILD)/settings-status/i18n/ru_RU.jwi
+	for lang in ru_RU zh_CN ja_JP ko_KR; do \
+		python3 tools/i18n-compile.py i18n/$$lang.po -o $(BUILD)/settings-status/i18n/$$lang.jwi || exit 1; \
+	done
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/settings-status-test $(BUILD)/settings-status
 
 appearance-env-test: | $(BUILD)/bin
@@ -1502,8 +1504,8 @@ pakrat-catalog-xylem-test: | $(BUILD)/bin
 
 # xylem's radios and Bluetooth audio against fake commands (the OS's radio
 # script, wpa_cli, bluetoothctl, pactl) in a scratch directory. Linux only.
-.PHONY: xylem-radio-tests xylem-power-test
-xylem-radio-tests: xylem-power-test | $(BUILD)/bin
+.PHONY: xylem-radio-tests xylem-power-test xylem-second-card-test
+xylem-radio-tests: xylem-power-test xylem-second-card-test | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -DJW_POWER_SUPPLY_SYSFS_DIR='"power_supply"' \
 		-o $(BUILD)/bin/xylem-radio-test internal/platform/xylem_radio_test.c \
 		internal/platform/xylem_radio.c internal/core/log.c -lpthread
@@ -1518,26 +1520,43 @@ xylem-radio-tests: xylem-power-test | $(BUILD)/bin
 	$(BUILD)/bin/bluetooth-xylem-test
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-bt-audio-test \
 		internal/platform/xylem_bt_audio_test.c internal/platform/platform_common.c \
-		internal/platform/xylem_board.c \
+		internal/platform/xylem_board.c internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
 	$(BUILD)/bin/xylem-bt-audio-test
+	$(CC) $(CFLAGS_COMMON) -DPLATFORM_RGDSPLUS -o $(BUILD)/bin/xylem-usb-audio-test \
+		internal/platform/xylem_usb_audio_test.c internal/platform/xylem_bt_audio.c \
+		internal/platform/platform_common.c internal/platform/xylem_board.c \
+		internal/platform/xylem_display.c internal/platform/xylem_radio.c internal/i18n/i18n.c internal/core/log.c -lm -lpthread
+	$(BUILD)/bin/xylem-usb-audio-test
 
 xylem-power-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-power-test \
 		internal/platform/xylem_power_test.c internal/platform/device_mlp1_xylem.c \
 		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_display.c \
 		internal/platform/xylem_radio.c internal/platform/platform_common.c \
 		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
 		third_party/cjson/cJSON.c -lm -lpthread
 	$(BUILD)/bin/xylem-power-test
 
+xylem-second-card-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-second-card-test \
+		internal/platform/xylem_second_card_test.c internal/platform/device_mlp1_xylem.c \
+		internal/platform/xylem_board.c internal/platform/xylem_bt_audio.c \
+		internal/platform/xylem_radio.c internal/platform/xylem_display.c \
+		internal/platform/platform_common.c \
+		internal/platform/calibration.c internal/i18n/i18n.c internal/core/log.c \
+		third_party/cjson/cJSON.c -lm -lpthread
+	$(BUILD)/bin/xylem-second-card-test
+
 # xylem's refresh rate against a fake display script (the OS's xylem-display)
 # in a scratch directory. Linux only.
 .PHONY: xylem-display-test
 xylem-display-test: | $(BUILD)/bin
-	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/xylem-display-test \
+	$(CC) $(CFLAGS_COMMON) -DJW_XYLEM_PICTURE_RETRY_MS=50 \
+		-DJW_XYLEM_PICTURE_ON_RETRY_MAX_MS=200 -o $(BUILD)/bin/xylem-display-test \
 		internal/platform/xylem_display_test.c internal/platform/xylem_display.c \
-		internal/core/log.c
+		internal/core/log.c -lpthread
 	$(BUILD)/bin/xylem-display-test
 
 # What Settings and Info > Device ask xylem: the OS's SSH and USB/ADB scripts

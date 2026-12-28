@@ -3,17 +3,20 @@
 #define CAT_WIDGETS_IMPLEMENTATION
 #include "catastrophe_widgets.h"
 
+#include "internal/settings/appearance.h"
 #include "internal/settings/settings.h"
 #include "internal/settings/timezones.h"
 #include "internal/i18n/i18n.h"
 #include "internal/launcher/system_activity.h"
 
 #include "internal/db/db.h"
+#include "internal/ipc/ipc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int fail(const char *message) {
@@ -516,6 +519,180 @@ static bool text_cache_has(const char *want) {
     return false;
 }
 
+/* A daemon for HDMI Output: takes `sets` choices, and refuses the last of them
+   after having kept it, as the OS does when the compositor doesn't take one;
+   the page then asks for the status once, and the poll for the levels. Exits 0
+   when all came in this order. */
+static int hdmi_daemon(jw_ipc_server *server, const int *sets, int count) {
+    for (int i = 0; i <= count + 1; ++i) {
+        jw_ipc_client *peer = NULL;
+        char *json = NULL;
+        size_t len = 0;
+        char want[64], answer[256];
+        if (jw_ipc_server_accept(server, &peer, 3000) != 0 ||
+            jw_ipc_client_recv(peer, &json, &len) != 0)
+            return 1;
+        if (i < count) {
+            snprintf(want, sizeof(want), "\"value\":%d", sets[i]);
+            if (!strstr(json, "set-hdmi-output") || !strstr(json, want)) return 1;
+            snprintf(answer, sizeof(answer), "%s",
+                     i < count - 1 ? "{\"type\":\"ok\",\"message\":\"HDMI output set\"}"
+                                   : "{\"type\":\"error\"}");
+        } else if (i > count) {
+            if (!strstr(json, "platform-levels")) return 1;
+            snprintf(answer, sizeof(answer),
+                     "{\"type\":\"platform-levels\",\"brightness_percent\":40,"
+                     "\"volume_percent\":55,\"hdmi_active\":2}");
+        } else {
+            if (!strstr(json, "platform-status")) return 1;
+            snprintf(answer, sizeof(answer),
+                     "{\"type\":\"platform-status\","
+                     "\"capabilities\":{\"hdmi_output\":true,\"two_screens\":false},"
+                     "\"status\":{\"hdmi_output_mode\":%d,\"hdmi_active\":1}}",
+                     sets[count - 1]);
+        }
+        free(json);
+        if (jw_ipc_client_send(peer, answer, strlen(answer)) != 0) return 1;
+        jw_ipc_client_close(peer);
+    }
+    return 0;
+}
+
+/* HDMI Output: the last row, only where the OS offers it, stepped TV, TV and
+   Screen, Off. */
+static int check_hdmi_output_row(void) {
+    jw_settings_ui ui = {0};
+    char status[128] = "";
+    ui.open = true;
+    ui.screen = JW_SETTINGS_DISPLAY;
+    if (jw_settings_display_hdmi_row(&ui) != -1) return fail("HDMI Output shown without HDMI");
+    ui.both_screens_supported = true;
+    ui.hdmi_supported = true;
+    if (jw_settings_display_hdmi_row(&ui) != JW_DISPLAY_BOTH_SCREENS + 1)
+        return fail("HDMI Output did not follow Use Both Screens");
+    ui.both_screens_supported = false;
+    if (jw_settings_display_hdmi_row(&ui) != JW_DISPLAY_ROW_COUNT)
+        return fail("HDMI Output is not the last row");
+
+    char root[] = "/tmp/jawaka-hdmi-XXXXXX";
+    if (!mkdtemp(root)) return fail("could not create a socket root");
+    snprintf(ui.socket_path, sizeof(ui.socket_path), "%s/jawakad.sock", root);
+    jw_ipc_server *server = NULL;
+    if (jw_ipc_server_listen(ui.socket_path, &server) != 0) return fail("no test socket");
+    const int sets[] = { 2, 0, 1, 0 };   /* right, right, A, then left: refused, but kept */
+    pid_t child = fork();
+    if (child < 0) return fail("fork failed");
+    if (child == 0) _exit(hdmi_daemon(server, sets, 4));
+
+    ui.hdmi_output_mode = 1;
+    ui.hdmi_active = 1;
+    cat_list_state_init(&ui.display_list, JW_DISPLAY_ROW_COUNT);
+    ui.display_list.cursor = jw_settings_display_hdmi_row(&ui);
+    const cat_button buttons[] = { CAT_BTN_RIGHT, CAT_BTN_RIGHT, CAT_BTN_A };
+    for (int i = 0; i < 3; ++i) {
+        jw_settings_ui_handle_button(&ui, buttons[i], status, sizeof(status), NULL);
+        if (ui.hdmi_output_mode != sets[i] || status[0])
+            return fail("HDMI Output did not take a choice");
+    }
+    jw_settings_ui_handle_button(&ui, CAT_BTN_LEFT, status, sizeof(status), NULL);
+    if (strcmp(status, "HDMI output change failed") != 0)
+        return fail("a refused HDMI Output said nothing");
+    if (!ui.hdmi_supported || ui.hdmi_output_mode != 0 || ui.hdmi_active != 1)
+        return fail("a refused HDMI Output did not show what the OS kept");
+
+    /* The TV comes on a moment after the choice that left Off: the page's poll
+       brings it. A poll without it changes nothing. */
+    int brightness = -1, volume = -1, active = -1;
+    if (jw_ipc_platform_levels(ui.socket_path, &brightness, &volume, &active) != 0 ||
+        brightness != 40 || volume != 55 || active != 2)
+        return fail("the levels did not say what the screens show");
+    ui.hdmi_active = 0;
+    jw_settings_ui_apply_av(&ui, -1, -1, active, NULL);
+    jw_settings_ui_apply_av(&ui, brightness, volume, -1, NULL);
+    if (ui.hdmi_active != 2 || ui.brightness_percent != 40 || ui.volume_percent != 55)
+        return fail("the Display page did not follow the TV");
+    int result = 0;
+    if (waitpid(child, &result, 0) != child || !WIFEXITED(result) || WEXITSTATUS(result) != 0)
+        return fail("HDMI Output sent something else");
+    jw_ipc_server_close(server);
+    (void)unlink(ui.socket_path);
+    (void)rmdir(root);
+
+    /* No Black Frame Insertion while a TV is on. */
+    ui.refresh_rate_supported = true;
+    ui.refresh_rate_hz = 120;
+    ui.display_list.cursor = JW_DISPLAY_BFI;
+    jw_settings_ui_handle_button(&ui, CAT_BTN_A, status, sizeof(status), NULL);
+    if (ui.bfi_enabled || !strstr(status, "TV"))
+        return fail("Black Frame Insertion turned on with a TV on");
+    return 0;
+}
+
+/* System Update's message in the languages that share the CJK fonts, at every font
+   bump: all of it is on screen, on as many lines as it needs. Cut short, it loses
+   the part that says what to do. */
+static int check_update_message(SDL_Renderer *renderer, const char *platform) {
+    const char *const langs[] = { "zh_CN", "ja_JP", "ko_KR" };
+    const char *const versions[] = { "1.0.12" };
+    const char *english = "xylem 1.0.12 was refused. xylem.log on the card says why.";
+    setenv("UMRK_PLATFORM_PATH", platform, 1);
+    for (int l = 0; l < 3; ++l) {
+        if (!jw_i18n_load(langs[l])) return fail("could not load a CJK translation");
+        const char *face = jw_appearance_cjk_font_path_for_language(langs[l]);
+        setenv("CAT_CJK_FONT_PATH", face[0] ? face :
+               "fonts/SourceHanSansCN/SourceHanSansCN-Regular.otf", 1);
+        char result[256], message[320];
+        jw_i18n_message(english, versions, 1, result, sizeof(result));
+        if (strcmp(result, english) == 0) return fail("the update message has no translation");
+        snprintf(message, sizeof(message), T("Last update: %s"), result);
+
+        for (int bump = 0; bump <= CAT_FONT_BUMP_MAX; ++bump) {
+            if (cat_set_font_bump(bump) != CAT_OK) return fail("font bump failed");
+            jw_settings_ui ui = {0};
+            ui.open = true;
+            ui.screen = JW_SETTINGS_UPDATE;
+            ui.update_have_status = true;
+            snprintf(ui.update.state, sizeof(ui.update.state), "idle");
+            snprintf(ui.update.last_state, sizeof(ui.update.last_state), "refused");
+            snprintf(ui.update.last_os_version, sizeof(ui.update.last_os_version), "1.0.12");
+            snprintf(ui.update.last_message, sizeof(ui.update.last_message), "%s", english);
+            cat_list_state_init(&ui.update_list, JW_UPDATE_ROW_COUNT);
+            cat__text_cache_clear();
+            SDL_SetRenderDrawColor(renderer, 13, 29, 47, 255);
+            SDL_RenderClear(renderer);
+            jw_settings_ui_render(&ui, 12, 60, 936, 620);
+
+            /* Follow the message through the lines that were drawn. */
+            TTF_Font *font = cat_get_font(CAT_FONT_SMALL);
+            int width = 936 - cat_scale(24), lines = 0;
+            for (const char *p = message; *p; ++lines) {
+                size_t len = 0;
+                for (int i = 0; i < cat__g.text_cache.count; ++i) {
+                    const char *line = cat__g.text_cache.entries[i].text;
+                    size_t n = strlen(line);
+                    if (n > len && strncmp(p, line, n) == 0 &&
+                        cat_measure_text(font, line) <= width) len = n;
+                }
+                if (len == 0) {
+                    fprintf(stderr, "settings-status-test: %s update message is cut short "
+                                    "at font bump %d, before: %s\n", langs[l], bump, p);
+                    return 1;
+                }
+                p += len;
+                while (*p == ' ') p++;
+            }
+            if ((lines > 1) != (cat_measure_text(font, message) > width))
+                return fail("the update message wraps when it fits, or the reverse");
+            if (bump == CAT_FONT_BUMP_MAX && lines < 2)
+                return fail("the update message is too short for this check");
+        }
+        jw_i18n_shutdown();
+    }
+    unsetenv("CAT_CJK_FONT_PATH");
+    unsetenv("UMRK_PLATFORM_PATH");
+    return 0;
+}
+
 /* The Display page in a long-worded language at every font bump: a value
    reaches the renderer whole (no byte-truncated UTF-8 prefix), and nothing is
    drawn outside the page's viewport. Then in English: row order and count
@@ -557,6 +734,16 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
         }
         if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
             return fail("two-screen Display cursor did not wrap after 8 rows");
+
+        nav.both_screens_supported = false;
+        nav.hdmi_supported = true;
+        for (int i = 0; i < JW_DISPLAY_ROW_COUNT + 1; ++i) {
+            if (nav.display_list.cursor != i)
+                return fail("HDMI Display cursor missed a row");
+            jw_settings_ui_handle_button(&nav, CAT_BTN_DOWN, status, sizeof(status), NULL);
+        }
+        if (nav.display_list.cursor != JW_DISPLAY_BRIGHTNESS)
+            return fail("HDMI Display cursor did not wrap after 8 rows");
     }
 
     setenv("UMRK_PLATFORM_PATH", platform, 1);
@@ -635,6 +822,24 @@ static int check_display_page(SDL_Renderer *renderer, uint32_t *pixels,
             text_cache_has("Neutral") || text_cache_has("Unavailable") ||
             text_cache_has("Use Both Screens"))
             return fail("5000 K Color Temperature did not render 5000 K");
+        if (text_cache_has("HDMI Output")) return fail("HDMI Output rendered without HDMI");
+
+        /* The choice, whether or not a TV is there; and what a TV that is on
+           does to Black Frame Insertion. */
+        const char *const choices[] = { "Off", "TV", "TV and Screen" };
+        ui.hdmi_supported = true;
+        ui.refresh_rate_hz = 120;
+        for (int i = 0; i < 3; ++i) {
+            ui.hdmi_output_mode = i;
+            ui.hdmi_active = i == 1 ? 1 : 0;
+            cat__text_cache_clear();
+            SDL_RenderClear(renderer);
+            jw_settings_ui_render(&ui, 12, 60, 936, 620);
+            if (!text_cache_has("HDMI Output") || !text_cache_has(choices[i]))
+                return fail("HDMI Output did not render its choice");
+            if (text_cache_has("Not on a TV") != (i == 1))
+                return fail("Black Frame Insertion misread the TV");
+        }
     }
     return 0;
 }
@@ -696,6 +901,9 @@ static int check_layout_viewport(const char *platform) {
                         return fail("settings drew outside its viewport");
             cat_list_state_move(&ui.home_screen_list, -1, JW_HOMESCREEN_ROW_COUNT);
             cat_list_state_move(&ui.home_screen_list, 1, JW_HOMESCREEN_ROW_COUNT);
+            /* Look at the row at rest: a stall between the two moves would leave it
+               gliding back, with its label between two colors. */
+            ui.home_screen_list.anim_active = false;
         }
     }
 
@@ -784,6 +992,7 @@ static int check_layout_viewport(const char *platform) {
                     return fail("hidden games drew outside its viewport");
     }
     jw_settings_ui_close(&hidden);
+    if (check_update_message(renderer, platform)) return 1;
     if (check_display_page(renderer, pixels, platform)) return 1;
     free(pixels);
     cat_quit();
@@ -1172,6 +1381,7 @@ int main(int argc, char **argv) {
     char status[64] = "Saved scrape order";
 
     if (check_back_targets()) return 1;
+    if (check_hdmi_output_row()) return 1;
     if (check_hidden_games()) return 1;
     if (check_leftover_disc_keys()) return 1;
     if (check_language_order()) return 1;
