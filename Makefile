@@ -161,7 +161,8 @@ WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 # launcher both speak, the watch each keeps on the touchscreen (jawakad for
 # activity, the launcher for a tap on its scene), and the launcher's thread
 # that sends its scenes.
-XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c
+XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c \
+	internal/second_screen/holders.c
 XYLEM_UI_SRC := internal/second_screen/scene.c internal/second_screen/publisher.c
 XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
@@ -1099,12 +1100,19 @@ second-screen-stats-test: | $(BUILD)/bin
 		internal/storage/sources.c $(LDLIBS_COMMON)
 	$(BUILD)/bin/second-screen-stats-test
 
-# What jawakad decides for the second screen, and the launcher's scenes on
-# their way to it, against a stand-in for jawakad's socket. Linux only.
+# What jawakad decides for the second screen, and who has it by asking (which
+# process may ask for which other is checked on Linux only: it takes /proc).
 second-screen-daemon-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-daemon-test \
 		cmd/jawakad/second_screen_test.c
 	$(BUILD)/bin/second-screen-daemon-test
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-holders-test \
+		internal/second_screen/holders_test.c internal/second_screen/holders.c \
+		third_party/cjson/cJSON.c
+	$(BUILD)/bin/second-screen-holders-test
+
+# The launcher's scenes on their way to jawakad, against a stand-in for its
+# socket. Linux only.
 
 second-screen-publisher-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-publisher-test \

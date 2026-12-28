@@ -2,9 +2,6 @@
 #include "cmd/jawakad/second_screen.h"
 
 #include <stdio.h>
-#include <stdlib.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -54,36 +51,6 @@ int main(void) {
         CHECK(jw_second_screen_wants_light(true, (jw_second_foreground)fg, true, false, fresh));
         CHECK(jw_second_screen_wants_light(true, (jw_second_foreground)fg, true, false, idle * 10));
     }
-
-    /* The claim: a file with the number of a process that lives. This one
-       does; one that has ended, no number and no file don't. */
-    char path[] = "/tmp/jw-second-claim-XXXXXX";
-    int fd = mkstemp(path);
-    CHECK(fd >= 0);
-    close(fd);
-    CHECK(!jw_second_screen_claim_holds(path));              /* empty */
-    FILE *file = fopen(path, "w");
-    CHECK(file && fprintf(file, "%ld\n", (long)getpid()) > 0 && fclose(file) == 0);
-    CHECK(jw_second_screen_claim_holds(path));
-    pid_t child = fork();
-    CHECK(child >= 0);
-    if (child == 0) {
-        _exit(0);
-    }
-    int status = 0;
-    CHECK(waitpid(child, &status, 0) == child);
-    file = fopen(path, "w");
-    CHECK(file && fprintf(file, "%ld\n", (long)child) > 0 && fclose(file) == 0);
-    CHECK(!jw_second_screen_claim_holds(path));              /* ended */
-    file = fopen(path, "w");
-    CHECK(file && fprintf(file, "browser\n") > 0 && fclose(file) == 0);
-    CHECK(!jw_second_screen_claim_holds(path));              /* no number */
-    file = fopen(path, "w");
-    CHECK(file && fprintf(file, "1\n") > 0 && fclose(file) == 0);
-    CHECK(!jw_second_screen_claim_holds(path));              /* never init */
-    CHECK(unlink(path) == 0);
-    CHECK(!jw_second_screen_claim_holds(path));              /* no file */
-    CHECK(!jw_second_screen_claim_holds(NULL));
 
     printf("second-screen-test: ok\n");
     return 0;

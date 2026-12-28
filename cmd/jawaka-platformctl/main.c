@@ -3,6 +3,8 @@
 #include "internal/ipc/ipc_client.h"
 #include "internal/platform/paths.h"
 
+#include <limits.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +15,9 @@ static void usage(FILE *stream) {
             "       jawaka-platformctl [--socket PATH] brightness PERCENT\n"
             "       jawaka-platformctl [--socket PATH] request JSON\n"
             "       jawaka-platformctl [--socket PATH] capabilities\n"
+            "       jawaka-platformctl [--socket PATH] second-screen acquire --pid PID [--reason TEXT]\n"
+            "       jawaka-platformctl [--socket PATH] second-screen release --pid PID\n"
+            "       jawaka-platformctl [--socket PATH] second-screen status\n"
             "       jawaka-platformctl [--socket PATH] relocate-prepare OP GENERATION ITEMS_JSON\n"
             "       jawaka-platformctl [--socket PATH] relocate-status OP\n"
             "       jawaka-platformctl [--socket PATH] relocate-commit OP\n"
@@ -139,6 +144,66 @@ static int relocate_simple(const char *socket, const char *command,
     return 0;
 }
 
+/* The second screen, for a launch script (internal/second_screen/holders.h):
+   it asks for its own process and execs the program, which has the screen
+   then for as long as it runs. --pid is asked for because this process ends
+   at once: "$$" is the script, in a subshell of it too. The answer goes to
+   stdout. 0: yes. 1: no, or nobody to ask (use one screen). 2: misused. */
+static int second_screen(const char *socket, int argc, char **argv) {
+    const char *action = argc > 0 ? argv[0] : "";
+    const char *reason = NULL;
+    long pid = 0;
+    bool status = strcmp(action, "status") == 0;
+    bool acquire = strcmp(action, "acquire") == 0;
+    bool valid = status || acquire || strcmp(action, "release") == 0;
+    for (int i = 1; valid && i < argc; i += 2) {
+        char *end = NULL;
+        if (i + 1 >= argc) {
+            valid = false;
+        } else if (!status && strcmp(argv[i], "--pid") == 0) {
+            pid = strtol(argv[i + 1], &end, 10);
+            valid = end != argv[i + 1] && !*end && pid > 1 && pid <= INT_MAX;
+        } else if (acquire && strcmp(argv[i], "--reason") == 0) {
+            reason = argv[i + 1];
+        } else {
+            valid = false;
+        }
+    }
+    if (!valid || (!status && pid == 0)) {
+        usage(stderr);
+        return 2;
+    }
+
+    char type[32];
+    snprintf(type, sizeof(type), "second-screen-%s", action);
+    cJSON *request = cJSON_CreateObject();
+    cJSON_AddStringToObject(request, "type", type);
+    if (!status) cJSON_AddNumberToObject(request, "pid", (double)pid);
+    if (acquire) cJSON_AddStringToObject(request, "reason", reason ? reason : "launch script");
+    char *body = cJSON_PrintUnformatted(request);
+    cJSON_Delete(request);
+    if (!body) return 1;
+
+    char *response = NULL;
+    size_t response_len = 0;
+    int rc = jw_ipc_request(socket, body, strlen(body), &response, &response_len);
+    cJSON_free(body);
+    if (rc != 0) {
+        free(response);
+        fprintf(stderr, "second-screen request failed: %s\n", socket);
+        return 1;
+    }
+    fwrite(response, 1, response_len, stdout);
+    fputc('\n', stdout);
+    cJSON *reply = cJSON_ParseWithLength(response, response_len);
+    free(response);
+    const cJSON *said = cJSON_GetObjectItemCaseSensitive(reply, "type");
+    const char *yes = acquire ? "second-screen-acquired" : status ? type : "ok";
+    bool ok = cJSON_IsString(said) && strcmp(said->valuestring, yes) == 0;
+    cJSON_Delete(reply);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     const char *socket_override = NULL;
     int index = 1;
@@ -170,6 +235,8 @@ int main(int argc, char **argv) {
             printf("{\"type\":\"capabilities\",\"relocate-games-v1\":%s}\n",
                    supported ? "true" : "false");
         }
+    } else if (strcmp(command, "second-screen") == 0) {
+        result = second_screen(socket, argc - index, argv + index);
     } else if (strcmp(command, "relocate-prepare") == 0) {
         if (index + 2 >= argc) {
             usage(stderr);
