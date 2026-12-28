@@ -1,6 +1,7 @@
 /* Screenshot and menu-still capture: the size line, turning the panel's
-   portrait buffer upright, leaving a TV's landscape buffer alone, and a real
-   grab through a fake kmsgrab. */
+   portrait buffer upright, cutting a TV's to the picture in its middle, and a
+   real grab through a fake kmsgrab. The kmsgrab answers are leaf-contracts'
+   `kmsgrab` fixtures (contracts/xylem-os/fixtures.json). */
 #include "internal/platform/scanout_capture.h"
 #include <limits.h>
 #include <stdio.h>
@@ -89,6 +90,118 @@ static void check_convert(void) {
     free(raw);
 }
 
+/* Which CRTC to read: the fixtures `probe`, `probe-nothing-shown` and
+   `grab`, whose line is no answer to that. */
+static void check_crtc(void) {
+    CHECK(jw_scanout_parse_crtc("Valid crtcs: 75\n") == 75);
+    CHECK(jw_scanout_parse_crtc("Valid crtcs:\n") == -1);
+    CHECK(jw_scanout_parse_crtc("fb handle=1 size=720x960(2880)\n") == -1);
+    CHECK(jw_scanout_parse_crtc("") == -1);
+    CHECK(jw_scanout_parse_crtc(NULL) == -1);
+}
+
+/* The picture in the middle of a TV's buffer. */
+static void check_middle(void) {
+    /* 4x3 in the middle of 8x5: from (2, 1). */
+    jw_scanout_format f;
+    uint8_t *raw = make_frame(8, 5, 12, &f);
+    int pitch = f.pitch;
+    const uint8_t *picture = jw_scanout_middle(raw, &f, 4, 3);
+    CHECK(f.width == 4 && f.height == 3 && f.pitch == pitch);
+    CHECK(picture[0] == 2 && picture[1] == 1);
+    uint8_t rgb[4 * 3 * 3];
+    jw_scanout_to_upright(picture, &f, JW_SCANOUT_RGB24, rgb);
+    for (int y = 0; y < 3; y++) {
+        for (int x = 0; x < 4; x++) {
+            const uint8_t *o = rgb + ((size_t)y * 4 + (size_t)x) * 3;
+            CHECK(o[0] == 7 && o[1] == y + 1 && o[2] == x + 2);
+        }
+    }
+    free(raw);
+
+    /* The MLP1's on the contract's TV and on a bigger one. */
+    f = (jw_scanout_format){ 1280, 720, 5120 };
+    uint8_t *tv = calloc(7680, 1080);
+    CHECK(tv);
+    CHECK(jw_scanout_middle(tv, &f, 960, 720) == tv + 160 * 4);
+    CHECK(f.width == 960 && f.height == 720 && f.pitch == 5120);
+    f = (jw_scanout_format){ 1920, 1080, 7680 };
+    CHECK(jw_scanout_middle(tv, &f, 960, 720) == tv + 180 * 7680 + 480 * 4);
+    CHECK(f.width == 960 && f.height == 720);
+    free(tv);
+
+    /* Left alone: the panel's own, a smaller TV, a board without a port. */
+    uint8_t one[4] = { 0 };
+    f = (jw_scanout_format){ 720, 960, 2880 };
+    CHECK(jw_scanout_middle(one, &f, 960, 720) == one && f.width == 720 && f.height == 960);
+    f = (jw_scanout_format){ 640, 480, 2560 };
+    CHECK(jw_scanout_middle(one, &f, 960, 720) == one && f.width == 640 && f.height == 480);
+    f = (jw_scanout_format){ 1280, 720, 5120 };
+    CHECK(jw_scanout_middle(one, &f, 0, 0) == one && f.width == 1280);
+}
+
+/* A kmsgrab as xylem's: with no argument it names the CRTC in $FAKE_SHOWN and
+   exits 1; --crtc N gives a frame only for the one that shows a picture, and
+   the line `grab-refused` has for any other. With $FAKE_NEXT the picture moves
+   to that CRTC right after the first question. */
+static void check_grab_shown(void) {
+    char dir[] = "/tmp/jawaka-scanout-XXXXXX";
+    CHECK(mkdtemp(dir));
+    char tool[PATH_MAX], moved[PATH_MAX];
+    snprintf(tool, sizeof(tool), "%s/kmsgrab", dir);
+    snprintf(moved, sizeof(moved), "%s/moved", dir);
+    FILE *f = fopen(tool, "w");
+    CHECK(f);
+    fprintf(f,
+            "#!/bin/sh\n"
+            "shown=$FAKE_SHOWN\n"
+            "[ ! -e \"$FAKE_MOVED\" ] || shown=$FAKE_NEXT\n"
+            "if [ $# -eq 0 ]; then\n"
+            "  echo \"Valid crtcs:${shown:+ $shown}\" >&2\n"
+            "  [ -z \"$FAKE_NEXT\" ] || : > \"$FAKE_MOVED\"\n"
+            "  exit 1\n"
+            "fi\n"
+            "[ \"$2\" = \"$shown\" ] || { echo 'not a linear buffer' >&2; exit 1; }\n"
+            "case $2 in\n"
+            "75) echo 'a diagnostic line about the framebuffer' >&2; w=720; h=960 ;;\n"
+            "53) w=1280; h=720 ;;\n"
+            "esac\n"
+            "echo \"fb handle=1 size=${w}x${h}($((w * 4)))\" >&2\n"
+            "head -c $((w * h * 4)) /dev/zero\n");
+    fclose(f);
+    CHECK(chmod(tool, 0755) == 0);
+    CHECK(setenv("FAKE_MOVED", moved, 1) == 0 && setenv("FAKE_NEXT", "", 1) == 0);
+
+    /* The panel; then the TV alone, whose CRTC is the one that shows. */
+    jw_scanout_format fmt;
+    CHECK(setenv("FAKE_SHOWN", "75", 1) == 0);
+    uint8_t *raw = jw_scanout_grab_shown(tool, -1, &fmt);
+    CHECK(raw && fmt.width == 720 && fmt.height == 960 && fmt.pitch == 2880);
+    free(raw);
+    CHECK(setenv("FAKE_SHOWN", "53", 1) == 0);
+    raw = jw_scanout_grab_shown(tool, -1, &fmt);
+    CHECK(raw && fmt.width == 1280 && fmt.height == 720 && fmt.pitch == 5120);
+    free(raw);
+
+    /* A CRTC the caller names is read without asking. */
+    CHECK(jw_scanout_grab_shown(tool, 75, &fmt) == NULL);
+
+    /* The TV went between the question and the grab. */
+    CHECK(setenv("FAKE_NEXT", "75", 1) == 0);
+    raw = jw_scanout_grab_shown(tool, -1, &fmt);
+    CHECK(raw && fmt.width == 720 && fmt.height == 960);
+    free(raw);
+    unlink(moved);
+    CHECK(setenv("FAKE_NEXT", "", 1) == 0);
+
+    /* Nothing shown. */
+    CHECK(setenv("FAKE_SHOWN", "", 1) == 0);
+    CHECK(jw_scanout_grab_shown(tool, -1, &fmt) == NULL);
+
+    unlink(tool);
+    rmdir(dir);
+}
+
 /* A fake kmsgrab: --crtc N, a frame of W*H*4 bytes on stdout (pitch = W*4),
    and the size line on stderr. */
 static void check_grab(void) {
@@ -131,7 +244,10 @@ static void check_grab(void) {
 int main(void) {
     check_header();
     check_convert();
+    check_crtc();
+    check_middle();
     check_grab();
+    check_grab_shown();
     printf("scanout-capture-test: ok\n");
     return 0;
 }

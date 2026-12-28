@@ -749,6 +749,10 @@ msgid "Black Frame Insertion"
 msgstr "黑帧插入"
 
 #: internal/settings/settings.c
+msgid "Black Frame Insertion doesn't work with a TV on"
+msgstr "连接电视时无法使用黑帧插入"
+
+#: internal/settings/settings.c
 msgid "Black Frame Insertion needs 100 or 120 Hz"
 msgstr "黑帧插入需要 100 或 120 Hz"
 
@@ -976,7 +980,7 @@ msgstr "连接到电脑"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
-msgstr "连接到电脑？\n\nLeaf 将关闭并重启为 USB 磁盘，方便你从电脑向存储卡复制游戏。完成后，在电脑上弹出该磁盘，然后按任意键返回 Leaf。"
+msgstr "连接到电脑？\n\nLeaf 将关闭并以 USB 磁盘模式重启，\n方便你从电脑向存储卡复制游戏。\n完成后，在电脑上弹出该磁盘，\n然后按任意键返回 Leaf。"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Connect to power"
@@ -1020,7 +1024,7 @@ msgstr "无法安装 %s"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't restart as a USB drive"
-msgstr "无法重启为 USB 磁盘"
+msgstr "无法以 USB 磁盘模式重启"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't uninstall %s"
@@ -1313,6 +1317,14 @@ msgstr "网格"
 #: internal/settings/settings.c
 msgid "Grid Size"
 msgstr "网格大小"
+
+#: internal/settings/settings.c
+msgid "HDMI Output"
+msgstr "HDMI 输出"
+
+#: internal/ipc/ipc_client.c
+msgid "HDMI output change failed"
+msgstr "HDMI 输出切换失败"
 
 #: cmd/jawaka-launcher/main.c
 msgid "HLE"
@@ -1884,6 +1896,10 @@ msgstr "未挂载"
 msgid "Not now"
 msgstr "暂不"
 
+#: internal/settings/settings.c
+msgid "Not on a TV"
+msgstr "电视上不可用"
+
 #: cmd/jawaka-launcher/main.c
 msgid "Now"
 msgstr "当前"
@@ -2308,10 +2324,6 @@ msgstr "返回启动器"
 #: cmd/jawaka-osd/game_launch.c
 msgid "Return to Leaf?"
 msgstr "返回 Leaf？"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Revert"
-msgstr "还原"
 
 #: internal/settings/settings.c
 msgid "Round Cover Art"
@@ -2850,6 +2862,18 @@ msgstr "系统更新"
 #: cmd/jawaka-launcher/main.c
 msgid "Systems"
 msgstr "返回平台列表"
+
+#: internal/settings/settings.c
+msgid "TV"
+msgstr "电视"
+
+#: internal/settings/settings.c
+msgid "TV and Screen"
+msgstr "电视和屏幕"
+
+#: cmd/jawakad/main.c
+msgid "TV connected. If the game runs slowly, restart it."
+msgstr "已连接电视。如果游戏运行缓慢，请重新启动。"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tab"
@@ -3617,7 +3641,7 @@ msgstr "此平台不支持刷新率切换"
 
 #: internal/ipc/ipc_client.c
 msgid "screens change failed"
-msgstr "切换屏幕失败"
+msgstr "屏幕切换失败"
 
 #: internal/settings/storage_ui.c
 msgid "second SD card"
@@ -5326,12 +5350,6 @@ msgstr "游戏启动被拦截。\n\n上一个游戏可能仍在写入存档或�
 #~ msgid "HDMI output %s"
 #~ msgstr "HDMI 输出 %s"
 
-msgid "HDMI output failed"
-msgstr "HDMI 输出失败"
-
-msgid "HDMI output failed: daemon unavailable"
-msgstr "HDMI 输出失败：守护进程不可达"
-
 msgid "Image decode failed (stb_image)"
 msgstr "图像解码失败（stb_image）"
 
@@ -5355,9 +5373,6 @@ msgstr "游戏标识无效。"
 
 msgid "Keep failed"
 msgstr "保留失败"
-
-msgid "Keep this TV display mode?\n\nSending 1080p120 over HDMI. If your TV stays blank it can't show this mode - leave it and Leaf reverts to a safe picture."
-msgstr "保留此电视显示模式？\n\n正在通过 HDMI 发送 1080p120。如果电视黑屏，说明它无法显示此模式 —— 不操作的话 Leaf 会恢复到安全的画面。"
 
 msgid "Kept as Slot %d"
 msgstr "已保留为存档位 %d"
@@ -5511,9 +5526,6 @@ msgstr "播放列表中有未闭合的引号"
 
 msgid "Power off failed"
 msgstr "关机失败"
-
-msgid "Press L1 then R1 to keep"
-msgstr "按 L1 再按 R1 保留"
 
 #~ msgid "Queued %d artwork job%s"
 #~ msgstr "%d 个封面任务%s已排队"
@@ -6475,9 +6487,6 @@ msgstr "切换失败：缺少游戏"
 msgid "switch-game failed"
 msgstr "切换游戏失败"
 
-msgid "switching HDMI output"
-msgstr "正在切换 HDMI 输出"
-
 #~ msgid "switching to %d Hz"
 #~ msgstr "正在切换到 %d Hz"
 
@@ -6811,14 +6820,6 @@ msgstr "无法重新安装：目录历史中缺少版本 %s。"
 #: cmd/jawaka-launcher/main.c
 msgid "Restore unavailable: version %s is missing from catalog history."
 msgstr "无法恢复：目录历史中缺少版本 %s。"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d second"
-msgstr "%d 秒后恢复"
-
-#: cmd/jawaka-launcher/main.c
-msgid "Reverting in %d seconds"
-msgstr "%d 秒后恢复"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Scraping %d game in %.140s"

@@ -1531,6 +1531,20 @@ static void jw__footer_direct(cat_footer_item *items, int count) {
     cat_draw_footer(items, count);
 }
 
+/* cat_confirmation in the user's language: Catastrophe cannot know about the
+   string table, so the message and footer labels are translated here, as
+   settings.c does for its own dialogs. Every opts struct is a stack local, so
+   rewriting the pointers is safe. A caller that has already translated or
+   composed its text loses nothing: a lookup that misses returns its argument,
+   and the exact one leaves a "|" in a name alone. */
+static int jw__confirmation(cat_message_opts *opts, cat_confirm_result *result) {
+    opts->message = jw_i18n_exact(opts->message);
+    for (int i = 0; i < opts->footer_count; i++) {
+        if (opts->footer[i].label) opts->footer[i].label = T(opts->footer[i].label);
+    }
+    return cat_confirmation(opts, result);
+}
+
 #ifdef JW_LEAF_DEVICE
 static void jw__second_note_footer(const cat_footer_item *items, int count);
 #endif
@@ -2164,9 +2178,6 @@ typedef struct {
 #ifdef JW_LEAF_DEVICE
     atomic_int  second_brightness; /* for the second screen: 0..100, -1 = unknown */
 #endif
-    /* Seconds left on an armed HDMI 1080p120 revert, from the same reads:
-       0 = none, -1 = not known (the render thread then asks jawakad itself). */
-    atomic_int  hdmi_revert;
     uint32_t    fb_last_fast; /* render-thread fallback throttles (worker never started) */
     uint32_t    fb_last_slow;
     /* Scrape progress snapshot, refreshed at the fast cadence. Strings need
@@ -2180,6 +2191,7 @@ typedef struct {
        atomic cannot carry it. Brightness rides along as a plain mailbox. */
     atomic_int  av_brightness;
     atomic_int  av_volume;
+    atomic_int  av_hdmi_active;
     pthread_mutex_t av_mu;
     jw_ipc_audio_status av_audio;
     atomic_int  av_seq;
@@ -2263,16 +2275,13 @@ static void *jw__status_poll_worker(void *arg) {
     while (!atomic_load(&P->stop)) {
         int mask = atomic_load(&P->poll_mask);
         uint32_t now = SDL_GetTicks();
-        /* Volume and the HDMI revert countdown: when jawakad says one changed
-           (SIGUSR2), and on a kick. The 5 s status read below refreshes both,
-           in case a signal was missed. */
+        /* Volume: when jawakad says it changed (SIGUSR2), and on a kick. The
+           5 s status read below refreshes it, in case a signal was missed. */
         if (levels || kicked) {
-            int percent = -1, revert = -1;
-            if (jw_ipc_platform_levels_full(P->socket_path, NULL, &percent, &revert) == 0) {
-                if ((mask & JW_STATUS_POLL_VOLUME) && percent >= 0)
-                    atomic_store(&P->volume, percent > 100 ? 100 : percent);
-                atomic_store(&P->hdmi_revert, revert);
-            }
+            int percent = -1;
+            if ((mask & JW_STATUS_POLL_VOLUME) &&
+                jw_ipc_platform_volume(P->socket_path, &percent) == 0 && percent >= 0)
+                atomic_store(&P->volume, percent > 100 ? 100 : percent);
 #ifdef JW_LEAF_DEVICE
             /* The second screen shows the brightness as well, and jawakad
                says when that moved too while one is in use. */
@@ -2294,12 +2303,15 @@ static void *jw__status_poll_worker(void *arg) {
            (route, outputs, test clip) every JW_STATUS_AV_AUDIO_EVERY passes,
            or every pass while the page asks for it (test clip playing). */
         if (mask & JW_STATUS_POLL_AV) {
-            int brightness = -1, volume = -1;
-            if (jw_ipc_platform_levels(P->socket_path, &brightness, &volume) == 0) {
+            int brightness = -1, volume = -1, hdmi_active = -1;
+            if (jw_ipc_platform_levels(P->socket_path, &brightness, &volume,
+                                       &hdmi_active) == 0) {
                 if (brightness >= 0)
                     atomic_store(&P->av_brightness, brightness);
                 if (volume >= 0)
                     atomic_store(&P->av_volume, volume > 100 ? 100 : volume);
+                if (hdmi_active >= 0)
+                    atomic_store(&P->av_hdmi_active, hdmi_active);
             }
             if ((mask & JW_STATUS_POLL_AV_AUDIO) || av_pass % JW_STATUS_AV_AUDIO_EVERY == 0) {
                 jw_ipc_audio_status audio;
@@ -2348,23 +2360,21 @@ static void *jw__status_poll_worker(void *arg) {
             next_library = now + (busy ? 1000u : 5000u);
         }
         /* Every 5 s: Wi-Fi strength, Bluetooth state (both read from the
-           kernel), and battery, charging, volume and the HDMI revert countdown
-           in one platform-status. */
+           kernel), and battery, charging and volume in one platform-status. */
         if (kicked || (int32_t)(now - next_slow) >= 0) {
             if (mask & JW_STATUS_POLL_WIFI)
                 atomic_store(&P->wifi,
                              jw_wifi_available() ? jw_wifi_strength_now() : -1);
             if (mask & JW_STATUS_POLL_BT)
                 atomic_store(&P->bt, jw_settings_bt_state_now());
-            int batt = -1, chg = -1, volume = -1, revert = -1;
+            int batt = -1, chg = -1, volume = -1;
             if (jw_ipc_platform_power_status_full(P->socket_path, &batt, &chg,
-                                                  (mask & JW_STATUS_POLL_VOLUME) ? &volume : NULL,
-                                                  &revert) == 0) {
+                                                  (mask & JW_STATUS_POLL_VOLUME) ? &volume
+                                                                                 : NULL) == 0) {
                 atomic_store(&P->battery, batt);
                 atomic_store(&P->charging, chg);
                 if (volume >= 0)
                     atomic_store(&P->volume, volume > 100 ? 100 : volume);
-                atomic_store(&P->hdmi_revert, revert);
             }
             next_slow = now + 5000u;
         }
@@ -2492,6 +2502,7 @@ static void jw__status_poller_sync(jw_settings_ui *s) {
         static int av_seen = 0;
         int brightness = atomic_exchange(&P->av_brightness, JW_STATUS_SAMPLE_NONE);
         int volume = atomic_exchange(&P->av_volume, JW_STATUS_SAMPLE_NONE);
+        int hdmi_active = atomic_exchange(&P->av_hdmi_active, JW_STATUS_SAMPLE_NONE);
         int seq = atomic_load(&P->av_seq);
         jw_ipc_audio_status audio;
         bool have_audio = false;
@@ -2503,10 +2514,11 @@ static void jw__status_poller_sync(jw_settings_ui *s) {
             have_audio = true;
         }
         if (brightness != JW_STATUS_SAMPLE_NONE || volume != JW_STATUS_SAMPLE_NONE ||
-            have_audio) {
+            hdmi_active != JW_STATUS_SAMPLE_NONE || have_audio) {
             jw_settings_ui_apply_av(s,
                                     brightness == JW_STATUS_SAMPLE_NONE ? -1 : brightness,
                                     volume == JW_STATUS_SAMPLE_NONE ? -1 : volume,
+                                    hdmi_active == JW_STATUS_SAMPLE_NONE ? -1 : hdmi_active,
                                     have_audio ? &audio : NULL);
         }
     }
@@ -2542,7 +2554,6 @@ static void jw__status_poller_start(const char *socket_path, jw_settings_ui *set
 #ifdef JW_LEAF_DEVICE
     atomic_store(&P->second_brightness, -1);
 #endif
-    atomic_store(&P->hdmi_revert, -1);
     /* Seed the mask before the worker's first pass so startup doesn't skip a
        round of samples while waiting for the first sync. */
     atomic_store(&P->poll_mask, jw__status_poll_mask(settings));
@@ -2550,6 +2561,7 @@ static void jw__status_poller_start(const char *socket_path, jw_settings_ui *set
     pthread_mutex_init(&P->av_mu, NULL);
     atomic_store(&P->av_brightness, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->av_volume, JW_STATUS_SAMPLE_NONE);
+    atomic_store(&P->av_hdmi_active, JW_STATUS_SAMPLE_NONE);
     atomic_store(&P->av_seq, 0);
     atomic_store(&P->scrape_seq, 0);
     atomic_store(&P->stop, false);
@@ -11401,7 +11413,7 @@ static bool jw__confirm_pakrat_uninstall(
         .footer_count = 2,
     };
     cat_confirm_result result;
-    bool confirmed = cat_confirmation(&opts, &result) == CAT_OK &&
+    bool confirmed = jw__confirmation(&opts, &result) == CAT_OK &&
                      result.confirmed;
     free(message);
     return confirmed;
@@ -11428,7 +11440,7 @@ static bool jw__confirm_pakrat_remove_retained(
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static bool jw__confirm_pakrat_reinstall(const jw_pakrat_app_state *app) {
@@ -11449,7 +11461,7 @@ static bool jw__confirm_pakrat_reinstall(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Confirm taking over a pak that is already on disk from a manual install.
@@ -11476,8 +11488,8 @@ static bool jw__confirm_pakrat_adopt(const jw_pakrat_app_state *app) {
                  app->package.name[0] ? app->package.name : app->package.id);
     }
     cat_footer_item footer[] = {
-        { .button = CAT_BTN_B, .label = theme ? T("Cancel") : "Cancel",  .is_confirm = false },
-        { .button = CAT_BTN_A, .label = theme ? T("Replace") : "Replace", .is_confirm = true },
+        { .button = CAT_BTN_B, .label = "Cancel",  .is_confirm = false },
+        { .button = CAT_BTN_A, .label = "Replace", .is_confirm = true },
     };
     cat_message_opts opts = {
         .message = message,
@@ -11485,7 +11497,7 @@ static bool jw__confirm_pakrat_adopt(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static const char *jw__pakrat_running_label(const jw_pakrat_app_state *app,
@@ -11546,7 +11558,7 @@ static void jw__pakrat_notice(const char *message) {
         .footer_count = 1,
     };
     cat_confirm_result result;
-    (void)cat_confirmation(&opts, &result);
+    (void)jw__confirmation(&opts, &result);
 }
 
 /* Why a theme was not installed, in words. NEEDS_ADOPTION is not a notice: it
@@ -11633,7 +11645,7 @@ static bool jw__confirm_pakrat_theme_uninstall(const jw_launcher_state *state,
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Apply is the selection Settings > Appearance > Theme makes, followed
@@ -11675,7 +11687,7 @@ static bool jw__confirm_pakrat_apply(const jw_pakrat_app_state *app) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 /* Themes reuse the app job, worker and progress screen; what differs is what A
@@ -11952,7 +11964,7 @@ static void jw__run_pakrat_action(const char *db_path, jw_launcher_state *state,
         job.error_message[0] = '\0';
         char *remove_detail = detail;
         cat_process_opts remove_opts = {
-            .message = "Removing retained Pak Rat data",
+            .message = T("Removing retained Pak Rat data"),
             .show_progress = false,
             .progress = NULL,
             .interrupt_signal = NULL,
@@ -12407,7 +12419,7 @@ static bool jw__confirm_storage_for_launch(jw_launcher_state *state,
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static int jw__launch_game_entry_with_mode(const char *socket_path,
@@ -12830,7 +12842,7 @@ static bool jw__confirm_anonymous_batch_scrape(bool missing_only) {
         .footer_count = 2,
     };
     cat_confirm_result result;
-    return cat_confirmation(&opts, &result) == CAT_OK && result.confirmed;
+    return jw__confirmation(&opts, &result) == CAT_OK && result.confirmed;
 }
 
 static void jw__start_action_scrape(const char *socket_path, const char *db_path,
@@ -13560,7 +13572,7 @@ static void jw__menu_usb_storage(const char *socket_path, jw_launcher_state *sta
         .footer_count = 2,
     };
     cat_confirm_result result;
-    if (cat_confirmation(&opts, &result) != CAT_OK || !result.confirmed) {
+    if (jw__confirmation(&opts, &result) != CAT_OK || !result.confirmed) {
         cat_request_frame();
         return;
     }
@@ -15081,119 +15093,6 @@ static void jw__handle_input_inner(const char *socket_path, const char *db_path,
  * MAIN
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/* Blocking "keep this TV mode?" prompt for the 1080p120 auto-revert. Shown when
-   the daemon reports a pending revert (after a deliberate switch to 1080p120).
-   Keeping needs a deliberate two-shoulder squeeze (L1 + R1 together): a blank TV
-   invites panic-mashing of face buttons, and that must never cancel the rescue.
-   B - or simply leaving it - reverts to a safe 720p60 at the daemon's deadline. */
-static void jw__hdmi_keep_prompt(const char *socket_path) {
-    if (!socket_path || !socket_path[0]) {
-        return;
-    }
-    TTF_Font *font = cat_get_font(CAT_FONT_MEDIUM);
-    if (!font) {
-        return;
-    }
-    ap_theme *theme = cat_get_theme();
-    int max_w = cat_get_screen_width() - CAT_S(80);
-    if (max_w < 1) {
-        max_w = 1;
-    }
-    int sw = cat_get_screen_width();
-    int sh = cat_get_screen_height();
-    cat_footer_item footer[] = {
-        { .button = CAT_BTN_B, .label = "Revert", .is_confirm = false },
-    };
-    static const char *const body =
-        JW_UI("Keep this TV display mode?\n\n"
-        "Sending 1080p120 over HDMI. If your TV stays blank it can't show this "
-        "mode - leave it and Leaf reverts to a safe picture.");
-    static const char *const keep_hint = JW_UI("Press L1 then R1 to keep");
-    /* Drive the visible countdown from a local deadline so the bar animates every
-       frame; re-sync with the daemon every couple of seconds. */
-    int total = 0;
-    if (jw_ipc_hdmi_revert_status(socket_path, &total) != 0 || total <= 0) {
-        return;
-    }
-    uint32_t deadline = SDL_GetTicks() + (uint32_t)total * 1000u;
-    uint32_t last_sync = SDL_GetTicks();
-    uint32_t l1_at = 0;
-
-    for (;;) {
-        uint32_t now = SDL_GetTicks();
-        if (now - last_sync >= 2000) {
-            int s = 0;
-            if (jw_ipc_hdmi_revert_status(socket_path, &s) != 0 || s <= 0) {
-                return;   /* reverted at the deadline, or kept from elsewhere */
-            }
-            deadline = now + (uint32_t)s * 1000u;
-            last_sync = now;
-        }
-        long remaining_ms = (long)deadline - (long)now;
-        if (remaining_ms <= 0) {
-            return;   /* about to revert */
-        }
-        int remaining_s = (int)((remaining_ms + 999) / 1000);
-
-        cat_input_event ev;
-        while (cat_poll_input(&ev)) {
-            if (!ev.pressed) {
-                continue;
-            }
-            if (ev.button == CAT_BTN_B) {
-                return;   /* revert now (always safe) */
-            }
-            if (ev.button == CAT_BTN_L1) {
-                l1_at = SDL_GetTicks();
-            } else if (ev.button == CAT_BTN_R1) {
-                /* Keep on the L1 -> R1 sequence (R1 within 1s of L1). A sequence is
-                   reliable where a simultaneous shoulder squeeze drops a press on
-                   this pad, and a single panic tap still can't keep an unshown mode. */
-                if (l1_at && SDL_GetTicks() - l1_at <= 1000u) {
-                    jw_ipc_hdmi_revert_keep(socket_path);
-                    return;
-                }
-            }
-        }
-
-        cat_draw_background();
-        int body_h  = cat_measure_wrapped_text_height(font, jw_i18n_exact(body), max_w);
-        int bar_w   = sw * 3 / 5;
-        int bar_h   = CAT_S(10);
-        int gap     = CAT_S(24);
-        int line_h  = TTF_FontHeight(font);
-        int block_h = body_h + gap + bar_h + CAT_S(12) + line_h + CAT_S(10) + line_h;
-        int y = (sh - block_h - cat_get_footer_height()) / 2;
-        if (y < CAT_S(20)) {
-            y = CAT_S(20);
-        }
-        cat_draw_text_wrapped(font, jw_i18n_exact(body), CAT_S(40), y, max_w,
-                              theme->text,
-                              CAT_ALIGN_CENTER);
-        int by = y + body_h + gap;
-        int bx = (sw - bar_w) / 2;
-        float frac = (float)remaining_ms / ((float)total * 1000.0f);
-        if (frac < 0.0f) frac = 0.0f;
-        if (frac > 1.0f) frac = 1.0f;
-        cat_draw_rect(bx, by, bar_w, bar_h, theme->hint);
-        cat_draw_rect(bx, by, (int)(bar_w * frac), bar_h, theme->highlight);
-        char cd[48];
-        snprintf(cd, sizeof(cd),
-                 remaining_s == 1 ? T("Reverting in %d second")
-                                  : T("Reverting in %d seconds"), remaining_s);
-        int cw = cat_measure_text(font, cd);
-        cat_draw_text(font, cd, (sw - cw) / 2, by + bar_h + CAT_S(12), theme->text);
-        int kw = cat_measure_text(font, jw_i18n_exact(keep_hint));
-        cat_draw_text(font, jw_i18n_exact(keep_hint), (sw - kw) / 2,
-                      by + bar_h + CAT_S(12) + line_h + CAT_S(10), theme->highlight);
-        jw__footer_direct(footer, 1);
-        /* Request a frame so cat_present takes the active 60fps-paced path instead
-           of its idle sleep — otherwise the countdown bar freezes on frame one. */
-        cat_request_frame();
-        jw__present();
-    }
-}
-
 /* Screenshot flash: jawakad sends SIGUSR1 after saving a UI/focus screenshot; the
    main loop covers the screen white briefly so the capture is visibly acknowledged.
    The handler only sets a flag (async-signal-safe); the loop does the drawing. */
@@ -15397,18 +15296,18 @@ static bool jw__surface_blocked_game_launch(
                                              : T("Sync before play — %d items, %s"),
                  blocked->pending_items, size);
         cat_list_item items[] = {
-            CAT_LIST_ITEM("Wait for sync", "wait"),
-            CAT_LIST_ITEM("Play anyway", "play"),
-            CAT_LIST_ITEM("Cancel", "cancel"),
+            CAT_LIST_ITEM(T("Wait for sync"), "wait"),
+            CAT_LIST_ITEM(T("Play anyway"), "play"),
+            CAT_LIST_ITEM(T("Cancel"), "cancel"),
         };
         cat_footer_item footer[] = {
-            { .button = CAT_BTN_B, .label = "Cancel", .is_confirm = false },
-            { .button = CAT_BTN_A, .label = "Choose", .is_confirm = true },
+            { .button = CAT_BTN_B, .label = T("Cancel"), .is_confirm = false },
+            { .button = CAT_BTN_A, .label = T("Choose"), .is_confirm = true },
         };
         cat_list_opts opts = cat_list_default_opts(title, items, 3);
         opts.footer = footer;
         opts.footer_count = 2;
-        opts.help_text = "Syncthing still has Saves or States to transfer. Wait keeps syncing for up to 15 seconds. Play anyway stops Syncthing first. Cancel leaves syncing active.";
+        opts.help_text = T("Syncthing still has Saves or States to transfer. Wait keeps syncing for up to 15 seconds. Play anyway stops Syncthing first. Cancel leaves syncing active.");
         cat_list_result result;
         int rc = cat_list(&opts, &result);
         const char *action = "game-check-cancel";
@@ -15487,7 +15386,7 @@ static bool jw__surface_blocked_game_launch(
             .footer_count = 2,
         };
         cat_confirm_result result;
-        bool confirmed = cat_confirmation(&opts, &result) == CAT_OK &&
+        bool confirmed = jw__confirmation(&opts, &result) == CAT_OK &&
                          result.confirmed;
         if (confirmed) {
             return jw__blocked_game_launch_action(
@@ -15511,7 +15410,7 @@ static bool jw__surface_blocked_game_launch(
         .footer_count = 1,
     };
     cat_confirm_result result;
-    (void)cat_confirmation(&opts, &result);
+    (void)jw__confirmation(&opts, &result);
     return false;
 }
 
@@ -16104,37 +16003,6 @@ int main(void) {
         jw__poll_scrape_status(&state);
         jw__poll_storage_health(socket_path, db_path, &state, &running);
         jw__system_activity_tick(&state);
-
-        /* 1080p120 auto-revert: when the daemon has armed a revert (after a
-           deliberate switch to a 120Hz TV mode), show the blocking keep-or-revert
-           prompt so the user can confirm the TV actually lit up. Throttled so a
-           held d-pad doesn't spam the IPC. Suppressed in focus mode: the device is
-           a locked kiosk there (no way to reach the mode switch), a blocking prompt
-           would swallow the failsafe unlock chord, and if a revert was somehow
-           armed the daemon still auto-reverts to the safe mode on its own timer. */
-        if (!state.focus_active) {
-            /* The status worker learns of an armed revert from jawakad's signal
-               or its 5 s read; the prompt re-checks with the daemon before it
-               shows. Without the worker, or with a daemon that does not report
-               the countdown, ask directly as before. */
-            int rsecs = jw__status_poller.started
-                            ? atomic_load(&jw__status_poller.hdmi_revert) : -1;
-            if (rsecs > 0) {
-                atomic_store(&jw__status_poller.hdmi_revert, 0);
-                jw__hdmi_keep_prompt(socket_path);
-                cat_request_frame();
-            } else if (rsecs < 0) {
-                static uint32_t s_revert_poll = 0;
-                uint32_t rn = SDL_GetTicks();
-                if (s_revert_poll == 0 || rn - s_revert_poll >= 700) {
-                    s_revert_poll = rn;
-                    if (jw_ipc_hdmi_revert_status(socket_path, &rsecs) == 0 && rsecs > 0) {
-                        jw__hdmi_keep_prompt(socket_path);
-                        cat_request_frame();
-                    }
-                }
-            }
-        }
 
         /* Keep the status bar live while idle: the launcher only renders on
            input or a requested frame, so without this a wifi connect / charger
