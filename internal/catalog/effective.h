@@ -15,6 +15,8 @@
        current              "gen-<64 hex>\n", replaced by rename()
        diagnostics.json     OUTSIDE any generation, so a failed compile
                             still leaves a readable explanation
+       program-hashes.json  what the startup refresh may assume about large
+                            programs; safe to delete
        gen-<digest>/        written once, never mutated
          systems.json  cores.json  info/  stamp.json
 
@@ -24,8 +26,10 @@
 
    Producer and readers do deliberately different amounts of work:
 
-     jawakad   full provenance validation (rehash every input) at startup
-               and before a ROM scan, then recompile and republish
+     jawakad   full provenance validation (rehash every input) before a ROM
+               scan, then recompile and republish. The startup refresh does
+               the same but for unchanged large programs, whose bytes the
+               scan that follows every start reads
      readers   structural validation only, per catalog load
 
    Readers never rehash a core binary on a request path; freshness is the
@@ -59,7 +63,7 @@ jw_catalog_resolution jw_catalog_effective_dir(const char *sdcard_root,
                                                size_t reason_size);
 
 /* Full provenance validation, then recompile and republish if anything
-   moved. jawakad only -- at startup and before a ROM scan.
+   moved. jawakad only -- before a ROM scan.
 
    On a mismatch the selector is unlinked and the catalog directory fsynced
    BEFORE recompiling, so every new reader falls back to release defaults
@@ -89,6 +93,19 @@ int jw_catalog_refresh_with_contributors(const char *sdcard_root,
                                          size_t generation_size,
                                          char *reason,
                                          size_t reason_size);
+
+/* The refresh the launcher waits for at daemon startup. It takes the hash of a
+   large program from the last refresh when its size and mtime haven't changed.
+   That is a hint, not proof, so a jw_catalog_refresh_with_contributors() must
+   follow in the same session; the scan after each start is that one. */
+int jw_catalog_refresh_at_startup(const char *sdcard_root,
+                                  const char *release_defaults_dir,
+                                  const cJSON *contributors,
+                                  const cJSON *diagnostics,
+                                  char *generation,
+                                  size_t generation_size,
+                                  char *reason,
+                                  size_t reason_size);
 
 /* Fail closed and leave a CAT-1 diagnostic outside every generation. This is
    also used by discovery failures that happen before the compiler is entered,
