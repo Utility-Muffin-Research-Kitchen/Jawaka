@@ -6,7 +6,9 @@
 # The 2026-11-10 update (Jawaka#284) completes the file; on its import the
 # eight context keys keep only the translation, a space added to one English
 # key and its translation after a paragraph break is gone, and "Retroarch"
-# is spelled RetroArch.
+# is spelled RetroArch. RobinC's answers there (2026-11-19) are in too: a save
+# slot is "Emplacement", an SD card slot is "Port". "Slot" alone is a box of the
+# 5-Game Mode PIN, so it is "Case".
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
@@ -2594,7 +2596,7 @@ msgstr ""
 
 #: cmd/jawaka-menu/main.c
 msgid "Kept as Slot %d"
-msgstr "Conservé dans le port %d"
+msgstr "Conservé dans l’emplacement %d"
 
 #: internal/settings/settings.c
 msgid "Kernel"
@@ -3082,7 +3084,7 @@ msgstr "Aucun répertoire de données conservées n’est déclaré."
 
 #: cmd/jawaka-menu/main.c
 msgid "No save in this slot"
-msgstr "Aucune sauvegarde dans ce port"
+msgstr "Aucune sauvegarde"
 
 #: cmd/jawaka-menu/main.c
 msgid "No saved shader exists at that scope."
@@ -4611,15 +4613,15 @@ msgstr "Veille…"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Slot"
-msgstr "Port"
+msgstr "Case"
 
 #: cmd/jawaka-menu/main.c
 msgid "Slot %d"
-msgstr "Port %d"
+msgstr "Emplacement %d"
 
 #: cmd/jawaka-menu/main.c
 msgid "Slot Auto"
-msgstr "Emplacement automatique"
+msgstr "Emplacement auto"
 
 #: internal/settings/settings.c
 msgid "Small"
@@ -5295,7 +5297,7 @@ msgstr "Hawaï (États-Unis)"
 
 #: internal/settings/timezones.c
 msgid "US Mountain"
-msgstr "US Mountain"
+msgstr "Rocheuses américaines"
 
 #: internal/settings/timezones.c
 msgid "US Pacific"
