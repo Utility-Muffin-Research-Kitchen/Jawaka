@@ -749,7 +749,11 @@ static int jw__ingame_selected_slot(const jw_ingame_state *state) {
     return INT_MIN;
 }
 
-static void jw__save_caption(const jw_ingame_state *state, char *out, size_t out_size) {
+/* Save row caption: "slot · state" on one line, or the state on the sub-line when
+   a longer translation or text size would push it out of the preview's width. */
+static void jw__save_caption(const jw_ingame_state *state, TTF_Font *font, int width,
+                             char *main, size_t main_size,
+                             char *sub, size_t sub_size) {
     bool exists = false;
     for (int i = 0; i < state->load_count; i++) {
         if (!state->load_entries[i].is_latest &&
@@ -758,9 +762,15 @@ static void jw__save_caption(const jw_ingame_state *state, char *out, size_t out
             break;
         }
     }
-    char name[16];
+    char name[64];
     jw__slot_name(state->save_slot, name, sizeof(name));
-    snprintf(out, out_size, "%s · %s", name, exists ? T("overwrites") : T("empty"));
+    const char *slot_state = exists ? T("overwrites") : T("empty");
+    sub[0] = '\0';
+    snprintf(main, main_size, "%s · %s", name, slot_state);
+    if (cat_measure_text(font, main) > width) {
+        snprintf(main, main_size, "%s", name);
+        snprintf(sub, sub_size, "%s", slot_state);
+    }
 }
 
 /* Load row caption: a main label plus a recency sub-line (newest/oldest marker,
@@ -1465,11 +1475,12 @@ static void jw__render_ingame_menu(const jw_ingame_state *state) {
                                          pv_y + pv_h / 2 - small_h / 2,
                                          theme->hint, pv_w - CAT_S(16));
             }
-            char cap[64];
-            char cap_sub[64];
+            char cap[128];
+            char cap_sub[128];
             cap[0] = cap_sub[0] = '\0';
             if (state->list.cursor == JW_INGAME_SAVE) {
-                jw__save_caption(state, cap, sizeof(cap));
+                jw__save_caption(state, small, pv_w, cap, sizeof(cap),
+                                 cap_sub, sizeof(cap_sub));
             } else {
                 jw__load_caption(state, cap, sizeof(cap), cap_sub, sizeof(cap_sub));
             }
