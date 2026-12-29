@@ -48,8 +48,8 @@ download() {
 	sudo timeout -k 5 "$limit" bash -c '
 		dir=$1 n=$2; shift 2
 		apt-get update "${@:1:n}" &&
-			apt-get install -y --download-only -o "Dir::Cache::archives=$dir" \
-				-o APT::Sandbox::User=root "${@:n+1}"
+			apt-get install -y --download-only --no-install-recommends \
+				-o "Dir::Cache::archives=$dir" -o APT::Sandbox::User=root "${@:n+1}"
 	' apt-packages "$dir" "${#only[@]}" "${only[@]}" "$@"
 }
 
