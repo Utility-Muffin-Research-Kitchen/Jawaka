@@ -32,3 +32,4 @@ runs:
       run: '"$GITHUB_ACTION_PATH/apt-packages.sh" install'
       env:
         MISSING: ${{ steps.plan.outputs.missing }}
+        DIR: ${{ steps.plan.outputs.dir }}
