@@ -7,12 +7,20 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   native-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - uses: ./.github/actions/apt-packages
+        with:
+          packages: libsqlite3-dev
       - run: make pico8-test
       - run: make osd-game-launch-test
       - run: make osd-view-test

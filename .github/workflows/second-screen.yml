@@ -8,9 +8,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   native-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: make second-screen-scene-test
@@ -19,6 +25,7 @@ jobs:
 
   program-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +37,8 @@ jobs:
           ref: 4748d6ac226fee8e604ec18dcfb5eb969a6434b4
           path: Catastrophe
       - name: Install the renderer's and the window's dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libsqlite3-dev libwayland-dev wayland-protocols weston
+        uses: ./Jawaka/.github/actions/apt-packages
+        with:
+          packages: libsdl2-dev libsdl2-ttf-dev libsqlite3-dev libwayland-dev wayland-protocols weston
       - run: make -C Jawaka second-screen-render-test
       - run: make -C Jawaka second-screen-program-test

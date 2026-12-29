@@ -8,9 +8,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   native-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +28,9 @@ jobs:
           ref: 4748d6ac226fee8e604ec18dcfb5eb969a6434b4
           path: Catastrophe
       - name: Install native renderer dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
+        uses: ./Jawaka/.github/actions/apt-packages
+        with:
+          packages: libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
       - name: Content inspection, database migration, visibility and relocation
         run: make -C Jawaka content-test delete-test deletion-db-test schema-v6-test visibility-test source-visibility-test card-identity-test app-targets-test ports-scan-test relocation-test
       - name: Launcher, Hidden Games and empty in-game switcher

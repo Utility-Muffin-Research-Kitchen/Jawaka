@@ -14,11 +14,19 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   native-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libsqlite3-dev
+      - uses: ./.github/actions/apt-packages
+        with:
+          packages: libcurl4-openssl-dev libsqlite3-dev
       - run: make update-plan-test update-stage-test
       - run: make update-github-check-smoke
