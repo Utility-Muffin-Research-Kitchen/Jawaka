@@ -4621,7 +4621,7 @@ msgstr "Emplacement %d"
 
 #: cmd/jawaka-menu/main.c
 msgid "Slot Auto"
-msgstr "Emplacement automatique"
+msgstr "Emplacement auto"
 
 #: internal/settings/settings.c
 msgid "Small"
