@@ -1,0 +1,35 @@
+name: Install Ubuntu packages
+description: >-
+  Installs the packages the runner doesn't have yet. They come from this
+  repository's Actions cache; without a cached copy they are downloaded, with a
+  time limit per package server.
+
+inputs:
+  packages:
+    description: Package names, separated by spaces
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/apt-packages.sh" plan'
+      env:
+        PACKAGES: ${{ inputs.packages }}
+
+    - if: steps.plan.outputs.missing
+      uses: actions/cache@v6
+      env:
+        # The default is 10 minutes, as long as the whole job may take
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+      with:
+        path: ${{ steps.plan.outputs.dir }}
+        key: ${{ steps.plan.outputs.key }}
+
+    - if: steps.plan.outputs.missing
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/apt-packages.sh" install'
+      env:
+        MISSING: ${{ steps.plan.outputs.missing }}
+        DIR: ${{ steps.plan.outputs.dir }}

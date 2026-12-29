@@ -12,9 +12,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   themes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out Jawaka
         uses: actions/checkout@v4
@@ -22,7 +28,9 @@ jobs:
           path: Jawaka
 
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libcurl4-openssl-dev sqlite3
+        uses: ./Jawaka/.github/actions/apt-packages
+        with:
+          packages: libsqlite3-dev libcurl4-openssl-dev sqlite3
 
       - name: Check out the pinned theme contract
         uses: actions/checkout@v4

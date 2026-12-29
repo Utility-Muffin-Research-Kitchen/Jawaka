@@ -7,15 +7,22 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks; main always finishes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   native-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: make launch-notice-test
 
   renderer-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +34,9 @@ jobs:
           ref: 4748d6ac226fee8e604ec18dcfb5eb969a6434b4
           path: Catastrophe
       - name: Install native renderer dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
+        uses: ./Jawaka/.github/actions/apt-packages
+        with:
+          packages: libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev
       - run: make -C Jawaka launch-notice-ui-test
       - run: make -C Jawaka startup-reads-test
       - run: make -C Jawaka osd-banner-ui-test
