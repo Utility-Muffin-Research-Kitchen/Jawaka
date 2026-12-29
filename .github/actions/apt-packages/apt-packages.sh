@@ -29,11 +29,12 @@ plan() {
 	done
 	echo "to install: ${missing[*]:-nothing}"
 	# The image version is in the key because the .debs only fit the packages that
-	# image came with. New images come about weekly, so the .debs stay fresh.
+	# image came with. New images come about weekly, so the .debs stay fresh. This
+	# script is in it because it decides what apt downloads.
 	{
 		echo "missing=${missing[*]:-}"
 		echo "dir=$dir"
-		echo "key=apt-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(dpkg --print-architecture)-$(sha256sum <<<"${missing[*]:-}" | cut -c1-16)"
+		echo "key=apt-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(dpkg --print-architecture)-$({ echo "${missing[*]:-}"; cat "${BASH_SOURCE[0]}"; } | sha256sum | cut -c1-16)"
 	} >>"$GITHUB_OUTPUT"
 }
 
@@ -52,10 +53,13 @@ download() {
 	' apt-packages "$dir" "${#only[@]}" "${only[@]}" "$@"
 }
 
-# The .debs are the whole set apt chose, recommended packages included. Without
-# package sources apt can't download anything here, where nothing limits the time.
+# The .debs are the whole set apt chose. Without package sources apt can't
+# download anything here, where nothing limits the time. The runner is thrown
+# away afterwards, so it needs no check for services to restart and no waiting
+# until every file is on the disk.
 install_debs() {
-	sudo apt-get install -y --no-install-recommends -o APT::Sandbox::User=root \
+	sudo env NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
+		-o APT::Sandbox::User=root -o Dpkg::Options::=--force-unsafe-io \
 		-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null "$dir"/*.deb
 }
 
