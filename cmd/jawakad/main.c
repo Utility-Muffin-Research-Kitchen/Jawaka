@@ -18279,9 +18279,12 @@ static void jw__cleanup(jw_daemon_state *state) {
     jw_delete_job_destroy(state->delete_job);
     state->delete_job = NULL;
 
-    /* The main loop has already seen both end; this is for the other ways out. */
+    /* The main loop has already seen both end, or has given up on a recorder
+       that is stuck; this is for the other ways out. */
     jw__recorder_stop(state, "cleanup");
-    jw__recorder_wait(state);
+    if (state->recorder_give_up_ms == 0 || jw__recorder_holds_shutdown(state)) {
+        jw__recorder_wait(state);
+    }
     jw_recording_finisher_abandon(&state->recordings);
 
     jw__terminate_menu_child(state, true);

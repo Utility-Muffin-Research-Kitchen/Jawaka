@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -390,20 +391,72 @@ void jw_recording_finisher_hold(jw_recording_finisher *f, bool hold) {
     }
 }
 
+/* How long the end of a killed pass is waited for. */
+#define JW__ABANDON_WAIT_MS 2000
+
 void jw_recording_finisher_abandon(jw_recording_finisher *f) {
     if (!f) {
         return;
     }
     f->wanted = false;
     if (f->pid > 0) {
-        /* SIGKILL: it also ends one that stands still. */
+        /* SIGKILL: it also ends one that stands still. Not one that waits for
+           a card that doesn't answer, and the shutdown can't wait for that. */
         (void)kill(f->pid, SIGKILL);
-        while (waitpid(f->pid, NULL, 0) < 0 && errno == EINTR) {
-            /* retry */
+        long long until = jw__now_ms() + JW__ABANDON_WAIT_MS;
+        pid_t waited;
+        while ((waited = waitpid(f->pid, NULL, WNOHANG)) == 0 ||
+               (waited < 0 && errno == EINTR)) {
+            if (jw__now_ms() >= until) {
+                jw_log_warn("recordings: pid=%d is stuck; not waiting for it", (int)f->pid);
+                break;
+            }
+            struct timespec nap = { 0, 5 * 1000000L };
+            nanosleep(&nap, NULL);
         }
         jw_log_info("recordings: the .mp4 of %s is left for the next time", f->current);
         f->pid = 0;
     }
+}
+
+/* What stays free on the card for saves and states: as much as leaf-recorder
+   leaves when it records. --finish itself looks at no such thing. */
+#define JW__FINISH_RESERVE (64LL * 1000 * 1000)
+
+/* The room the .mp4 of `path` takes at most: the recording's own size, since the
+   picture is copied and the sound gets smaller. Less what a pass that was
+   broken off left behind, which leaf-recorder removes first. 0: can't tell. */
+static long long jw__finisher_needs(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return 0;
+    }
+    long long needs = (long long)st.st_size + JW__FINISH_RESERVE;
+    for (int part = 0; ; part++) {
+        char scratch[PATH_MAX], tail[24] = "";
+        if (part > 0) {
+            snprintf(tail, sizeof(tail), "-part%d", part);
+        }
+        int n = snprintf(scratch, sizeof(scratch), "%.*s%s.mp4.part",
+                         (int)(strlen(path) - strlen(".mkv")), path, tail);
+        if (n < 0 || (size_t)n >= sizeof(scratch)) {
+            break;
+        }
+        if (stat(scratch, &st) == 0) {
+            needs -= (long long)st.st_size;
+        } else if (part > 0) {
+            break;      /* part 0 is the one of a file that isn't split */
+        }
+    }
+    return needs;
+}
+
+/* In the child: the first look at a big FAT32 card's free space after it was
+   mounted takes some 0.4 s. */
+static bool jw__has_room(const char *dir, long long needs) {
+    struct statvfs vfs;
+    return needs <= 0 || statvfs(dir, &vfs) != 0 ||
+           (unsigned long long)vfs.f_bavail * vfs.f_frsize >= (unsigned long long)needs;
 }
 
 static pid_t jw__finisher_spawn(const jw_recording_finisher *f, const char *path) {
@@ -420,6 +473,7 @@ static pid_t jw__finisher_spawn(const jw_recording_finisher *f, const char *path
     argv[argc++] = (char *)path;
     argv[argc] = NULL;
 
+    long long needs = jw__finisher_needs(path);
     pid_t parent = getpid();
     pid_t pid = fork();
     if (pid == 0) {
@@ -428,6 +482,9 @@ static pid_t jw__finisher_spawn(const jw_recording_finisher *f, const char *path
         sigemptyset(&none);
         if (!jw__child_setup(parent, &none)) {
             _exit(127);
+        }
+        if (!jw__has_room(f->dir, needs)) {
+            _exit(JW__EXIT_NO_ROOM);
         }
         execv(f->program, argv);
         _exit(127);
@@ -445,7 +502,10 @@ void jw_recording_finisher_tick(jw_recording_finisher *f) {
         if (waited == 0 || (waited < 0 && errno == EINTR)) {
             return;
         }
-        if (waited > 0 && !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        if (waited > 0 && WIFEXITED(status) && WEXITSTATUS(status) == JW__EXIT_NO_ROOM) {
+            /* As below, and a shorter one may still fit. */
+            jw_log_warn("recordings: no room on the card for the .mp4 of %s", f->current);
+        } else if (waited > 0 && !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
             /* The recording is still there, and is tried again next time. */
             jw_log_warn("recordings: no .mp4 of %s (%s %d)", f->current,
                         WIFSIGNALED(status) ? "signal" : "status",

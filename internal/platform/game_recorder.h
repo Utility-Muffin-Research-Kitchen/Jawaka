@@ -13,7 +13,8 @@
    game running, it makes the .mp4 of it.
 
    Two things live here: one recording, and the pass that makes the .mp4 files.
-   Neither blocks, except jw_game_recorder_wait(). All of it belongs to the
+   Neither blocks, except jw_game_recorder_wait() and, for 2 s at most,
+   jw_recording_finisher_abandon(). All of it belongs to the
    daemon's main thread: Linux sends the parent-death signal when the thread
    that forked ends, not the process. */
 
@@ -89,7 +90,9 @@ typedef struct {
    end. Recordings that have one are left alone, whatever the settings are now. */
 bool jw_recording_next(const char *dir, const char *last, char *out, size_t size);
 
-/* Begins a pass from the first file; one under way finishes its file first. */
+/* Begins a pass from the first file; one under way finishes its file first.
+   A recording whose .mp4 wouldn't fit on the card, with room to spare for
+   saves, is left for the next pass. */
 void jw_recording_finisher_begin(jw_recording_finisher *f, const char *program,
                                  const char *dir, bool split, bool delete_source);
 /* Stands still while a game runs, and goes on where it was. */

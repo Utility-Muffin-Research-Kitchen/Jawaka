@@ -2550,9 +2550,9 @@ static int jw__write_retroarch_protected_config(FILE *fp, const char *sdroot_abs
 
         if (record_preset && !(frontend && frontend->no_recording) &&
             jw_primary_recordings_path(recordings_dir, sizeof(recordings_dir), rec_root)) {
-            /* The same primary helper feeds the daemon child environment and
-               conversion pass. A secondary-card game still records somewhere
-               VFH can discover after the conversion completes. */
+            /* The same primary helper feeds the daemon's child environment and
+               its own recordings. A secondary-card game still records somewhere
+               VFH can find it. */
             (void)jw__mkdir_p(recordings_dir, 0755);
             jw__retroarch_cfg_string(fp, "record_driver", "ffmpeg");
             jw__retroarch_cfg_string(fp, "video_record_config", record_preset);

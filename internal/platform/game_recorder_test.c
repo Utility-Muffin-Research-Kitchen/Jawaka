@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -423,6 +424,50 @@ static void test_finisher(void) {
     CHECK(exists(path), "an original that has its .mp4 is never removed later");
 }
 
+/* A file of that size that takes no room itself. */
+static void make_long(const char *dir, const char *name, long long size) {
+    char path[PATH_MAX];
+    in_dir(path, sizeof(path), dir, name);
+    int fd = open(path, O_WRONLY | O_CREAT, 0644);
+    CHECK(fd >= 0 && ftruncate(fd, (off_t)size) == 0, "%s of %lld bytes: %s", name, size,
+          strerror(errno));
+    if (fd >= 0) {
+        close(fd);
+    }
+}
+
+static void test_finisher_room(void) {
+    static const char *const files[] = { "1.mkv", "2.mkv", "3.mkv", NULL };
+    const long long gb = 1000LL * 1000 * 1000;
+    char dir[PATH_MAX], path[PATH_MAX];
+    struct statvfs vfs;
+    jw_recording_finisher f;
+    memset(&f, 0, sizeof(f));
+    make_folder(dir, sizeof(dir), "room", files);
+    CHECK(statvfs(dir, &vfs) == 0, "statvfs");
+    long long room = (long long)vfs.f_bavail * (long long)vfs.f_frsize;
+    make_long(dir, "1.mkv", room + gb);
+    /* It would fit, with less than the reserve left for saves. */
+    make_long(dir, "2.mkv", room - 32 * 1000 * 1000);
+
+    jw_recording_finisher_begin(&f, g_self, dir, false, true);
+    run_finisher(&f, 5000);
+    CHECK(!f.wanted && f.pid == 0, "the pass ends");
+    expect_log(dir, "3.mkv delete;");
+    in_dir(path, sizeof(path), dir, "1.mkv");
+    CHECK(exists(path), "a recording without room for its .mp4 stays");
+
+    /* What a pass that was broken off left behind goes first, whole or split. */
+    in_dir(path, sizeof(path), dir, "log");
+    unlink(path);
+    make_long(dir, "1.mp4.part", 2 * gb);
+    make_long(dir, "2-part1.mp4.part", gb);
+    make_long(dir, "2-part2.mp4.part", gb);
+    jw_recording_finisher_begin(&f, g_self, dir, false, false);
+    run_finisher(&f, 5000);
+    expect_log(dir, "1.mkv;2.mkv;");
+}
+
 static void test_finisher_holds(void) {
     static const char *const files[] = { "1.mkv", "2.mkv", NULL };
     char dir[PATH_MAX], path[PATH_MAX];
@@ -496,6 +541,7 @@ int main(int argc, char **argv) {
     test_parent_death();
     test_next();
     test_finisher();
+    test_finisher_room();
     test_finisher_holds();
     if (g_failures) {
         fprintf(stderr, "game-recorder-test: %d failure(s) in %s\n", g_failures, g_dir);
