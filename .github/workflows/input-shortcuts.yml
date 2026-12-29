@@ -9,6 +9,9 @@ name: Input shortcuts
 # It builds in both platform shapes, because the migration only compiles under
 # -DPLATFORM_MLP1 and the default host build would never reach it.
 #
+# game-recorder-test drives the recording shortcut's half of leaf-recorder with
+# a stand-in, so it needs neither the recorder nor a device.
+#
 # shortcut-dispatch-check is a shallow direct-call guard over the dispatch
 # functions; it does not follow the call graph. See the script header.
 #
@@ -34,6 +37,7 @@ jobs:
       - run: make retroarch-config-test
       - run: make shader-catalog-test shader-picker-test shader-menu-contract-test retroarch-command-test
       - run: make shortcut-dispatch-check
+      - run: make game-recorder-test
       - run: make menu-escape-test jawaka-input-proxy-chord-test
       - run: build/bin/input-proxy-chord-test
       - run: make xylem-input-tests

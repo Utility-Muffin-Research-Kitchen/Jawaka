@@ -135,6 +135,39 @@ static void english_wording(void) {
     expect_text(JW_OSD_BOOT_RESUME, 0, "Resuming your game", "");
 }
 
+/* Game recording. The one at the start is short, since it is in the clip. */
+static void recording_notices(void) {
+    static const struct {
+        jw_osd_game_stage stage;
+        const char *name, *title, *action;
+    } want[] = {
+        { JW_OSD_RECORDING_STARTED, "recording-started", "Recording", "" },
+        { JW_OSD_RECORDING_SAVED, "recording-saved", "Recording saved",
+          "The MP4 is made after the game" },
+        { JW_OSD_RECORDING_CARD_FULL, "recording-card-full", "Recording saved",
+          "It stopped: your SD card is full" },
+        { JW_OSD_RECORDING_BROKEN_OFF, "recording-broken-off", "The recording broke off",
+          "What it had is saved" },
+        { JW_OSD_RECORDING_NO_ROOM, "recording-no-room", "Can't record",
+          "Your SD card is full" },
+        { JW_OSD_RECORDING_NO_ENCODER, "recording-no-encoder", "Can't record",
+          "This needs a newer xylem" },
+        { JW_OSD_RECORDING_FAILED, "recording-failed", "Can't record",
+          "Something went wrong" },
+    };
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+        char json[128];
+        snprintf(json, sizeof(json), "{\"type\":\"show-game-launch\",\"stage\":\"%s\"}",
+                 want[i].name);
+        expect_valid(json, want[i].stage, 0, 0);
+        expect_text(want[i].stage, 0, want[i].title, want[i].action);
+        assert(JW_OSD_GAME_STAGE_IS_TRANSIENT(want[i].stage));
+        assert(JW_OSD_GAME_STAGE_MS(want[i].stage) ==
+               (i == 0 ? JW_OSD_RECORDING_STARTED_MS : JW_OSD_GAME_TRANSIENT_MS));
+    }
+    expect_invalid("{\"type\":\"show-game-launch\",\"stage\":\"recording-saved\",\"pending_items\":0}");
+}
+
 /* xylem's notices: the battery's charge rides in pending_items, 0 to 100;
    the Wi-Fi ones carry nothing. All dismiss themselves. */
 static void xylem_notices(void) {
@@ -211,6 +244,7 @@ static void translated_wording(const char *root) {
 int main(void) {
     parser();
     english_wording();
+    recording_notices();
     xylem_notices();
     char root[] = "/tmp/jw-osd-game-launch-XXXXXX";
     assert(mkdtemp(root));

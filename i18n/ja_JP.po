@@ -640,6 +640,10 @@ msgstr "ADB は利用できません"
 msgid "Black Frame Insertion doesn't work with a TV on"
 msgstr ""
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "Can't record"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Color Temperature"
 msgstr ""
@@ -668,12 +672,28 @@ msgstr "HDMI 出力"
 msgid "HDMI output change failed"
 msgstr "HDMI 出力の変更に失敗しました"
 
+#: cmd/jawaka-osd/game_launch.c
+msgid "It stopped: your SD card is full"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Neutral"
 msgstr ""
 
 #: internal/settings/settings.c
 msgid "Not on a TV"
+msgstr ""
+
+#: internal/settings/settings.c
+msgid "Recording Hotkey"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Recording saved"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Something went wrong"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -686,6 +706,18 @@ msgstr ""
 
 #: cmd/jawakad/main.c
 msgid "TV connected. If the game runs slowly, restart it."
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "The MP4 is made after the game"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "The recording broke off"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "This needs a newer xylem"
 msgstr ""
 
 #: internal/settings/settings.c
@@ -5454,6 +5486,14 @@ msgstr ""
 #: internal/settings/settings.c
 msgid "Update status unavailable"
 msgstr "更新状態を取得できません"
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "What it had is saved"
+msgstr ""
+
+#: cmd/jawaka-osd/game_launch.c
+msgid "Your SD card is full"
+msgstr ""
 
 #: internal/update/update.c
 msgid "xylem %s is available"

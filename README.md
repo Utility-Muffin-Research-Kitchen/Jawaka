@@ -150,11 +150,11 @@ Q           desktop-only daemon shutdown
 On xylem boards, Jawaka reads the built-in pad through its platform input proxy
 and exposes it to clients as the virtual `Leaf Gamepad`.
 
-### In-game shortcuts (MLP1)
+### In-game shortcuts
 
 Leaf's in-game actions are Menu chords. **Menu is the modifier and is fixed**;
-the second button is the user's, set in **Settings -> Controls & Feedback ->
-In-game Shortcuts**, which also offers Disabled.
+the second button is the user's, set in **Settings -> Hotkeys & Rumble ->
+Hotkeys**, which also offers Disabled.
 
 | Action | Default |
 | --- | --- |
@@ -179,6 +179,23 @@ collide, Leaf wins** -- but only when its handler actually claims the chord. An
 unbound, disabled, or contextually unavailable action forwards the whole chord to
 RetroArch unchanged, so a declined screenshot still reaches whatever the user
 bound there.
+
+### Game recording
+
+Recording is off until **Settings -> Hotkeys & Rumble ->
+Hotkeys -> Recording** turns it on. Menu + R1
+then starts and ends a recording in RetroArch, the standalone emulators, ports
+and PICO-8. `jawakad` runs `bin/leaf-recorder` from the platform folder (its own
+repo; Leaf stages it), which records the screen and the game's sound into
+`Recordings/<game>-<date>-<time>.mkv`.
+
+- Leaf's in-game menu pauses the recording. An emulator's own menu is recorded,
+  since `jawakad` can't tell it from the game.
+- Leaving the game, the screen going off, sleep and power-off end it. Sleep and
+  power-off wait until the file is whole.
+- The `.mp4` files are made once no game runs, one at a time, and wait again
+  when you start one. `internal/platform/game_recorder.h` has both halves, and
+  `make game-recorder-test` runs them against a stand-in recorder.
 
 ## Runtime Environment
 

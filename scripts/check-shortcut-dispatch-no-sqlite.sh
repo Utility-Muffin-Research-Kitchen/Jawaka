@@ -33,6 +33,7 @@ FUNCS=(
     jw__input_game_switcher
     jw__on_screenshot_hotkey
     jw__on_record_hotkey
+    jw__recorder_start
 )
 
 status=0
