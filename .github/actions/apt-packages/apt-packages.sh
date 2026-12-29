@@ -48,18 +48,15 @@ download() {
 	sudo timeout -k 5 "$limit" bash -c '
 		dir=$1 n=$2; shift 2
 		apt-get update "${@:1:n}" &&
-			apt-get install -y --download-only --no-install-recommends \
-				-o "Dir::Cache::archives=$dir" -o APT::Sandbox::User=root "${@:n+1}"
+			apt-get install -y --download-only -o "Dir::Cache::archives=$dir" \
+				-o APT::Sandbox::User=root "${@:n+1}"
 	' apt-packages "$dir" "${#only[@]}" "${only[@]}" "$@"
 }
 
-# The .debs are the whole set apt chose. Without package sources apt can't
-# download anything here, where nothing limits the time. The runner is thrown
-# away afterwards, so it needs no check for services to restart and no waiting
-# until every file is on the disk.
+# The .debs are the whole set apt chose, recommended packages included. Without
+# package sources apt can't download anything here, where nothing limits the time.
 install_debs() {
-	sudo env NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
-		-o APT::Sandbox::User=root -o Dpkg::Options::=--force-unsafe-io \
+	sudo apt-get install -y --no-install-recommends -o APT::Sandbox::User=root \
 		-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null "$dir"/*.deb
 }
 
