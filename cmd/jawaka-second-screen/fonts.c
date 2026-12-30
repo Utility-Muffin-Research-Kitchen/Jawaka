@@ -35,9 +35,9 @@ typedef struct {
 } jw_open_font;
 
 /* Five roles at one size each, in up to three faces: fifteen for one output
-   size. Past JW_FONTS_KEPT_MAX at the start of a picture (the output changed
-   size, and so did every role), all are closed and opened again as asked
-   for. */
+   size, and a few more where a button's text is made smaller to fit. Past
+   JW_FONTS_KEPT_MAX at the start of a picture (the output changed size, and
+   so did every role), all are closed and opened again as asked for. */
 #define JW_FONTS_OPEN_MAX 48
 #define JW_FONTS_KEPT_MAX 24
 

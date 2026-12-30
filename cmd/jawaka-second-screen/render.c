@@ -42,6 +42,8 @@ typedef struct {
     int clock_px;
     int hint_px;       /* the hints' labels */
     int button_px;     /* the hints' buttons */
+    int least_px;      /* text made smaller to fit stops here: the smallest
+                          text of the smallest setting */
     int icon;          /* a status icon's box */
     int radius;        /* the art's corners */
     int shadow;        /* how far the art's shadow reaches */
@@ -110,6 +112,7 @@ static void jw__metrics_for(int w, int h, jw_metrics *metrics) {
     metrics->clock_px = jw__scaled(scale, base * 5.0);
     metrics->hint_px = jw__scaled(scale, base * 0.9);
     metrics->button_px = jw__scaled(scale, base * 0.75);
+    metrics->least_px = jw__scaled(scale, 2.0 * 12 * 0.75);
     metrics->icon = jw__scaled(scale, base * 1.4);
     metrics->radius = jw__scaled(scale, 14);
     metrics->shadow = jw__scaled(scale, 28);
@@ -588,6 +591,18 @@ static void jw__synopsis_paint(uint32_t *pixels, int w, int h, uint64_t scroll_m
     }
 }
 
+/* The size to draw `text` at so that it fits `max_w`: `px` where it does,
+   else smaller, though never below `min_px`: what is still too wide there is
+   for the caller to cut. Width follows size closely, so this opens a font or
+   two and not every size on the way down. */
+static int jw__px_to_fit(const char *text, int px, int min_px, bool bold, int max_w) {
+    int w = jw__measure(jw_second_font(text, px, bold), text);
+    if (w <= max_w) return px;
+    int fit = px * max_w / w;
+    while (fit > min_px && jw__measure(jw_second_font(text, fit, bold), text) > max_w) fit--;
+    return fit > min_px ? fit : min_px;
+}
+
 /* A game: its art on the left with what a tap does under it, and beside it
    its name, its lines, its rating, its facts and what it is about. The
    left side is JW_SECOND_SCENE_ART_PERCENT of the width, which is where
@@ -602,13 +617,19 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
     uint32_t dim = jw_second_paint_mix(scene->colors.background, scene->colors.muted, 110);
     s_layout.detail = true;
 
-    /* The button under the art. */
+    /* The button under the art. A translation can be much longer than the
+       English, so its text gets smaller before it is cut; the button is as
+       tall either way. */
     char action[JW_SECOND_SCENE_SHORT_MAX + 4];
     TTF_Font *action_font =
         scene->action[0] ? jw_second_font(scene->action, metrics->body_px, true) : NULL;
     int pill_w = 0, pill_h = 0, action_w = 0;
     if (action_font) {
         pill_h = TTF_FontHeight(action_font) + metrics->gap * 3 / 4;
+        int px = jw__px_to_fit(scene->action, metrics->body_px, metrics->least_px, true,
+                               box_w - pill_h);
+        TTF_Font *smaller = jw_second_font(scene->action, px, true);
+        if (smaller) action_font = smaller;
         action_w = jw_osd_fit_text(scene->action, box_w - pill_h, jw__measure, action_font,
                                    action, sizeof(action));
         /* Wide enough to look like something to press. */

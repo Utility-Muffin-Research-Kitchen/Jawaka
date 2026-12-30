@@ -698,6 +698,35 @@ static long count_right(const uint32_t *picture, int w, int h, uint32_t rgb) {
     return count;
 }
 
+/* A long translation on the button is drawn smaller, not cut: its last letter
+   shows, or two texts that differ only there would make the same picture. The
+   button keeps its height. One too long at any size is cut inside it. */
+static void check_long_action(int w, int h) {
+    const char *cover = write_png("long-action.png", 600, 840, art_flat);
+    jw_second_scene scene = detail(&kNight, cover);
+    free(draw("long-action-english", &scene, 0, w, h));
+    int height = jw_second_screen_render_layout()->action_h;
+
+    snprintf(scene.action, sizeof(scene.action), "Toucher pour lancer");
+    uint32_t *whole = draw("long-action", &scene, 0, w, h);
+    assert(jw_second_screen_render_layout()->action_h == height);
+    snprintf(scene.action, sizeof(scene.action), "Toucher pour lancex");
+    uint32_t *other = draw("long-action-other", &scene, 0, w, h);
+    assert(!same_picture(whole, other, w, h));
+    free(whole);
+    free(other);
+
+    snprintf(scene.action, sizeof(scene.action), "Toucher ici avec un doigt pour lancer le jeu");
+    whole = draw("long-action-cut", &scene, 0, w, h);
+    assert(jw_second_screen_render_layout()->action_h == height);
+    snprintf(scene.action, sizeof(scene.action), "Toucher ici avec un doigt pour lancer le jex");
+    other = draw("long-action-cut-other", &scene, 0, w, h);
+    assert(same_picture(whole, other, w, h));
+    free(whole);
+    free(other);
+    remove(cover);
+}
+
 /* A game: its art on the left with the button under it, everything to read
    on the right. `six_facts` where the panel must hold a whole table. */
 static void check_detail(int w, int h, bool six_facts) {
@@ -1262,6 +1291,8 @@ int main(void) {
     check_detail(1024, 768, true);
     check_detail(960, 720, true);
     check_detail(720, 960, false);
+    check_long_action(1024, 768);
+    check_long_action(960, 720);
     char cjk_face[1024];
     struct stat cjk_stat;
     snprintf(cjk_face, sizeof(cjk_face), "%s/fonts/SourceHanSansCN/SourceHanSansCN-Regular.otf",
@@ -1278,8 +1309,17 @@ int main(void) {
     jw_second_screen_render_shutdown();
     check_game(1024, 768);
     check_detail(1024, 768, false);
+    check_long_action(1024, 768);
+    check_long_action(960, 720);
     check_status(1024, 768);
     check_status(720, 960);
+    /* The widest of the fonts to choose from. */
+    setenv("CAT_FONT_PATH", "fonts/SpaceGrotesk/SpaceGrotesk-Regular.ttf", 1);
+    s_dump_tag = "wide-font-";
+    jw_second_screen_render_shutdown();
+    check_long_action(1024, 768);
+    check_long_action(960, 720);
+    unsetenv("CAT_FONT_PATH");
     unsetenv("CAT_FONT_BUMP");
 
     jw_second_screen_render_shutdown();
