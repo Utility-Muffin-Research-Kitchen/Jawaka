@@ -4919,11 +4919,11 @@ msgstr "Adoucit les couleurs conçues pour l’écran LCD de la Game Boy Advance
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to open"
-msgstr "Cliquer pour ouvrir"
+msgstr "Toucher pour ouvrir"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to play"
-msgstr "Cliquer pour lancer"
+msgstr "Toucher pour lancer"
 
 #: internal/settings/settings.c
 msgid "Test Sound"
