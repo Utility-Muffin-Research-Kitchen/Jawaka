@@ -11,6 +11,8 @@
 #define JW_XYLEM_ASOUND_CARDS t_path("cards")
 #define JW_XYLEM_SND_DIR t_path("snd")
 #define JW_XYLEM_TV_AUDIO_FILE t_path("hdmi-audio")
+#define JW_XYLEM_PULSE_SOCKET t_path("native")
+#define JW_XYLEM_USB_BACK_MS 300LL
 #include "internal/platform/xylem_bt_audio.c"
 #include "internal/platform/device_mlp1_xylem.c"
 
@@ -115,6 +117,66 @@ static void own_sink_again(void) {
     CHECK(events & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
     CHECK(strcmp(t_read("default"), BOARD "\n") == 0);
     CHECK(jw_mlp1_xylem_audio_retry() == 0);
+
+    /* PulseAudio starts again with the speaker chosen and the card in, and has
+       kept the card's sink as its default: the board's, at Leaf's level. */
+    t_write("native", "");
+    CHECK(jw_mlp1_xylem_audio_retry() == 0);   /* the first it sees is no new one */
+    t_write("cards", USB_CARD);
+    guest_sinks("3\t" USB);
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_USB);
+    CHECK(jw_mlp1_xylem_route_audio(JW_PLATFORM_AUDIO_OUTPUT_SPEAKER) == 0);
+    jw_mlp1_xylem_level_set(25);
+    t_write("default", USB "\n");
+    t_write("native2", "");
+    CHECK(rename(t_path("native2"), t_path("native")) == 0);
+    CHECK(jw_mlp1_xylem_audio_retry() & JW_PLATFORM_AUDIO_EVENT_OUTPUT_CHANGED);
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+    CHECK(strcmp(t_read("default"), BOARD "\n") == 0 && t_has("level." BOARD, "25"));
+    t_write("cards", "");
+    guest_sinks(NULL);
+    CHECK(jw_mlp1_xylem_audio_tick() == 0 || strcmp(t_read("default"), BOARD "\n") == 0);
+}
+
+#define AMP(state) (strstr(t_read("amixer.log"), "Internal Speakers Switch " state) != NULL)
+
+/* A sleep with the USB card in, which loses its power: the speaker is silent
+   from before it until the card is back, or until it has had long enough. */
+static void speaker_quiet_after_sleep(void) {
+    unsigned events = 0;
+    t_write("cards", USB_CARD);
+    guest_sinks("3\t" USB);
+    TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_USB);
+    for (int back = 1; back >= 0; back--) {
+        t_write("amixer.log", "");
+        jw__xylem_hold_speaker();
+        CHECK(AMP("off"));
+        /* Longer than the wait after a wake: only the wake starts that. */
+        t_nap(JW_XYLEM_USB_BACK_MS + 50);
+        CHECK(!AMP("on"));
+        jw__xylem_hold_speaker_awake();
+        CHECK(jw_mlp1_xylem_audio_tick() == 0);   /* the card isn't gone yet */
+        t_write("cards", "");
+        guest_sinks(NULL);
+        jw_mlp1_xylem_audio_reconcile("test");
+        TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+        CHECK(strcmp(t_read("default"), BOARD "\n") == 0 && !AMP("on"));
+        if (back) {
+            t_write("cards", USB_CARD);
+            guest_sinks("3\t" USB);
+            TICK_UNTIL(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_USB);
+            t_nap(JW_XYLEM_USB_BACK_MS + 50);
+            CHECK(jw_mlp1_xylem_audio_tick() == 0 && !AMP("on"));
+        }
+    }
+    TICK_UNTIL(AMP("on"));
+    CHECK(jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_SPEAKER);
+
+    /* Without it: a sleep on the speaker leaves the speaker alone. */
+    t_write("amixer.log", "");
+    jw__xylem_hold_speaker();
+    jw__xylem_hold_speaker_awake();
+    CHECK(jw_mlp1_xylem_audio_tick() == 0 && !AMP("off"));
 }
 
 #define OUTPUT(o) (jw_mlp1_xylem_audio_output() == JW_PLATFORM_AUDIO_OUTPUT_##o)
@@ -389,6 +451,7 @@ int main(void) {
     CHECK(jw_mlp1_xylem_sink_open());
 
     own_sink_again();
+    speaker_quiet_after_sleep();
     tv(feed, untold);
 
     jw_mlp1_xylem_shutdown();
