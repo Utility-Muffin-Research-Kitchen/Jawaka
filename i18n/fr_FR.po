@@ -1,4 +1,4 @@
-# French -- contributed by RobinC (Discord), 2026-09-16, updated 2026-11-10.
+# French -- contributed by RobinC (Discord), 2026-09-16, updated 2026-12-30.
 # Machine translation checked by a human. Entries for strings that no longer
 # exist in the code were dropped on import; the rest is RobinC's file as sent,
 # apart from typos, spacing, paragraph breaks and three mislabeled rows fixed
@@ -9,6 +9,10 @@
 # is spelled RetroArch. RobinC's answers there (2026-11-19) are in too: a save
 # slot is "Emplacement", an SD card slot is "Port". "Slot" alone is a box of the
 # 5-Game Mode PIN, so it is "Case".
+# The 2026-12-30 update (Jawaka#368) completes the file again. On its import
+# typos in five strings are fixed, apostrophes match the rest of the file, and
+# "xylem releases response was not a JSON array" is added after its Leaf twin
+# (not from RobinC).
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
@@ -629,7 +633,7 @@ msgstr "Une grille LCD plus légère, aux contours plus doux."
 
 #: cmd/jawakad/main.c
 msgid "A restart or power off is already in progress"
-msgstr ""
+msgstr "Un redémarrage ou un arrêt sont déjà en cours"
 
 #: cmd/jawaka-launcher/main.c
 msgid ""
@@ -687,11 +691,11 @@ msgstr "ADB indisponible"
 
 #: internal/settings/settings.c
 msgid "Black Frame Insertion doesn't work with a TV on"
-msgstr ""
+msgstr "Le BFI ne fonctionne pas avec une TV"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Can't record"
-msgstr ""
+msgstr "Impossible d’enregistrer"
 
 #: internal/settings/settings.c
 msgid "Color Temperature"
@@ -723,7 +727,7 @@ msgstr "Échec du changement de sortie HDMI"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "It stopped: your SD card is full"
-msgstr ""
+msgstr "Stop : votre carte SD est pleine"
 
 #: internal/settings/settings.c
 msgid "Neutral"
@@ -731,43 +735,43 @@ msgstr "Neutre"
 
 #: internal/settings/settings.c
 msgid "Not on a TV"
-msgstr ""
+msgstr "Pas sur une TV"
 
 #: internal/settings/settings.c
 msgid "Recording Hotkey"
-msgstr ""
+msgstr "Raccourci d’enregistrement"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Recording saved"
-msgstr ""
+msgstr "Enregistrement sauvegardé"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Something went wrong"
-msgstr ""
+msgstr "Une erreur s’est produite"
 
 #: internal/settings/settings.c
 msgid "TV"
-msgstr ""
+msgstr "TV"
 
 #: internal/settings/settings.c
 msgid "TV and Screen"
-msgstr ""
+msgstr "TV et écran"
 
 #: cmd/jawakad/main.c
 msgid "TV connected. If the game runs slowly, restart it."
-msgstr ""
+msgstr "TV connectée. Si le jeu tourne lentement, redémarrez-le."
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "The MP4 is made after the game"
-msgstr ""
+msgstr "Le MP4 est fait après le jeu"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "The recording broke off"
-msgstr ""
+msgstr "L’enregistrement s’est interrompu"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "This needs a newer xylem"
-msgstr ""
+msgstr "Nécessite une version de xylem plus récente"
 
 #: internal/settings/settings.c
 msgid "Turn On"
@@ -938,7 +942,7 @@ msgstr "Une vérification de carte SD est en attente. Terminez-la avant de suppr
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "An app didn't close"
-msgstr ""
+msgstr "Une application ne s’est pas fermée"
 
 #: cmd/jawaka-launcher/main.c
 msgid "An image in the theme is not a supported PNG or JPEG, or is too large."
@@ -1118,7 +1122,7 @@ msgstr "Économie d’énergie"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Battery low: %d%%"
-msgstr ""
+msgstr "Batterie faible : %d%%"
 
 #: internal/update/update.c
 msgid "Battery must be at least %d%% or charging"
@@ -1388,7 +1392,7 @@ msgstr "Impossible de récupérer le manifeste de version"
 
 #: internal/update/update.c
 msgid "Cannot fetch xylem releases"
-msgstr ""
+msgstr "Impossible de récupérer les versions de xylem"
 
 #: internal/settings/settings.c
 msgid "Cannot load releases"
@@ -1396,7 +1400,7 @@ msgstr "Impossible de charger les versions"
 
 #: internal/update/update.c
 msgid "Cannot move update download into place"
-msgstr ""
+msgstr "Impossible de déplacer le téléchargement de la mise à jour vers son emplacement"
 
 #: internal/update/update.c
 msgid "Cannot prepare update download directory"
@@ -1575,15 +1579,15 @@ msgstr "Échec de la connexion\n"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer"
-msgstr ""
+msgstr "Connecter à un ordinateur"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Connect to a computer?\n\nLeaf closes and restarts as a USB drive, so you can copy games to your cards from a computer. When you're done, eject the drive there, then press any button to come back to Leaf."
-msgstr ""
+msgstr "Connecter à un ordinateur ?\n\nLeaf se ferme et redémarre en tant que périphérique de stockage USB, ce qui vous permet de copier des jeux sur vos cartes depuis un ordinateur. Une fois l’opération terminée, éjectez le périphérique, puis appuyez sur n’importe quel bouton pour revenir à Leaf."
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Connect to power"
-msgstr ""
+msgstr "Connecter à l’alimentation"
 
 #: internal/settings/storage_ui.c
 msgid "Connect to power or charge the battery to at least 30 percent and try again."
@@ -1779,7 +1783,7 @@ msgstr "Impossible de charger les jeux masqués."
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't restart as a USB drive"
-msgstr ""
+msgstr "Impossible de redémarrer en tant que périphérique USB"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Couldn't resume: Hardcore mode doesn't allow loading a save."
@@ -2383,7 +2387,7 @@ msgstr "Onglets de l’accueil"
 
 #: internal/settings/settings.c
 msgid "Host key"
-msgstr ""
+msgstr "Clef hôte"
 
 #: internal/settings/settings.c
 msgid "Hotkey"
@@ -2521,7 +2525,7 @@ msgstr "Il s’agit d’un filtre de mise à l’échelle, pas d’une simulatio
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "It may not have saved everything. Leaf is waiting for it."
-msgstr ""
+msgstr "Tout n’a peut-être pas été enregistré. Leaf reste en attente."
 
 #: internal/scrape/scrape_catalog.c
 msgid "Italy"
@@ -2624,7 +2628,7 @@ msgstr "Dernière partie"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Last played %s"
-msgstr ""
+msgstr "Dernière partie %s"
 
 #: internal/settings/settings.c
 msgid "Last update: %s"
@@ -3244,11 +3248,11 @@ msgstr "Activé (%d fps)"
 
 #: internal/settings/settings.c
 msgid "On, no keys: copy authorized_keys to LEAF"
-msgstr ""
+msgstr "Activé, pas de clefs : copiez authorized_keys dans LEAF"
 
 #: internal/settings/settings.c
 msgid "On, not running"
-msgstr ""
+msgstr "Activé, non lancé"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Open"
@@ -3480,7 +3484,7 @@ msgstr "Jouer directement"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Play time"
-msgstr ""
+msgstr "Temps de jeu"
 
 #: internal/launcher/system_names.c
 msgid "PlayStation"
@@ -3492,7 +3496,7 @@ msgstr "PlayStation Portable"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Played for %s"
-msgstr ""
+msgstr "Joué durant %s"
 
 #: internal/settings/settings.c
 msgid "Playing test sound…"
@@ -3779,7 +3783,7 @@ msgstr "Tout remplacer"
 
 #: internal/settings/settings.c
 msgid "Request failed"
-msgstr "Échec de la requête"
+msgstr "Échec de la demande"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Requires Leaf v%s"
@@ -4049,7 +4053,7 @@ msgstr "SG-1000"
 
 #: internal/settings/settings.c
 msgid "SSH"
-msgstr ""
+msgstr "SSH"
 
 #: internal/settings/settings.c
 msgid "Safely unmount the secondary SD card?"
@@ -4553,7 +4557,7 @@ msgstr "Éteindre ?"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Shutdown paused"
-msgstr ""
+msgstr "Arrêt suspendu"
 
 #: internal/settings/settings.c
 msgid "Sign-out failed - account unchanged"
@@ -4653,7 +4657,7 @@ msgstr "Certaines versions n’ont pas pu être chargées"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Something is still saving to your SD card. Leaf will keep trying."
-msgstr ""
+msgstr "Une sauvegarde est en cours sur votre carte SD. Leaf continuera d’essayer."
 
 #: internal/scrape/scrape_catalog.c
 msgid "Spain"
@@ -4915,11 +4919,11 @@ msgstr "Adoucit les couleurs conçues pour l’écran LCD de la Game Boy Advance
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to open"
-msgstr ""
+msgstr "Cliquer pour ouvrir"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Tap to play"
-msgstr ""
+msgstr "Cliquer pour lancer"
 
 #: internal/settings/settings.c
 msgid "Test Sound"
@@ -5229,7 +5233,7 @@ msgstr "Essayer Splore à nouveau"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Try again in Settings"
-msgstr ""
+msgstr "Réessayer dans Paramètres"
 
 #: internal/launcher/system_names.c
 msgid "TurboGrafx-16"
@@ -5261,7 +5265,7 @@ msgstr "Activation du Wi-Fi…"
 
 #: cmd/jawaka-osd/osd_screen.c
 msgid "Turning off"
-msgstr ""
+msgstr "Extinction"
 
 #: cmd/jawaka-launcher/main.c
 msgid "Type to search"
@@ -5309,7 +5313,7 @@ msgstr "États-Unis"
 
 #: internal/settings/settings.c
 msgid "USB cable"
-msgstr ""
+msgstr "Câble USB"
 
 #: internal/settings/timezones.c
 msgid "UTC"
@@ -5547,11 +5551,11 @@ msgstr "État de la mise à jour indisponible"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "What it had is saved"
-msgstr ""
+msgstr "Ce qu’il contenait est préservé"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Your SD card is full"
-msgstr ""
+msgstr "Votre carte SD est pleine"
 
 #: internal/update/update.c
 msgid "xylem %s is available"
@@ -5735,7 +5739,7 @@ msgstr "Utilisez Avancé pour le modifier dans RetroArch."
 
 #: internal/settings/settings.c
 msgid "Use Both Screens"
-msgstr ""
+msgstr "Utiliser les deux écrans"
 
 #: cmd/jawakad/main.c
 msgid "Use a separate connection for ROM deletion."
@@ -5843,11 +5847,11 @@ msgstr "Wi-Fi"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Wi-Fi didn't turn off"
-msgstr ""
+msgstr "Le Wi-Fi ne s’est pas désactivé"
 
 #: cmd/jawaka-osd/game_launch.c
 msgid "Wi-Fi didn't turn on"
-msgstr ""
+msgstr "Le Wi-Fi ne s’est pas activé"
 
 #: cmd/jawakad/main.c
 msgid "Wi-Fi is not connected"
@@ -5855,11 +5859,11 @@ msgstr "Le Wi-Fi n’est pas connecté"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi off failed"
-msgstr ""
+msgstr "Échec de la désactivation du Wi-Fi"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi on failed"
-msgstr ""
+msgstr "Échec de l’activation du Wi-Fi"
 
 #: internal/settings/settings.c
 msgid "Wi-Fi unavailable on this platform"
@@ -6361,7 +6365,7 @@ msgstr "identifiant de requête invalide"
 
 #: cmd/jawakad/main.c
 msgid "invalid second-screen request"
-msgstr ""
+msgstr "demande du second écran invalide"
 
 #: internal/ipc/ipc_client.c
 msgid "invalid service id"
@@ -6373,7 +6377,7 @@ msgstr "portée du shader invalide"
 
 #: cmd/jawakad/main.c
 msgid "invalid show-notice request"
-msgstr ""
+msgstr "demande show-notice invalide"
 
 #: internal/retroarch/catalog.c
 msgid "invalid system row in RetroArch metadata"
@@ -6597,7 +6601,7 @@ msgstr "mémoire insuffisante"
 
 #: internal/scrape/ss_client.c
 msgid "out of memory while building request"
-msgstr "mémoire insuffisante lors de la création de la requête"
+msgstr "mémoire insuffisante lors de la création de la demande"
 
 #: cmd/jawakad/main.c
 msgid "overridden game launch still failed"
@@ -6717,7 +6721,7 @@ msgstr "taux de rafraîchissement indisponible sur cette plateforme"
 
 #: internal/scrape/ss_client.c
 msgid "request failed: %s"
-msgstr "échec de la requête : %s"
+msgstr "échec de la demande : %s"
 
 #: cmd/jawakad/main.c
 msgid "requested core unavailable"
@@ -6849,7 +6853,7 @@ msgstr "récupération indisponible dans cette version"
 
 #: internal/ipc/ipc_client.c
 msgid "screens change failed"
-msgstr ""
+msgstr "échec du changement d’écran"
 
 #: cmd/jawaka-launcher/main.c
 msgid "search failed"
@@ -6941,11 +6945,11 @@ msgstr "passage à 90 Hz"
 
 #: internal/platform/device_mlp1.c
 msgid "switching to both screens"
-msgstr ""
+msgstr "passage à deux écrans"
 
 #: internal/platform/device_mlp1.c
 msgid "switching to one screen"
-msgstr ""
+msgstr "passage à un écran"
 
 #: cmd/jawakad/main.c
 msgid "sync check could not safely proceed"
@@ -7133,7 +7137,7 @@ msgstr "volume : %d%%"
 
 #: internal/update/update.c
 msgid "xylem releases response was not a JSON array"
-msgstr ""
+msgstr "La réponse des versions de xylem n’est pas un tableau JSON"
 
 #: internal/settings/settings.c
 msgid "yesterday"
