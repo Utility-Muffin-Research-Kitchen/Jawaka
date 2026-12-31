@@ -14935,9 +14935,11 @@ static int jw__handle_service_ctl(jw_daemon_state *state,
 /* ── The second screen (second_screen.h) ──────────────────────────────────── */
 
 /* What is in front, as the second screen sees it. A Nintendo DS game in a
-   standalone emulator draws on both screens (the OS places its two windows);
-   a libretro DS core has one window, on the first screen, like any other
-   game. The in-game menu changes nothing: it is drawn over the game. */
+   standalone emulator draws on both screens (the OS places its two windows)
+   and doesn't ask for the second: this rule goes once those emulators do. Any
+   other program asks (second-screen-acquire). A libretro DS core has one
+   window, on the first screen, like any other game. The in-game menu changes
+   nothing: it is drawn over the game. */
 static jw_second_foreground jw__second_screen_foreground(const jw_daemon_state *state) {
     if (jw__has_standalone_session(state) &&
         strcmp(state->retroarch_session.system, "NDS") == 0) {
@@ -14979,7 +14981,9 @@ static void jw__second_screen_look(jw_daemon_state *state) {
         second->lit = -1;
     } else {
         /* Back to one: the panel is nobody's again, as before there were two,
-           and from here nothing writes its backlight but the screen's blank. */
+           and from here nothing writes its backlight but the screen's blank.
+           Whoever held it has lost its windows with the display. */
+        memset(&second->holders, 0, sizeof(second->holders));
         jw__second_screen_forget_scene(second);
         jw_xylem_touch_watch_shutdown(&state->touch_watch);
         jw_mlp1_xylem_second_panel(false);
@@ -15248,6 +15252,9 @@ static long long jw__second_screen_deadline_ms(const jw_daemon_state *state) {
     if (!second->offered || !second->two) {
         return -1;
     }
+    if (second->held != (jw_second_holders_count(&second->holders) > 0)) {
+        return 0;   /* a program has just taken the panel, or given it back */
+    }
     long long at = jw_osd_respawn_deadline_ms(&second->respawn);
     if (second->pid > 0 && second->ready && second->request && !second->scene_sent &&
         (at < 0 || second->next_send_ms < at)) {
@@ -15270,13 +15277,43 @@ static void jw__second_screen_touches(jw_daemon_state *state, long long now) {
     bool touched = jw_xylem_touch_watch_tick(&state->touch_watch, (uint64_t)now);
     bool standby = jw__standby_active(state);
     if (jw_xylem_touch_watch_began(&state->touch_watch)) {
-        second->touch_lit = second->lit == 1 && !standby && !second->claimed &&
+        second->touch_lit = second->lit == 1 && !standby && !second->held &&
                             second->scene_sent && second->scene_shows &&
                             jw__second_screen_foreground(state) == JW_SECOND_FG_LAUNCHER;
     }
     if (touched && !standby) {
         jw_input_proxy_mark_activity(&state->input_proxy);
     }
+}
+
+/* A program asks for the second screen, gives it back, or asks who has it
+   (internal/second_screen/holders.h). The next pass acts on it. */
+static int jw__handle_second_screen_hold(jw_daemon_state *state, jw_ipc_client *client,
+                                         const cJSON *request) {
+    jw_second_screen *second = &state->second_screen;
+    jw__second_screen_look(state);
+    jw_second_ask ask = {
+        .two = second->offered && second->two,
+        .front_child = state->child_kind != JW_CHILD_LAUNCHER && state->child_pid > 0
+                           ? state->child_pid : 0,
+        .front_has_it = jw__second_screen_foreground(state) == JW_SECOND_FG_TWO_SCREENS,
+        .now_ms = jw__monotonic_ms(),
+    };
+    pid_t peer = 0, pid = 0;
+    if (jw_ipc_client_peer_pid(client, &peer) != 0) {
+        peer = 0;   /* refused as invalid */
+    }
+    jw_second_result result = JW_SECOND_OK;
+    cJSON *reply = jw_second_holders_answer(&second->holders, &ask, peer, request,
+                                            &result, &pid);
+    const char *type = cJSON_GetObjectItemCaseSensitive(request, "type")->valuestring;
+    if (strcmp(type, "second-screen-status") != 0) {
+        const cJSON *reason = cJSON_GetObjectItemCaseSensitive(request, "reason");
+        jw_log_info("second screen: %s pid=%d (%.63s): %s", type, (int)pid,
+                    cJSON_IsString(reason) ? reason->valuestring : "-",
+                    jw_second_result_code(result));
+    }
+    return jw__reply_json(client, reply);
 }
 
 static void jw__tick_second_screen(jw_daemon_state *state) {
@@ -15291,19 +15328,17 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
         jw__second_screen_look(state);
     }
 
-    /* Another program may have the panel for itself (second_screen.h). */
-    if (now >= second->next_claim_ms) {
-        second->next_claim_ms = now + JW_SECOND_SCREEN_CLAIM_LOOK_MS;
-        char claim[512];
-        bool claimed = second->two && state->runtime_dir &&
-                       snprintf(claim, sizeof(claim), "%s/%s", state->runtime_dir,
-                                JW_SECOND_SCREEN_CLAIM_FILE) < (int)sizeof(claim) &&
-                       jw_second_screen_claim_holds(claim);
-        if (claimed != second->claimed) {
-            jw_log_info("second screen: %s", claimed ? "another program has it"
-                                                     : "nobody else has it any more");
-            second->claimed = claimed;
-        }
+    /* Another program may have the panel for itself (second_screen.h), for as
+       long as its process lives. */
+    int ended = jw_second_holders_reap(&second->holders);
+    if (ended > 0) {
+        jw_log_info("second screen: %d program(s) that had it ended", ended);
+    }
+    bool held = jw_second_holders_count(&second->holders) > 0;
+    if (held != second->held) {
+        jw_log_info("second screen: %s", held ? "another program has it"
+                                              : "nobody else has it any more");
+        second->held = held;
     }
 
     jw__second_screen_touches(state, now);
@@ -15319,7 +15354,7 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
     }
 
     jw_second_foreground fg = jw__second_screen_foreground(state);
-    if (jw_second_screen_wants_program(second->two, fg, second->claimed, shutting_down)) {
+    if (jw_second_screen_wants_program(second->two, fg, second->held, shutting_down)) {
         if (second->pid <= 0 && !state->direct_drm_active &&
             (!second->respawn.pending || jw_osd_respawn_due(&second->respawn, now))) {
             if (jw__osd_display_up()) {
@@ -15352,7 +15387,7 @@ static void jw__tick_second_screen(jw_daemon_state *state) {
 
     bool showing = second->pid > 0 && !second->stopping && second->scene_sent &&
                    second->scene_shows;
-    bool lit = jw_second_screen_wants_light(second->two, fg, second->claimed, showing,
+    bool lit = jw_second_screen_wants_light(second->two, fg, second->held, showing,
                                             jw_input_proxy_idle_ms(&state->input_proxy));
     if (second->two && second->lit != (lit ? 1 : 0)) {
         jw_mlp1_xylem_second_panel(lit);
@@ -15529,6 +15564,15 @@ static int jw__handle_message(jw_daemon_state *state, jw_ipc_client *client,
         cJSON_Delete(root);
         return valid ? jw__reply_ok(client, "second-screen", NULL)
                      : jw__reply_error(client, "invalid second-screen request");
+    }
+
+    /* xylem: a program asks for the second screen, or gives it back. */
+    if (strcmp(type->valuestring, "second-screen-acquire") == 0 ||
+        strcmp(type->valuestring, "second-screen-release") == 0 ||
+        strcmp(type->valuestring, "second-screen-status") == 0) {
+        int rc = jw__handle_second_screen_hold(state, client, root);
+        cJSON_Delete(root);
+        return rc;
     }
 
     /* xylem: the launcher saw a tap on the second screen and asks whether it

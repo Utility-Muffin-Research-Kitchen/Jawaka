@@ -315,6 +315,42 @@ reasons and age, never opaque tokens.
 Use `make suspend-inhibit-test suspend-inhibit-ipc-smoke` for native policy and
 IPC coverage.
 
+### The second screen
+
+On a board with two panels (the RG DS Plus) that runs its display on both, a
+pak, an emulator or a launch script asks the daemon for the second one, over
+the same socket: `second-screen-acquire` (with a `reason`, a short name for the
+log), `second-screen-release` and `second-screen-status`. Any answer to the
+first but `second-screen-acquired` means the program keeps to one screen; an
+`error` says why in `code` (`one-screen`, `busy`, `full`, `not-yours`,
+`invalid`), and a Leaf that doesn't know the request answers `unknown type`.
+
+While a program holds the second screen, Leaf lights the panel and leaves it
+alone. The holder is the process that asked, known from Unix peer credentials,
+so there is no token. The hold ends when the process does. Jawaka forgets the
+holders when it restarts itself, and asking again is always fine. The program
+in front goes before a companion that lives on beside it: the companion has
+the panel again when the other gives it back.
+
+A script asks for its own process and then runs the program with `exec`:
+
+```sh
+if "$UMRK_LAUNCHER_PATH/bin/jawaka-platformctl" second-screen acquire \
+    --pid $$ --reason "My emulator" >/dev/null; then
+    export SDL_VIDEO_WAYLAND_WMCLASS=two-screens
+fi
+exec ./my-emulator
+```
+
+Which panel a window goes to is xylem's part, by the window's app id:
+`two-screens` for a program with a window on each panel (each window goes to
+the output it asks to be fullscreen on, so the main one has to ask for the top
+panel), and `two-screens-bottom` for a companion on the bottom panel, which
+never takes the buttons.
+
+A Nintendo DS game in a standalone emulator still has both screens without
+asking. Use `make second-screen-daemon-test` for coverage.
+
 ### Library relocation reservations
 
 The daemon advertises `relocate-games-v1` in `hello-ok.features`. A mover first
