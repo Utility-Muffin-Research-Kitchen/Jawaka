@@ -1,5 +1,5 @@
 /* The OS's USB/ADB script; see xylem_adb.h. */
-#define _GNU_SOURCE   /* pipe2 */
+#define _GNU_SOURCE   /* pipe2, posix_spawn_file_actions_addclosefrom_np */
 
 #include "internal/platform/xylem_adb.h"
 
@@ -72,9 +72,15 @@ static bool jw__adb_run(const char *verb, bool want_stderr, int timeout_ms,
     posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_addopen(&fa, want_stderr ? STDOUT_FILENO : STDERR_FILENO,
                                      "/dev/null", O_WRONLY, 0);
+    /* `on` starts a daemon that outlives Leaf, so no file of ours stays open in
+       it: one open for writing, or deleted since, would keep the SD card busy
+       at the next shutdown. */
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34))
+    posix_spawn_file_actions_addclosefrom_np(&fa, STDERR_FILENO + 1);
+#endif
     pid_t pid = -1;
-    /* `on` starts a daemon that outlives Leaf and hands its environment to
-       every adb shell, so Leaf's own variables stay out of it. */
+    /* The daemon hands its environment to every adb shell, so Leaf's own
+       variables stay out of it. */
     char *env[] = { (char *)"PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
     int rc = posix_spawn(&pid, bin, &fa, NULL, argv, env);
     posix_spawn_file_actions_destroy(&fa);
