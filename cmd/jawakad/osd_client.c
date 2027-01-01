@@ -16,6 +16,7 @@ int jw_osd_client_show_level(const jw_osd_client *client, long long *exit_deadli
         (strcmp(type, "show-volume") != 0 && strcmp(type, "show-brightness") != 0)) {
         return -1;
     }
+    if (client->display_taken) return 0;
     char request[96];
     snprintf(request, sizeof(request), "{\"type\":\"%s\",\"percent\":%d}", type, percent);
     for (int attempt = 0; attempt < 2; attempt++) {

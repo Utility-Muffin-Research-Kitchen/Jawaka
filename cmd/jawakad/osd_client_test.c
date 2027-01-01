@@ -183,6 +183,25 @@ static void request_shapes(void) {
     assert(osd.calls == 2);
 }
 
+/* A standalone game that drives the display itself has the compositor stopped:
+   nothing is asked of the OSD, and that is no failure. Any other game, a
+   standalone emulator's window included, gets the level. */
+static void level_needs_the_compositor(void) {
+    static const char *const types[] = { "show-volume", "show-brightness" };
+    for (int i = 0; i < 2; i++) {
+        fake_osd osd = { .now = 1000 };
+        jw_osd_client client = client_for(&osd);
+        long long deadline = 1;
+        client.display_taken = true;
+        assert(jw_osd_client_show_level(&client, &deadline, types[i], 40, 100) == 0);
+        assert(osd.calls == 0 && deadline == 0);
+
+        client.display_taken = false;
+        assert(jw_osd_client_show_level(&client, &deadline, types[i], 40, 100) == 0);
+        assert(osd.calls == 1 && osd.last_show && strstr(osd.last, types[i]));
+    }
+}
+
 int main(void) {
     confirm_inside_window();
     expiry_boundary_rearms();
@@ -193,6 +212,7 @@ int main(void) {
         replacement_disarms((replacement)how, true);
     }
     request_shapes();
+    level_needs_the_compositor();
     puts("PASS osd-client-test");
     return 0;
 }
