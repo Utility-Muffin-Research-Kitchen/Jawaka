@@ -7967,7 +7967,8 @@ static int jw__osd_show_brightness(jw_daemon_state *state, int percent) {
     }
     jw_osd_client client = jw__osd_client(state);
     if (jw_osd_client_show_level(&client, &state->pico8_exit_confirm_until_ms,
-                                 "show-brightness", percent, 30000) != 0) {
+                                 "show-brightness", percent,
+                                 JW_OSD_CLIENT_LEVEL_TIMEOUT_MS) != 0) {
         jw_log_warn("osd brightness request failed");
         return -1;
     }
@@ -8365,7 +8366,8 @@ static int jw__osd_show_volume(jw_daemon_state *state, int percent) {
     }
     jw_osd_client client = jw__osd_client(state);
     if (jw_osd_client_show_level(&client, &state->pico8_exit_confirm_until_ms,
-                                 "show-volume", percent, 30000) != 0) {
+                                 "show-volume", percent,
+                                 JW_OSD_CLIENT_LEVEL_TIMEOUT_MS) != 0) {
         jw_log_warn("osd volume request failed");
         return -1;
     }

@@ -175,8 +175,8 @@ static void request_shapes(void) {
 
     /* Levels keep their single retry. */
     osd = (fake_osd){ .results = { -1, 0 }, .result_count = 2 };
-    assert(jw_osd_client_show_level(&client, &deadline, "show-volume", 55, 30000) == 0);
-    assert(osd.calls == 2 && osd.last_timeout == 30000);
+    assert(jw_osd_client_show_level(&client, &deadline, "show-volume", 55, JW_OSD_CLIENT_LEVEL_TIMEOUT_MS) == 0);
+    assert(osd.calls == 2 && osd.last_timeout == JW_OSD_CLIENT_LEVEL_TIMEOUT_MS);
     assert(strcmp(osd.last, "{\"type\":\"show-volume\",\"percent\":55}") == 0);
     osd = (fake_osd){ .results = { -1, -1, 0 }, .result_count = 3 };
     assert(jw_osd_client_show_level(&client, &deadline, "show-brightness", 5, 100) != 0);
@@ -184,8 +184,8 @@ static void request_shapes(void) {
 }
 
 /* A standalone game that drives the display itself has the compositor stopped:
-   nothing is asked of the OSD, and that is no failure. Any other game, a
-   standalone emulator's window included, gets the level. */
+   nothing is asked of the OSD, and that is no failure. With the compositor
+   there, the level is asked for. */
 static void level_needs_the_compositor(void) {
     static const char *const types[] = { "show-volume", "show-brightness" };
     for (int i = 0; i < 2; i++) {

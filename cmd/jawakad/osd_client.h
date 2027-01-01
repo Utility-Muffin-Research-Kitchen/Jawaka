@@ -12,6 +12,11 @@
 
 /* A visual hint must never extend a service's LIFE-1 acknowledgement budget. */
 #define JW_OSD_CLIENT_BANNER_TIMEOUT_MS 100
+/* For each of a level's two attempts. The daemon waits here on a hotkey press,
+   and Menu and the end of a game wait with it, so an OSD that hangs costs a
+   level, not the way out of the game. One that has to start first takes
+   about 15 ms. */
+#define JW_OSD_CLIENT_LEVEL_TIMEOUT_MS 1000
 
 typedef struct {
     void *ctx;
