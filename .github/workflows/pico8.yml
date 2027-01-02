@@ -27,3 +27,4 @@ jobs:
       - run: make osd-layout-test
       - run: make osd-client-test
       - run: make osd-respawn-test
+      - run: make launcher-start-test
