@@ -7919,6 +7919,7 @@ static jw_osd_client jw__osd_client(jw_daemon_state *state) {
         .now_ms = jw__osd_now_ms,
         .sleep_ms = jw__osd_sleep_ms,
         .discard_osd = jw__osd_discard,
+        .display_taken = state && state->direct_drm_active,
     };
 }
 
@@ -7966,7 +7967,8 @@ static int jw__osd_show_brightness(jw_daemon_state *state, int percent) {
     }
     jw_osd_client client = jw__osd_client(state);
     if (jw_osd_client_show_level(&client, &state->pico8_exit_confirm_until_ms,
-                                 "show-brightness", percent, 30000) != 0) {
+                                 "show-brightness", percent,
+                                 JW_OSD_CLIENT_LEVEL_TIMEOUT_MS) != 0) {
         jw_log_warn("osd brightness request failed");
         return -1;
     }
@@ -8364,7 +8366,8 @@ static int jw__osd_show_volume(jw_daemon_state *state, int percent) {
     }
     jw_osd_client client = jw__osd_client(state);
     if (jw_osd_client_show_level(&client, &state->pico8_exit_confirm_until_ms,
-                                 "show-volume", percent, 30000) != 0) {
+                                 "show-volume", percent,
+                                 JW_OSD_CLIENT_LEVEL_TIMEOUT_MS) != 0) {
         jw_log_warn("osd volume request failed");
         return -1;
     }
@@ -8396,12 +8399,7 @@ static void jw__input_volume_delta(void *userdata, int delta_percent) {
         state->cached_volume_percent = resolved;
         jw__persist_volume(state, resolved);
         jw__notify_launcher_levels(state);
-        /* No OSD over a kmsdrm standalone emulator: the Wayland overlay can
-           only steal one stray frame from the emulator's page flips. The
-           audible change is the feedback. */
-        if (!jw__has_standalone_session(state)) {
-            jw__osd_show_volume(state, resolved);
-        }
+        jw__osd_show_volume(state, resolved);
         jw_log_info("volume hotkey delta=%d value=%d", delta_percent, resolved);
     } else {
         jw_log_warn("volume hotkey failed: %s", result.message);
@@ -8422,8 +8420,7 @@ static void jw__input_brightness_delta(void *userdata, int delta_percent) {
                     : 50;
 
     jw_platform_result result;
-    bool show_osd = !jw__has_standalone_session(state);
-    if (jw__set_brightness(state, current + delta_percent, true, show_osd, &result) == 0) {
+    if (jw__set_brightness(state, current + delta_percent, true, true, &result) == 0) {
         jw_log_info("brightness hotkey delta=%d value=%d",
                     delta_percent, result.has_value ? result.value : current + delta_percent);
     } else {

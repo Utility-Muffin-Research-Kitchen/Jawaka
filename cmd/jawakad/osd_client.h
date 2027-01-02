@@ -12,6 +12,11 @@
 
 /* A visual hint must never extend a service's LIFE-1 acknowledgement budget. */
 #define JW_OSD_CLIENT_BANNER_TIMEOUT_MS 100
+/* For each of a level's two attempts. The daemon waits here on a hotkey press,
+   and Menu and the end of a game wait with it, so an OSD that hangs costs a
+   level, not the way out of the game. One that has to start first takes
+   about 15 ms. */
+#define JW_OSD_CLIENT_LEVEL_TIMEOUT_MS 1000
 
 typedef struct {
     void *ctx;
@@ -24,6 +29,10 @@ typedef struct {
     /* Last resort when a prompt may be on screen and could not be removed:
        end the OSD process so its surface goes with it. Optional. */
     void (*discard_osd)(void *ctx);
+    /* A game drives the display itself (direct DRM) and the compositor is
+       stopped, so a level has nowhere to show. Every other game, standalone
+       emulators included, is a window the OSD goes over. */
+    bool display_taken;
 } jw_osd_client;
 
 typedef enum {
@@ -35,7 +44,8 @@ typedef enum {
 /* The OSD process exited or restarted: whatever it showed is gone. */
 void jw_osd_client_prompt_lost(long long *exit_deadline_ms);
 
-/* `type` is "show-volume" or "show-brightness". Two attempts, as before. */
+/* `type` is "show-volume" or "show-brightness". Two attempts, as before. With
+   the display taken it asks for nothing and succeeds. */
 int jw_osd_client_show_level(const jw_osd_client *client, long long *exit_deadline_ms,
                              const char *type, int percent, int timeout_ms);
 /* Any stage other than "pico8-exit", which only jw_osd_client_pico8_menu shows.
