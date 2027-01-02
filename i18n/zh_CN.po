@@ -2921,6 +2921,10 @@ msgstr "轻触打开"
 msgid "Tap to play"
 msgstr "轻触游玩"
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to select"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr "声音测试"

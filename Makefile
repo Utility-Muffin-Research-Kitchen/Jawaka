@@ -1143,6 +1143,16 @@ second-screen-detail-test: | $(BUILD)/bin
 		internal/core/log.c $(LDLIBS_COMMON) -lpthread
 	$(BUILD)/bin/second-screen-detail-test
 
+# What the launcher says the second screen shows, and what a tap there does:
+# its own handlers and renderers, on any host with SDL2.
+second-screen-tests: second-screen-ui-test
+.PHONY: second-screen-ui-test
+second-screen-ui-test: | $(BUILD)/bin check-catastrophe check-sdl
+	$(CC) $(CFLAGS_UI) -o $(BUILD)/bin/second-screen-ui-test \
+		internal/launcher/second_screen_ui_test.c internal/second_screen/scene.c \
+		$(sort $(UI_SRCS)) $(LDLIBS_UI)
+	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-ui-test
+
 .PHONY: second-screen-fade-test
 second-screen-fade-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-fade-test \

@@ -1528,6 +1528,10 @@ static int jw__browse_visible_rows(const jw_launcher_state *state, int header_h)
     return v > 0 ? v : 1;
 }
 
+#ifdef JW_LEAF_DEVICE
+static void jw__second_note_footer(const cat_footer_item *items, int count);
+#endif
+
 /* For footers drawn unconditionally (dialogs, the system overlay) -- unlike
    jw__draw_footer this does not consult the Button Hints setting, matching the
    direct call sites it replaces. Labels are translated; button pills are not. */
@@ -1535,6 +1539,9 @@ static void jw__footer_direct(cat_footer_item *items, int count) {
     for (int i = 0; i < count; i++) {
         if (items[i].label) items[i].label = T(items[i].label);
     }
+#ifdef JW_LEAF_DEVICE
+    jw__second_note_footer(items, count);
+#endif
     cat_draw_footer(items, count);
 }
 
@@ -1551,10 +1558,6 @@ static int jw__confirmation(cat_message_opts *opts, cat_confirm_result *result) 
     }
     return cat_confirmation(opts, result);
 }
-
-#ifdef JW_LEAF_DEVICE
-static void jw__second_note_footer(const cat_footer_item *items, int count);
-#endif
 
 static void jw__draw_footer(const jw_launcher_state *state,
                             cat_footer_item *items, int count) {
@@ -10430,7 +10433,7 @@ static void jw__open_game_actions(const char *db_path, jw_launcher_state *state,
 static bool jw__home_game_at(const jw_launcher_state *state, int row,
                              const jw_game_entry **out) {
     *out = NULL;
-    if (row < 0 || cat_get_stylesheet()->launcher.layout != CAT_LAUNCHER_TABBED) {
+    if (row < 0 || !jw__layout_uses_channels(cat_get_stylesheet()->launcher.layout)) {
         return false;
     }
     if (state->current_tab == JW_TAB_RECENTS && row < state->recents_count) {
@@ -10455,8 +10458,7 @@ static bool jw__home_system_at(const jw_launcher_state *state, int row,
     if (row < 0) {
         return false;
     }
-    cat_launcher_layout layout = cat_get_stylesheet()->launcher.layout;
-    if (layout == CAT_LAUNCHER_TABBED) {
+    if (jw__layout_uses_channels(cat_get_stylesheet()->launcher.layout)) {
         if (state->current_tab == JW_TAB_GAMES && row < state->system_count) {
             *out = &state->systems[row];
             return true;
@@ -10541,8 +10543,8 @@ typedef struct {
     const jw_search_result *found;   /* GAME from a search: its name, system and art */
     int system;                      /* SYSTEM: its index in state->systems */
     const jw_app_entry *app;         /* APP */
-    bool tap;                        /* A on the first screen starts or opens it, so
-                                        a tap on its picture does */
+    bool tap;                        /* A on the first screen acts on it, so a tap on
+                                        its picture does */
 } jw_second_subject;
 
 static int jw__second_system_index(const jw_launcher_state *state, const char *code) {
@@ -10585,13 +10587,17 @@ static jw_second_subject jw__second_subject_at(const jw_launcher_state *state, i
             return none;
         }
         const jw_search_result *found = &state->search_results[row];
+        /* Cover Flow's keyboard is on the same screen: while the focus is on
+           it, A types a letter. */
+        bool tap = cat_get_stylesheet()->launcher.layout != CAT_LAUNCHER_COVERFLOW ||
+                   s_cf_focus_results;
         if (found->pak_dir[0]) {
             /* An app among the results: by its place in the list of apps. */
             for (int i = 0; i < state->app_count; i++) {
                 if (strcmp(state->apps[i].pak_dir, found->pak_dir) == 0) {
                     it.kind = JW_SECOND_SUBJECT_APP;
                     it.app = &state->apps[i];
-                    it.tap = true;
+                    it.tap = tap;
                     return it;
                 }
             }
@@ -10599,7 +10605,7 @@ static jw_second_subject jw__second_subject_at(const jw_launcher_state *state, i
         }
         it.kind = JW_SECOND_SUBJECT_GAME;
         it.found = found;
-        it.tap = true;
+        it.tap = tap;
         return it;
     }
     if (state->actions_open) {
@@ -10650,7 +10656,7 @@ static jw_second_subject jw__second_subject_at(const jw_launcher_state *state, i
         it.tap = true;
         return it;
     }
-    if (cat_get_stylesheet()->launcher.layout == CAT_LAUNCHER_TABBED &&
+    if (jw__layout_uses_channels(cat_get_stylesheet()->launcher.layout) &&
         state->current_tab == JW_TAB_APPS && row >= 0 && row < state->app_count) {
         it.kind = JW_SECOND_SUBJECT_APP;
         it.app = &state->apps[row];
@@ -10869,7 +10875,7 @@ static void jw__second_system_scene(const jw_launcher_state *state, int index,
     jw__second_text(scene->title, sizeof(scene->title),
                     system->display_name[0] ? system->display_name : system->name);
     char count[JW_SECOND_SCENE_TEXT_MAX];
-    snprintf(count, sizeof(count), T("%d games"), system->game_count);
+    snprintf(count, sizeof(count), jw__games_fmt(system->game_count), system->game_count);
     jw__second_text(scene->lines[scene->line_count++], JW_SECOND_SCENE_TEXT_MAX, count);
     if (!detail) {
         return;
@@ -11009,7 +11015,10 @@ static void jw__second_screen_update(jw_launcher_state *state) {
                                      &scene);
             }
             if (subject.tap) {
-                jw__second_text(scene.action, sizeof(scene.action), T("Tap to play"));
+                /* While the games for 5-Game Mode are picked, A puts one in
+                   the set or takes it out. */
+                jw__second_text(scene.action, sizeof(scene.action),
+                                state->focus_pick_active ? T("Tap to select") : T("Tap to play"));
             }
             break;
         case JW_SECOND_SUBJECT_SYSTEM:
@@ -13555,6 +13564,10 @@ static void jw__menu_host_setting(const char *socket_path, const char *db_path,
         jw__poll_library_generation(socket_path, db_path, state);
         jw__poll_scrape_status(state);
         jw__system_activity_tick(state);
+#ifdef JW_LEAF_DEVICE
+        /* As the main loop does: this page's hints, not the menu's. */
+        jw__second_screen_update(state);
+#endif
         cat_clear_screen();
         /* Keep the Actions/Info tab bar pinned at top while a page is open, so the
            system side matches the content side (which never drops its tab bar). */

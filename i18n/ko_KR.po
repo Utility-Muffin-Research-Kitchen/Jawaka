@@ -681,6 +681,10 @@ msgstr ""
 msgid "TV connected. If the game runs slowly, restart it."
 msgstr ""
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to select"
+msgstr ""
+
 #: cmd/jawaka-osd/game_launch.c
 msgid "The MP4 is made after the game"
 msgstr ""
