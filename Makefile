@@ -1090,6 +1090,16 @@ osd-respawn-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/osd-respawn-test cmd/jawakad/osd_respawn_test.c
 	$(BUILD)/bin/osd-respawn-test
 
+# When jawakad starts the launcher: the policy, and a real jawakad with stand-ins
+# for the launcher and the compositor's socket.
+.PHONY: launcher-start-test launcher-start-smoke
+launcher-start-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/launcher-start-test cmd/jawakad/launcher_start_test.c
+	$(BUILD)/bin/launcher-start-test
+
+launcher-start-smoke: $(BUILD)/bin/jawakad-display-test
+	scripts/launcher-start-smoke.sh $(BUILD)/bin/jawakad-display-test
+
 # The second screen (jawaka-second-screen, a board's only). The scene's JSON
 # on any host. The views drawn with the real font and no display, on any host
 # with SDL2_ttf;
@@ -1971,6 +1981,10 @@ $(BUILD)/bin/jawakad: $(sort $(DAEMON_SRCS)) internal/core/app_settings.h $(SCRA
 
 $(BUILD)/bin/jawakad-delete-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
 	@$(CC) $(CFLAGS_DAEMON) -DJW_ENABLE_FAULT_INJECTION=1 -o $@ $(sort $(DAEMON_SRCS)) $(LDLIBS_DAEMON)
+
+# One that waits for Weston, as a board's does, on any host.
+$(BUILD)/bin/jawakad-display-test: $(sort $(DAEMON_SRCS)) $(SCRAPE_CREDENTIALS_HEADER) | $(BUILD)/bin
+	@$(CC) $(CFLAGS_DAEMON) -DJW_OSD_WAYLAND=1 -o $@ $(sort $(DAEMON_SRCS)) $(LDLIBS_DAEMON)
 
 rom-delete-ipc-smoke: $(BUILD)/bin/jawakad-delete-test
 	python3 scripts/rom-delete-ipc-smoke.py $(BUILD)/bin/jawakad-delete-test

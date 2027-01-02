@@ -228,10 +228,12 @@ int jw_xylem_display_set(int hz) {
         return -1;
     }
     /* The launcher goes whatever the script answered: once it has started,
-       Weston may have been restarted even if it then failed. */
+       Weston may have been restarted even if it then failed. Only the one that
+       runs now: it may have ended with its display, and another started on the
+       new Weston already. */
     char command[512];
     int n = snprintf(command, sizeof(command),
-                     "'%s' rate %d; kill -9 $(pidof jawaka-launcher) 2>/dev/null; exit 0",
+                     "p=$(pidof jawaka-launcher); '%s' rate %d; kill -9 $p 2>/dev/null; exit 0",
                      jw__display_bin(), hz);
     if (n < 0 || (size_t)n >= sizeof(command) || strchr(jw__display_bin(), '\'')) {
         return -1;
@@ -358,7 +360,7 @@ int jw_xylem_display_set_screens(int count) {
     /* The launcher goes whatever the restart answered, as for a rate. */
     char command[512];
     int n = snprintf(command, sizeof(command),
-                     "'%s' restart; kill -9 $(pidof jawaka-launcher) 2>/dev/null; exit 0",
+                     "p=$(pidof jawaka-launcher); '%s' restart; kill -9 $p 2>/dev/null; exit 0",
                      jw__display_bin());
     if (n < 0 || (size_t)n >= sizeof(command)) {
         return -1;

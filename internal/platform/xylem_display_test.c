@@ -2,14 +2,18 @@
 #include "internal/platform/xylem_display.h"
 #include "internal/platform/xylem_test_util.h"
 
+#include <limits.h>
+#include <signal.h>
 #include <sys/wait.h>
 
 static const char fake[] =
     "#!/bin/sh\n"
     "echo \"$*\" >> $T/log\n"
+    /* jawakad starts another launcher as soon as Weston is back. */
+    "new_launcher() { [ ! -e $T/launcher-after ] || cat $T/launcher-after > $T/launcher; }\n"
     "case \"$1\" in\n"
     "rates) cat $T/rates ;;\n"
-    "rate) echo $2 > $T/display-rate ;;\n"
+    "rate) echo $2 > $T/display-rate; new_launcher ;;\n"
     "info)\n"
     "  [ ! -e $T/info ] || { cat $T/info; exit 0; }\n"
     "  echo \"rates=$(cat $T/rates 2> /dev/null)\"\n"
@@ -31,7 +35,7 @@ static const char fake[] =
     "  [ ! -e $T/temp-refuse ] || { echo 'xylem-display: out of range' >&2; exit 1; }\n"
     "  echo $2 > $T/temp-chosen\n"
     "  ;;\n"
-    "restart) cat $T/screens-chosen > $T/display-screens ;;\n"
+    "restart) cat $T/screens-chosen > $T/display-screens; new_launcher ;;\n"
     "hdmi)\n"
     "  [ $# -eq 1 ] && { cat $T/hdmi-chosen; exit 0; }\n"
     "  [ ! -e $T/hdmi-refuse ] || { echo 'xylem-display: hdmi: off, tv or both' >&2; exit 1; }\n"
@@ -354,6 +358,38 @@ static void check_hdmi(void) {
     CHECK(jw_xylem_display_hdmi() == JW_XYLEM_HDMI_TV);
 }
 
+/* A process to stand in for a launcher. */
+static pid_t start_launcher(void) {
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        for (;;) pause();
+    }
+    return pid;
+}
+
+/* Only the launcher that ran when the restart began is ended: one that jawakad
+   started on the new Weston in the meantime stays. */
+static void check_launcher_ended(int (*restart)(int), int value) {
+    pid_t old = start_launcher();
+    pid_t new = start_launcher();
+    char text[32];
+    snprintf(text, sizeof(text), "%d\n", (int)new);
+    t_write("launcher-after", text);
+    snprintf(text, sizeof(text), "%d\n", (int)old);
+    t_write("launcher", text);
+    CHECK(restart(value) == 0);
+    int status = 0;
+    CHECK(waitpid(old, &status, 0) == old);
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    t_nap(200);
+    CHECK(waitpid(new, &status, WNOHANG) == 0);
+    CHECK(kill(new, SIGKILL) == 0);
+    CHECK(waitpid(new, &status, 0) == new);
+    CHECK(unlink(t_path("launcher-after")) == 0);
+    CHECK(unlink(t_path("launcher")) == 0);
+}
+
 /* In a child: what the OS answered is kept for the process's life. */
 static void in_child(void (*part)(void)) {
     pid_t pid = fork();
@@ -401,6 +437,8 @@ static void check_screens(void) {
     WAIT_FOR(jw_xylem_display_screens() == 2);
     CHECK(jw_xylem_display_set_screens(1) == 0);
     WAIT_FOR(jw_xylem_display_screens() == 1);
+    check_launcher_ended(jw_xylem_display_set_screens, 2);
+    WAIT_FOR(jw_xylem_display_screens() == 2);
 }
 
 static void check_temperature(void) {
@@ -470,6 +508,13 @@ int main(void) {
     CHECK(jw_xylem_display_rate() == -1);
 
     t_script("xylem-display", fake);
+    t_script("pidof", "#!/bin/sh\n[ \"$1\" = jawaka-launcher ] && cat $T/launcher 2> /dev/null\n");
+    {
+        char path[PATH_MAX];
+        const char *was = getenv("PATH");
+        snprintf(path, sizeof(path), "%s:%s", t_dir, was ? was : "/usr/bin:/bin");
+        setenv("PATH", path, 1);
+    }
 
     /* A board whose panel has one mode: nothing, or one rate. */
     expect_no_choice("");
@@ -503,6 +548,8 @@ int main(void) {
     CHECK(t_ms() - t0 < 1000);
     WAIT_FOR(t_has("log", "rate 100"));
     WAIT_FOR(jw_xylem_display_rate() == 100);
+    check_launcher_ended(jw_xylem_display_set, 120);
+    CHECK(jw_xylem_display_rate() == 120);
 
     /* The answer is kept: a changed table is not asked again. */
     t_write("rates", "60\n");

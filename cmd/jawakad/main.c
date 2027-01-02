@@ -21,6 +21,7 @@
 #include "internal/launcher/menu_escape.h"
 #include "internal/launcher/pico8.h"
 #include "cmd/jawakad/osd_client.h"
+#include "cmd/jawakad/launcher_start.h"
 #include "cmd/jawakad/osd_respawn.h"
 #include "internal/platform/external_input_monitor.h"
 #include "internal/platform/bluetooth.h"
@@ -717,6 +718,8 @@ typedef struct {
        "re-read platform-levels": the volume changed (see
        jw__notify_launcher_levels). */
     bool launcher_levels_signal;
+    jw_launcher_start launcher_start;   /* a launcher waiting for Weston, or for its pause */
+    long long launcher_spawned_ms;
     bool reap_by_signal;   /* the SIGCHLD pipe is installed */
     bool sigchld_seen;     /* a SIGCHLD arrived since the last exit check */
 } jw_daemon_state;
@@ -9690,6 +9693,23 @@ static int jw__input_isolation_parent_finish(jw_daemon_state *state,
     return 0;
 }
 
+/* Whether a launcher can be started now (launcher_start.h). If not, it waits. */
+static bool jw__launcher_may_start(jw_daemon_state *state) {
+    jw_launcher_start *start = &state->launcher_start;
+    long long now = jw__monotonic_ms();
+    bool was_down = start->display_down;
+    bool may = jw_launcher_start_ask(start, now, jw__osd_display_up);
+    if (!was_down && start->display_down) {
+        jw_log_warn("launcher: no compositor to start it on; waiting for one");
+    } else if (was_down && !start->display_down) {
+        jw_log_info("launcher: the compositor is there after %lld ms",
+                    now - start->display_down_ms);
+    }
+    return may;
+}
+
+/* Starts the launcher, or leaves it waiting for the compositor or for the
+   pause after one that failed: 0 either way. */
 static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
     jw__set_session_menu(state, false);
     const char *name = jw__child_name(kind);
@@ -9707,6 +9727,9 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
     if (!jw__path_exists(path)) {
         jw_log_error("child binary missing: %s", path);
         return -1;
+    }
+    if (kind == JW_CHILD_LAUNCHER && !jw__launcher_may_start(state)) {
+        return 0;   /* jw__tick_launcher_start starts it */
     }
 
     /* Resolve appearance from the DB here in the parent — opening SQLite between
@@ -9760,6 +9783,29 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
             setenv("JAWAKA_BOOT_RESUME_REASON", "hardcore", 1);
         else
             unsetenv("JAWAKA_BOOT_RESUME_REASON");
+        /* A standalone launch that died before the emulator appeared must not
+           come back as a silent black flash: the launcher gets the name and the
+           status, and reads them on its first frame. */
+        if (kind == JW_CHILD_LAUNCHER && state->launch_status_pending) {
+            char code[16];
+            snprintf(code, sizeof(code), "%d", state->launch_status_code);
+            setenv("JAWAKA_LAUNCH_STATUS_NAME", state->launch_status_name, 1);
+            setenv("JAWAKA_LAUNCH_STATUS_CODE", code, 1);
+        } else {
+            unsetenv("JAWAKA_LAUNCH_STATUS_NAME");
+            unsetenv("JAWAKA_LAUNCH_STATUS_CODE");
+        }
+        /* A standalone Menu+Select asked us to reopen the launcher straight into
+           the switcher, seeded on the just-exited game; also for its first frame. */
+        if (kind == JW_CHILD_LAUNCHER && state->launcher_open_switcher) {
+            setenv("JAWAKA_OPEN_SWITCHER", "1", 1);
+            setenv("JAWAKA_SWITCHER_SELECT_SYSTEM", state->launcher_switcher_system, 1);
+            setenv("JAWAKA_SWITCHER_SELECT_ROM", state->launcher_switcher_rom, 1);
+        } else {
+            unsetenv("JAWAKA_OPEN_SWITCHER");
+            unsetenv("JAWAKA_SWITCHER_SELECT_SYSTEM");
+            unsetenv("JAWAKA_SWITCHER_SELECT_ROM");
+        }
         /* 5-Game Mode: while active, every launcher spawn (incl. return-from-game)
            re-enters the focus screen. Pass the chosen set + style so the launcher
            renders focus mode instead of the normal tab UI. */
@@ -9787,6 +9833,9 @@ static int jw__spawn_child(jw_daemon_state *state, jw_child_kind kind) {
         state->launch_input_failed = false;
         state->boot_resume_notice_pending = false;
         state->boot_resume_notice_hardcore = false;
+        state->launch_status_pending = false;
+        state->launcher_open_switcher = false;
+        state->launcher_spawned_ms = jw__monotonic_ms();
     }
     state->launcher_levels_signal = false;   /* until the new one says hello */
     state->child_pid = pid;
@@ -17558,8 +17607,10 @@ static bool jw__loop_busy(const jw_daemon_state *state) {
        shader poll (25 ms), menu escape, writer-group absence waits, standalone
        and PICO-8 quit confirmation and the import timeout. */
     if (jw__content_child_active(state)) return true;
-    /* No foreground child yet: respawn and pending launch decisions. */
-    if (!state->daemon_only && state->child_pid <= 0) return true;
+    /* No foreground child yet: respawn and pending launch decisions. A launcher
+       that waits has a deadline. */
+    if (!state->daemon_only && state->child_pid <= 0 &&
+        !jw_launcher_start_waiting(&state->launcher_start)) return true;
     if (state->child_stop_deadline_ms > 0 || state->child_group_wait_started_ms > 0) return true;
     if (state->pending_menu || state->pending_launch || state->pending_app ||
         state->launch_status_pending) return true;
@@ -17612,6 +17663,10 @@ static int jw__loop_timeout_ms(jw_daemon_state *state) {
         if (at >= 0 && at < due) {
             due = at;
         }
+    }
+    at = jw_launcher_start_deadline_ms(&state->launcher_start);
+    if (at >= 0 && at < due) {
+        due = at;
     }
 #ifdef JW_LEAF_DEVICE
     at = jw__second_screen_deadline_ms(state);
@@ -18031,6 +18086,18 @@ static void jw__handle_child_exit(jw_daemon_state *state) {
         jw_log_warn("%s changed state status=%d", name ? name : "child", status);
     }
 
+    if (exited_kind == JW_CHILD_LAUNCHER) {
+        long long now = jw__monotonic_ms();
+        jw_launcher_start_after_exit(&state->launcher_start,
+                                     WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                                     now - state->launcher_spawned_ms, now);
+        if (state->launcher_start.pace.quick_exits > 1) {
+            jw_log_warn("launcher: failed %d times in a row; the next start waits %lld ms",
+                        state->launcher_start.pace.quick_exits,
+                        state->launcher_start.pace.not_before_ms - now);
+        }
+    }
+
     if (exited_kind == JW_CHILD_RETROARCH_APP && WIFEXITED(status) &&
         WEXITSTATUS(status) == JW_RA_APP_EXIT_SAVE_FAILED) {
         jw_log_error("RetroArch app pid=%d exited without saving its settings "
@@ -18166,45 +18233,39 @@ static void jw__handle_child_exit(jw_daemon_state *state) {
         return;
     }
 
-    if (exited_kind == JW_CHILD_RETROARCH || exited_kind == JW_CHILD_EMULATOR) {
-        /* A standalone launch that died before the emulator appeared must not
-           come back as a silent black flash: hand the respawned launcher the
-           name and status the same way JAWAKA_OPEN_SWITCHER is handed over
-           (execv keeps environ, the launcher reads it on its first frame). */
-        if (exited_kind == JW_CHILD_EMULATOR && state->launch_status_pending) {
-            char code[16];
-            snprintf(code, sizeof(code), "%d", state->launch_status_code);
-            setenv("JAWAKA_LAUNCH_STATUS_NAME", state->launch_status_name, 1);
-            setenv("JAWAKA_LAUNCH_STATUS_CODE", code, 1);
-            state->launch_status_pending = false;
-        }
-        if (state->launcher_open_switcher) {
-            /* A standalone Menu+Select asked us to reopen the launcher straight
-               into the switcher, seeded on the just-exited game. The launcher
-               inherits these env vars (execv keeps environ) and acts on them on
-               its first frame; clear them again so later restarts start normally. */
-            setenv("JAWAKA_OPEN_SWITCHER", "1", 1);
-            setenv("JAWAKA_SWITCHER_SELECT_SYSTEM", state->launcher_switcher_system, 1);
-            setenv("JAWAKA_SWITCHER_SELECT_ROM", state->launcher_switcher_rom, 1);
-            state->launcher_open_switcher = false;
-            jw__spawn_child(state, JW_CHILD_LAUNCHER);
-            unsetenv("JAWAKA_OPEN_SWITCHER");
-            unsetenv("JAWAKA_SWITCHER_SELECT_SYSTEM");
-            unsetenv("JAWAKA_SWITCHER_SELECT_ROM");
-        } else {
-            jw__spawn_child(state, JW_CHILD_LAUNCHER);
-        }
-        unsetenv("JAWAKA_LAUNCH_STATUS_NAME");
-        unsetenv("JAWAKA_LAUNCH_STATUS_CODE");
-        return;
-    }
-
-    if (jw__child_kind_is_app(exited_kind)) {
-        jw__spawn_child(state, JW_CHILD_LAUNCHER);
-        return;
-    }
-
+    /* After a game, an app or a launcher. What a game left for the launcher to
+       say or to open goes along with its start (jw__spawn_child). */
     jw__spawn_child(state, JW_CHILD_LAUNCHER);
+}
+
+/* Starts a launcher that waits for the compositor, or for the pause after one
+   that failed. Not in the way of something that comes before it: that asks for
+   the launcher itself when it comes to nothing. */
+static void jw__tick_launcher_start(jw_daemon_state *state) {
+    jw_launcher_start *start = &state->launcher_start;
+    if (!jw_launcher_start_waiting(start)) {
+        return;
+    }
+    if (state->child_pid > 0) {
+        /* Another launch came first, and what the waiting launcher was to say
+           or to open is about the one before. */
+        jw_launcher_start_forget(start);
+        state->launch_status_pending = false;
+        state->launcher_open_switcher = false;
+        return;
+    }
+    if (state->shutdown_requested || g_shutdown_requested ||
+        state->pending_launch || state->pending_app || state->pending_menu ||
+        state->game_coordination_pending ||
+        state->boot_resume.phase != JW_BOOT_RESUME_PHASE_NONE ||
+        jw__monotonic_ms() < jw_launcher_start_deadline_ms(start)) {
+        return;
+    }
+    if (jw__spawn_child(state, JW_CHILD_LAUNCHER) != 0) {
+        /* A failed fork: later, not every pass. */
+        jw_launcher_start_after_exit(start, false, 0, jw__monotonic_ms());
+        start->pace.pending = true;
+    }
 }
 
 static void jw__handle_menu_exit(jw_daemon_state *state) {
@@ -19272,6 +19333,7 @@ int main(int argc, char *argv[]) {
         }
         state.sigchld_seen = false;
         if (check_exits) jw__handle_child_exit(&state);
+        jw__tick_launcher_start(&state);
         jw__tick_recorder(&state);
         /* While RetroArch runs the synchronous save, nothing else talks to it:
            a blocked request would stall this loop and every retry would queue
