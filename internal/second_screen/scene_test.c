@@ -275,6 +275,48 @@ static void check_equal(void) {
     assert(!jw_second_scene_equal(&dark_a, NULL) && jw_second_scene_equal(NULL, NULL));
 }
 
+/* What may be shown next travels with the scene, and is no part of its
+   picture. */
+static void check_next(void) {
+    jw_second_scene plain = game_scene(), scene = plain;
+    set(scene.next_art[0], sizeof(scene.next_art[0]), "/mnt/sdcard/Images/NDS/Next.png");
+    set(scene.next_art[2], sizeof(scene.next_art[2]), "/mnt/sdcard/Images/NDS/After.png");
+    scene.next_art_count = 3;
+    jw_second_scene back = round_trip(&scene);
+    assert(back.next_art_count == 2);   /* the one without a name is left out */
+    assert(strcmp(back.next_art[0], "/mnt/sdcard/Images/NDS/Next.png") == 0);
+    assert(strcmp(back.next_art[1], "/mnt/sdcard/Images/NDS/After.png") == 0);
+    assert(jw_second_scene_equal(&plain, &scene) && !jw_second_scene_next_equal(&plain, &scene));
+    assert(jw_second_scene_next_equal(&scene, &scene));
+    jw_second_scene other = back;
+    set(other.next_art[1], sizeof(other.next_art[1]), "/mnt/sdcard/Images/NDS/Before.png");
+    assert(!jw_second_scene_next_equal(&back, &other));
+    assert(!jw_second_scene_next_equal(&back, NULL) && jw_second_scene_next_equal(NULL, NULL));
+
+    /* More than there is room for, and what is no name. */
+    scene = parse("{\"view\":\"game\",\"next_art\":[1,\"\",\"a\",\"b\",\"c\",\"d\",\"e\"]}", true);
+    assert(scene.next_art_count == JW_SECOND_SCENE_NEXT && strcmp(scene.next_art[3], "d") == 0);
+    scene = parse("{\"view\":\"game\",\"next_art\":\"a\"}", true);
+    assert(scene.next_art_count == 0);
+
+    /* The same subject: another line, or its synopsis come in, is no other
+       game. */
+    scene = plain;
+    set(scene.lines[2], sizeof(scene.lines[2]), "Played 4 h 13 min");
+    set(scene.synopsis, sizeof(scene.synopsis), "What it is about.");
+    assert(jw_second_scene_same_subject(&plain, &scene));
+    set(scene.title, sizeof(scene.title), "Another");
+    assert(!jw_second_scene_same_subject(&plain, &scene));
+    scene = plain;
+    set(scene.art, sizeof(scene.art), "/mnt/sdcard/Images/NDS/Another.png");
+    assert(!jw_second_scene_same_subject(&plain, &scene));
+    jw_second_scene status = status_scene(), later = status;
+    later.items[0].level = 12;
+    assert(jw_second_scene_same_subject(&status, &later));
+    assert(!jw_second_scene_same_subject(&status, &plain));
+    assert(!jw_second_scene_same_subject(&status, NULL) && jw_second_scene_same_subject(NULL, NULL));
+}
+
 static void check_socket(void) {
     char path[64];
     unsetenv("JAWAKA_SECOND_SCREEN_SOCKET");
@@ -298,6 +340,7 @@ int main(void) {
     check_round_trip();
     check_reading();
     check_equal();
+    check_next();
     check_socket();
     puts("PASS second-screen-scene-test");
     return 0;

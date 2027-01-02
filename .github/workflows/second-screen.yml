@@ -36,9 +36,10 @@ jobs:
           repository: Utility-Muffin-Research-Kitchen/Catastrophe
           ref: 4748d6ac226fee8e604ec18dcfb5eb969a6434b4
           path: Catastrophe
-      - name: Install the renderer's and the window's dependencies
+      - name: Install the library's, the renderer's and the window's dependencies
         uses: ./Jawaka/.github/actions/apt-packages
         with:
           packages: libsdl2-dev libsdl2-ttf-dev libsqlite3-dev libwayland-dev wayland-protocols weston
+      - run: make -C Jawaka second-screen-detail-test
       - run: make -C Jawaka second-screen-render-test
       - run: make -C Jawaka second-screen-program-test

@@ -672,10 +672,10 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
         jw_second_paint_round_rect(canvas, art_x, art_y, art_w, art_h, metrics->radius,
                                    scene->colors.muted, 30);
         int sign = art_w * 2 / 5;
-        jw_second_paint_shape(canvas, art_x + (art_w - sign) / 2, art_y + (art_h - sign) / 2,
-                              sign, jw__no_art_shape, NULL,
-                              jw_second_paint_mix(scene->colors.background, scene->colors.muted, 84),
-                              0);
+        jw_second_paint_shape_kept(canvas, art_x + (art_w - sign) / 2, art_y + (art_h - sign) / 2,
+                                   sign, jw__no_art_shape, 0,
+                                   jw_second_paint_mix(scene->colors.background,
+                                                       scene->colors.muted, 84), 0);
     }
     if (pill_h) {
         int pill_x = box_x + (box_w - pill_w) / 2, pill_y = art_y + art_h + pill_gap;
@@ -750,8 +750,8 @@ static void jw__draw_detail(jw_second_canvas *canvas, const jw_second_scene *sce
                            : scene->colors.text;
         for (int i = 0; i < 5; i++) {
             int halves = rating - i * 2 >= 2 ? 2 : rating - i * 2 == 1 ? 1 : 0;
-            jw_second_paint_shape(canvas, col_x + i * (star + star / 6), y, star, jw__star_shape,
-                                  &halves, lit, dim);
+            jw_second_paint_shape_kept(canvas, col_x + i * (star + star / 6), y, star,
+                                       jw__star_shape, halves, lit, dim);
         }
         y += star + section;
     }
@@ -1108,6 +1108,7 @@ bool jw_second_screen_render_scroll(uint64_t scroll_ms, uint32_t *picture, int w
 void jw_second_screen_render_shutdown(void) {
     jw_second_art_shutdown();
     jw_second_fonts_shutdown();
+    jw_second_paint_shutdown();
     jw__backdrop_drop();
     free(s_synopsis.mask);
     free(s_synopsis.inked);

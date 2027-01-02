@@ -90,21 +90,30 @@ static int test_pick_floor(void) {
     return failures;
 }
 
-static int expect_cpu_floor(jw_platform_context *ctx, const char *label, int want) {
+static int expect_floor(jw_platform_context *ctx, jw_platform_perf_domain domain,
+                        const char *label, int want) {
     jw_platform_perf_status st;
     jw_platform_get_performance_status(ctx, &st);
-    int got = st.domains[JW_PLATFORM_PERF_DOMAIN_CPU].min_freq;
+    int got = st.domains[domain].min_freq;
     if (got == want) {
         return 0;
     }
-    fprintf(stderr, "perf-policy-test: mock CPU floor after %s: %d, expected %d\n",
-            label, got, want);
+    fprintf(stderr, "perf-policy-test: mock %s floor after %s: %d, expected %d\n",
+            domain == JW_PLATFORM_PERF_DOMAIN_GPU ? "GPU" : "CPU", label, got, want);
     return 1;
+}
+
+static int expect_cpu_floor(jw_platform_context *ctx, const char *label, int want) {
+    return expect_floor(ctx, JW_PLATFORM_PERF_DOMAIN_CPU, label, want);
+}
+
+static int expect_gpu_floor(jw_platform_context *ctx, const char *label, int want) {
+    return expect_floor(ctx, JW_PLATFORM_PERF_DOMAIN_GPU, label, want);
 }
 
 /* The boost's writes through the platform API, on the mock device: up to the
    boost's floor, back to the lowest, and no profile moves it. */
-static int test_mock_cpu_floor(void) {
+static int test_mock_floors(void) {
     jw_platform_context ctx;
     if (jw_platform_init(&ctx, "/tmp", "/tmp") != 0) {
         fprintf(stderr, "perf-policy-test: mock platform init failed\n");
@@ -130,12 +139,23 @@ static int test_mock_cpu_floor(void) {
     jw_platform_set_cpu_floor(&ctx, 5000000, &result);
     failures += expect_cpu_floor(&ctx, "a floor above the table", 1992000);
     jw_platform_set_cpu_floor(&ctx, 0, &result);
+
+    /* The GPU's is its own: in kHz as the CPU's, in Hz in its table. */
+    failures += expect_gpu_floor(&ctx, "the CPU's", 200000000);
+    jw_platform_set_gpu_floor(&ctx, JW_PLATFORM_PERF_INPUT_BOOST_GPU_KHZ, &result);
+    failures += result.code != JW_PLATFORM_RESULT_OK;
+    failures += expect_gpu_floor(&ctx, "raise", 400000000);
+    failures += expect_cpu_floor(&ctx, "the GPU's raise", 408000);
+    jw_platform_set_gpu_floor(&ctx, 5000000, &result);
+    failures += expect_gpu_floor(&ctx, "a floor above the table", 800000000);
+    jw_platform_set_gpu_floor(&ctx, 0, &result);
+    failures += expect_gpu_floor(&ctx, "restore", 200000000);
     jw_platform_shutdown(&ctx);
     return failures;
 }
 
 int main(void) {
-    if (test_pick_floor() != 0 || test_mock_cpu_floor() != 0) {
+    if (test_pick_floor() != 0 || test_mock_floors() != 0) {
         return 1;
     }
 

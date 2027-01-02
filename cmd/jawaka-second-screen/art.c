@@ -26,7 +26,8 @@
 #include <unistd.h>
 
 #define JW_ART_PATH_MAX   1024
-#define JW_ART_KEPT       4                       /* scaled pictures kept */
+#define JW_ART_KEPT       10                      /* scaled pictures kept: the one shown,
+                                                     those expected next, a few back */
 #define JW_ART_FILE_MAX   (32L * 1024L * 1024L)   /* bytes */
 #define JW_ART_PIXELS_MAX (16L * 1000L * 1000L)   /* decoded, before scaling */
 #define JW_ART_UPSCALE    4.0
@@ -43,12 +44,14 @@ typedef struct {
     jw_second_art_place place;
     jw_second_art_state state;
     bool used;
+    bool expected;            /* pending, and nobody has asked for it yet */
     unsigned long stamp;      /* when it was last asked for */
     jw_second_art art;
 } jw_art_slot;
 
 static jw_art_slot s_slots[JW_ART_KEPT];
 static unsigned long s_stamp;
+static jw_second_art_place s_last_place;   /* of the picture asked for last */
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_wanted = PTHREAD_COND_INITIALIZER;
 static pthread_t s_thread;
@@ -326,12 +329,19 @@ static jw_art_slot *jw__slot_find(const char *path, const jw_second_art_place *p
     return NULL;
 }
 
-/* A free slot, else the one asked for longest ago. */
+/* Asked for and not there yet: the picture on screen waits for it. */
+static bool jw__slot_awaited(const jw_art_slot *slot) {
+    return slot->used && !slot->expected && slot->state == JW_SECOND_ART_PENDING;
+}
+
+/* A free slot, else the one asked for longest ago, but never the awaited one,
+   of which there is one at most. */
 static jw_art_slot *jw__slot_take(void) {
-    jw_art_slot *oldest = &s_slots[0];
+    jw_art_slot *oldest = NULL;
     for (int i = 0; i < JW_ART_KEPT; i++) {
         if (!s_slots[i].used) return &s_slots[i];
-        if (s_slots[i].stamp < oldest->stamp) oldest = &s_slots[i];
+        if (jw__slot_awaited(&s_slots[i])) continue;
+        if (!oldest || s_slots[i].stamp < oldest->stamp) oldest = &s_slots[i];
     }
     jw__slot_clear(oldest);
     return oldest;
@@ -345,20 +355,25 @@ static void jw__notify(void) {
     } while (n < 0 && errno == EINTR);
 }
 
-/* The pending picture asked for last: the one on screen now, while a list
-   scrolls past the others. */
+/* What to decode next: the picture asked for last, which is the only one
+   asked for that is still pending; else the likeliest of those expected, which
+   has the lowest stamp of them. */
+static jw_art_slot *jw__next_pending(void) {
+    jw_art_slot *next = NULL;
+    for (int i = 0; i < JW_ART_KEPT; i++) {
+        jw_art_slot *slot = &s_slots[i];
+        if (!slot->used || slot->state != JW_SECOND_ART_PENDING) continue;
+        if (!slot->expected) return slot;
+        if (!next || slot->stamp < next->stamp) next = slot;
+    }
+    return next;
+}
+
 static void *jw__worker(void *arg) {
     (void)arg;
     pthread_mutex_lock(&s_lock);
     while (!s_stopping) {
-        jw_art_slot *next = NULL;
-        for (int i = 0; i < JW_ART_KEPT; i++) {
-            jw_art_slot *slot = &s_slots[i];
-            if (slot->used && slot->state == JW_SECOND_ART_PENDING &&
-                (!next || slot->stamp > next->stamp)) {
-                next = slot;
-            }
-        }
+        jw_art_slot *next = jw__next_pending();
         if (!next) {
             pthread_cond_wait(&s_wanted, &s_lock);
             continue;
@@ -377,7 +392,8 @@ static void *jw__worker(void *arg) {
         if (slot && slot->state == JW_SECOND_ART_PENDING) {
             slot->art = art;
             slot->state = loaded ? JW_SECOND_ART_READY : JW_SECOND_ART_NONE;
-            jw__notify();
+            if (!slot->expected) jw__notify();
+            slot->expected = false;
         } else {
             jw__art_free(&art);
         }
@@ -389,12 +405,19 @@ static void *jw__worker(void *arg) {
 jw_second_art_state jw_second_art_get(const char *path, const jw_second_art_place *place,
                                       const jw_second_art **out) {
     if (out) *out = NULL;
-    if (!path || !path[0] || strlen(path) >= JW_ART_PATH_MAX || !place || place->box_w <= 0 ||
-        place->box_h <= 0) {
+    if (!place || place->box_w <= 0 || place->box_h <= 0) return JW_SECOND_ART_NONE;
+    bool named = path && path[0] && strlen(path) < JW_ART_PATH_MAX;
+    pthread_mutex_lock(&s_lock);
+    s_last_place = *place;
+    jw_art_slot *slot = named ? jw__slot_find(path, place) : NULL;
+    /* Whatever else was asked for and isn't decoded has been passed by. */
+    for (int i = 0; i < JW_ART_KEPT; i++) {
+        if (&s_slots[i] != slot && jw__slot_awaited(&s_slots[i])) jw__slot_clear(&s_slots[i]);
+    }
+    if (!named) {
+        pthread_mutex_unlock(&s_lock);
         return JW_SECOND_ART_NONE;
     }
-    pthread_mutex_lock(&s_lock);
-    jw_art_slot *slot = jw__slot_find(path, place);
     if (!slot) {
         slot = jw__slot_take();
         slot->used = true;
@@ -408,11 +431,35 @@ jw_second_art_state jw_second_art_get(const char *path, const jw_second_art_plac
                                                             : JW_SECOND_ART_NONE;
         }
     }
+    slot->expected = false;
     slot->stamp = ++s_stamp;
     jw_second_art_state state = slot->state;
     if (state == JW_SECOND_ART_READY && out) *out = &slot->art;
     pthread_mutex_unlock(&s_lock);
     return state;
+}
+
+void jw_second_art_expect(const char (*paths)[JW_SECOND_SCENE_PATH_MAX], int count) {
+    if (!s_async) return;
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < JW_ART_KEPT; i++) {
+        if (s_slots[i].used && s_slots[i].expected) jw__slot_clear(&s_slots[i]);
+    }
+    for (int i = 0; i < count && s_last_place.box_w > 0; i++) {
+        if (!paths[i][0]) continue;
+        jw_art_slot *slot = jw__slot_find(paths[i], &s_last_place);
+        if (!slot) {
+            slot = jw__slot_take();
+            slot->used = true;
+            slot->expected = true;
+            snprintf(slot->path, sizeof(slot->path), "%s", paths[i]);
+            slot->place = s_last_place;
+            slot->state = JW_SECOND_ART_PENDING;
+        }
+        slot->stamp = ++s_stamp;
+    }
+    pthread_cond_signal(&s_wanted);
+    pthread_mutex_unlock(&s_lock);
 }
 
 int jw_second_art_async_start(int notify_fd) {
@@ -439,4 +486,5 @@ void jw_second_art_shutdown(void) {
     }
     for (int i = 0; i < JW_ART_KEPT; i++) jw__slot_clear(&s_slots[i]);
     s_stamp = 0;
+    memset(&s_last_place, 0, sizeof(s_last_place));
 }

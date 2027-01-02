@@ -39,6 +39,14 @@ void jw_second_paint_shape(jw_second_canvas *canvas, int x, int y, int size,
                            jw_second_shape_fn shape, const void *ctx,
                            uint32_t lit_rgb, uint32_t dim_rgb);
 
+/* The same for a shape that is drawn often: how it covers its box is worked
+   out once for each size and `variant`, which is the int its `ctx` points to,
+   and kept until jw_second_paint_shutdown. */
+void jw_second_paint_shape_kept(jw_second_canvas *canvas, int x, int y, int size,
+                                jw_second_shape_fn shape, int variant,
+                                uint32_t lit_rgb, uint32_t dim_rgb);
+void jw_second_paint_shutdown(void);
+
 /* SDL_ttf's blended text (ARGB8888, straight alpha) in `rgb`. */
 void jw_second_paint_text(jw_second_canvas *canvas, SDL_Surface *text, int x, int y,
                           uint32_t rgb);

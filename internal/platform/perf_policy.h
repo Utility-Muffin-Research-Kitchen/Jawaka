@@ -56,11 +56,20 @@ jw_platform_perf_profile jw_platform_perf_game_profile(const char *system,
  * to none. A GPU floor of 400 or 600 MHz measured no different. Only the
  * launcher gets it: plain apps and games run on their profile alone.
  *
+ * With Leaf's window on a second screen the GPU's floor goes up too. Both
+ * screens then change at every press, and on an RG DS Plus, at the 200 MHz it
+ * rests on, the GPU can't draw both within a refresh: each got every second
+ * one only. Its governor looks every 100 ms, by which time most of the
+ * animation is over. At 300 MHz a refresh still went missing now and then, at
+ * 400 none did.
+ *
  * The numbers are the RK356x CPU table's. */
 
 /* The CPU's floor while the boost is up, in kHz: the lowest available
    frequency at or above it. */
 #define JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ 1416000
+/* The GPU's, with a second screen in use. */
+#define JW_PLATFORM_PERF_INPUT_BOOST_GPU_KHZ 400000
 /* How long the boost lasts after the last release. */
 #define JW_PLATFORM_PERF_INPUT_BOOST_MS 250
 /* While something is held, how long after the latest input the boost lets go

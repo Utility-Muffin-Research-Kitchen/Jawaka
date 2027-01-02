@@ -391,6 +391,23 @@ void jw_platform_set_cpu_floor(jw_platform_context *ctx, int khz,
                            "performance unsupported");
 }
 
+void jw_platform_set_gpu_floor(jw_platform_context *ctx, int khz,
+                               jw_platform_result *out) {
+    if (!ctx) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_INVALID, "platform not initialized");
+        return;
+    }
+
+    const jw_platform_backend *backend = jw_platform_get_backend();
+    if (backend && backend->set_gpu_floor) {
+        backend->set_gpu_floor(ctx, khz, out);
+        return;
+    }
+
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_UNSUPPORTED,
+                           "performance unsupported");
+}
+
 bool jw_platform_storage_tick(jw_platform_context *ctx) {
     if (!ctx) {
         return false;

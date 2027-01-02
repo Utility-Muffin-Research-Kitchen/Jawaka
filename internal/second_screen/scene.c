@@ -119,6 +119,14 @@ cJSON *jw_second_scene_to_json(const jw_second_scene *scene) {
                 cJSON_AddItemToArray(facts, fact);
             }
         }
+        if (scene->next_art_count > 0) {
+            cJSON *next = cJSON_AddArrayToObject(root, "next_art");
+            for (int i = 0; next && i < scene->next_art_count && i < JW_SECOND_SCENE_NEXT; i++) {
+                if (scene->next_art[i][0]) {
+                    cJSON_AddItemToArray(next, cJSON_CreateString(scene->next_art[i]));
+                }
+            }
+        }
     } else if (scene->view == JW_SECOND_VIEW_STATUS) {
         jw__add_colors(root, &scene->colors);
         cJSON_AddNumberToObject(root, "clock", scene->clock);
@@ -250,6 +258,17 @@ bool jw_second_scene_from_json(const cJSON *json, jw_second_scene *out) {
             jw__copy_text(to->label, sizeof(to->label), jw__string(fact, "label"));
             jw__copy_text(to->value, sizeof(to->value), value);
         }
+        const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_art");
+        const cJSON *path = NULL;
+        cJSON_ArrayForEach(path, next) {
+            if (out->next_art_count >= JW_SECOND_SCENE_NEXT) {
+                break;
+            }
+            if (cJSON_IsString(path) && path->valuestring && path->valuestring[0]) {
+                jw__copy_text(out->next_art[out->next_art_count++], sizeof(out->next_art[0]),
+                              path->valuestring);
+            }
+        }
         return true;
     }
 
@@ -354,6 +373,30 @@ bool jw_second_scene_equal(const jw_second_scene *a, const jw_second_scene *b) {
         }
     }
     return true;
+}
+
+bool jw_second_scene_next_equal(const jw_second_scene *a, const jw_second_scene *b) {
+    if (!a || !b) {
+        return a == b;
+    }
+    if (a->next_art_count != b->next_art_count) {
+        return false;
+    }
+    for (int i = 0; i < a->next_art_count && i < JW_SECOND_SCENE_NEXT; i++) {
+        if (strcmp(a->next_art[i], b->next_art[i]) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool jw_second_scene_same_subject(const jw_second_scene *a, const jw_second_scene *b) {
+    if (!a || !b) {
+        return a == b;
+    }
+    return a->view == b->view &&
+           (a->view != JW_SECOND_VIEW_GAME ||
+            (strcmp(a->title, b->title) == 0 && strcmp(a->art, b->art) == 0));
 }
 
 bool jw_second_screen_socket_path(const char *runtime_dir, char *out, size_t size) {

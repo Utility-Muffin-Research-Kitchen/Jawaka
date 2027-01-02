@@ -884,6 +884,39 @@ static void jw__mlp1_set_cpu_floor(jw_platform_context *ctx, int khz,
     jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "CPU floor set");
 }
 
+/* The input boost's write for the GPU (jw_platform_set_gpu_floor). devfreq
+   counts in Hz, and has no file with the chip's own lowest: that is the
+   lowest in its table. */
+static void jw__mlp1_set_gpu_floor(jw_platform_context *ctx, int khz,
+                                   jw_platform_result *out) {
+    (void)ctx;
+    char path[PATH_MAX];
+    char available[JW_PLATFORM_PERF_LIST_MAX];
+    available[0] = '\0';
+    if (jw__join_sysfs_path(path, sizeof(path), JW_MLP1_GPU_DEVFREQ,
+                            "available_frequencies") == 0) {
+        (void)jw__read_line_file(path, available, sizeof(available));
+    }
+    int wanted = khz <= 0 ? 0 : khz > INT_MAX / 1000 ? INT_MAX : khz * 1000;
+    int target = jw_platform_perf_pick_floor(available, wanted);
+    if (target <= 0 ||
+        jw__join_sysfs_path(path, sizeof(path), JW_MLP1_GPU_DEVFREQ, "min_freq") != 0) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_UNAVAILABLE, "GPU floor unavailable");
+        return;
+    }
+    if (jw__read_int_file(path) == target) {
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "GPU floor unchanged");
+        return;
+    }
+    if (jw__write_int_file(path, target) != 0) {
+        char message[JW_PLATFORM_MAX_MESSAGE];
+        snprintf(message, sizeof(message), "GPU floor write failed: %s", strerror(errno));
+        jw_platform_result_set(out, JW_PLATFORM_RESULT_FAILED, message);
+        return;
+    }
+    jw_platform_result_set(out, JW_PLATFORM_RESULT_OK, "GPU floor set");
+}
+
 /* Map raw backlight value (56-135; on xylem the table's range) to 0-100% for
    the user-facing OSD. */
 static int jw__brightness_raw_to_percent(int raw, int max_raw) {
@@ -2148,6 +2181,7 @@ const jw_platform_backend *jw_platform_get_backend(void) {
         .get_performance_status = jw__mlp1_get_performance_status,
         .apply_performance = jw__mlp1_apply_performance,
         .set_cpu_floor = jw__mlp1_set_cpu_floor,
+        .set_gpu_floor = jw__mlp1_set_gpu_floor,
         .storage_tick = jw__mlp1_storage_tick,
         .get_storage_status = jw__mlp1_get_storage_status,
         .storage_roots = jw__mlp1_storage_roots,

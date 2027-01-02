@@ -18,6 +18,7 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
+#include <fcntl.h>
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -1259,6 +1260,147 @@ static void check_async(int w, int h) {
     free(wanted);
 }
 
+/* The picture's art is there, and the byte that says so is read. */
+static void wait_notice(int fd) {
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+    char byte;
+    assert(poll(&pfd, 1, 10000) == 1 && read(fd, &byte, 1) == 1);
+}
+
+/* A picture's file that the thread gets stuck in, until this test lets it go:
+   a pipe, which can't be opened for reading before it is for writing. */
+static void make_stuck(char path[JW_SECOND_SCENE_PATH_MAX], const char *name) {
+    char png[32];
+    snprintf(png, sizeof(png), "%s.png", name);
+    snprintf(path, JW_SECOND_SCENE_PATH_MAX, "%s", write_png(png, 8, 8, art_cover));
+    assert(unlink(path) == 0 && mkfifo(path, 0600) == 0);
+}
+
+/* Returns once the thread has got to it, and so is done with all before. */
+static void let_go(const char *path) {
+    int fd = open(path, O_WRONLY);
+    assert(fd >= 0 && close(fd) == 0);
+}
+
+/* Art read ahead, and art passed by. */
+static void check_expected(void) {
+    const jw_second_art_place place = { .box_w = 300, .box_h = 400, .logo_w = 300,
+                                        .logo_h = 400, .room_h = 400 };
+    enum { PICTURES = 6, MANY = 10 };
+    char paths[PICTURES][JW_SECOND_SCENE_PATH_MAX], many[MANY][JW_SECOND_SCENE_PATH_MAX];
+    char ahead[3][JW_SECOND_SCENE_PATH_MAX], stuck[JW_SECOND_SCENE_PATH_MAX];
+    for (int i = 0; i < PICTURES; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "ahead-%d.png", i);
+        snprintf(paths[i], sizeof(paths[i]), "%s", write_png(name, 900, 1200, art_cover));
+    }
+    for (int i = 0; i < MANY; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "many-%d.png", i);
+        snprintf(many[i], sizeof(many[i]), "%s", write_png(name, 30, 40, art_cover));
+    }
+    const jw_second_art *art = NULL;
+    alarm(120);   /* a thread that never comes to one would keep let_go */
+    int pipe_fds[2];
+    assert(pipe(pipe_fds) == 0);
+    struct pollfd pfd = { .fd = pipe_fds[0], .events = POLLIN };
+
+    /* Nothing is read ahead without the thread. */
+    jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])paths, 1);
+    assert(jw_second_art_async_start(pipe_fds[1]) == 0);
+
+    /* Where art goes is known from a game that has none: the next one's is
+       read ahead for that place, with no word of it. */
+    assert(jw_second_art_get("", &place, &art) == JW_SECOND_ART_NONE);
+    make_stuck(ahead[1], "stuck-0");
+    memcpy(ahead[0], paths[5], sizeof(ahead[0]));
+    jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])ahead, 2);
+    let_go(ahead[1]);
+    assert(poll(&pfd, 1, 0) == 0);
+    assert(jw_second_art_get(paths[5], &place, &art) == JW_SECOND_ART_READY);
+
+    /* Asked for one after another, as by a list that scrolls: one may have
+       been started, the one asked for last follows it, and none of those
+       passed is worked through first. */
+    make_stuck(stuck, "stuck-1");
+    assert(jw_second_art_get(stuck, &place, &art) == JW_SECOND_ART_PENDING);
+    usleep(50000);
+    for (int i = 1; i < 5; i++) {
+        assert(jw_second_art_get(paths[i], &place, &art) == JW_SECOND_ART_PENDING);
+    }
+    /* Opened this way it lets the thread go if it is in there, and doesn't
+       wait for a thread that never was. */
+    int fd = open(stuck, O_RDWR);
+    assert(fd >= 0);
+    usleep(50000);
+    close(fd);
+    wait_notice(pipe_fds[0]);
+    assert(jw_second_art_get(paths[4], &place, &art) == JW_SECOND_ART_READY);
+    assert(art && art->w == 300 && art->h == 400);
+    assert(poll(&pfd, 1, 300) == 0);
+
+    /* Expected ones are there when they are asked for, with no word of it
+       before. */
+    make_stuck(ahead[2], "stuck-2");
+    memcpy(ahead[0], paths[1], sizeof(ahead[0]));
+    memcpy(ahead[1], paths[2], sizeof(ahead[1]));
+    jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])ahead, 3);
+    let_go(ahead[2]);
+    assert(poll(&pfd, 1, 0) == 0);
+    assert(jw_second_art_get(paths[1], &place, &art) == JW_SECOND_ART_READY);
+    assert(jw_second_art_get(paths[2], &place, &art) == JW_SECOND_ART_READY);
+    assert(jw_second_art_get(paths[4], &place, &art) == JW_SECOND_ART_READY);
+
+    /* One asked for while it is only expected is announced like any other. */
+    jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])&paths[0], 1);
+    if (jw_second_art_get(paths[0], &place, &art) == JW_SECOND_ART_PENDING) {
+        wait_notice(pipe_fds[0]);
+        assert(jw_second_art_get(paths[0], &place, &art) == JW_SECOND_ART_READY);
+    }
+
+    /* What is expected never takes the place of what the screen waits for,
+       however long that takes and however much there is. */
+    for (int i = 0; i < MANY - 1; i++) {
+        if (jw_second_art_get(many[i], &place, &art) == JW_SECOND_ART_PENDING) {
+            wait_notice(pipe_fds[0]);
+        }
+    }
+    make_stuck(stuck, "stuck-3");
+    assert(jw_second_art_get(stuck, &place, &art) == JW_SECOND_ART_PENDING);
+    usleep(50000);
+    jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])many, MANY);
+    let_go(stuck);
+    wait_notice(pipe_fds[0]);
+    assert(jw_second_art_get(stuck, &place, &art) == JW_SECOND_ART_NONE);
+
+    alarm(0);
+    jw_second_screen_render_shutdown();
+    close(pipe_fds[0]);
+    close(pipe_fds[1]);
+}
+
+/* What is kept between pictures (an icon's and a star's shape) changes none:
+   drawn first, and drawn after others, each is the same. */
+static void check_kept(int w, int h) {
+    jw_second_scene rated = game(&kNight, NULL, "Rated", 3), plain = game(&kNight, NULL, "Plain", 2);
+    rated.rating = 7;
+    plain.colors.text = 0x202428u;
+    plain.colors.background = 0xF4F1EAu;
+    jw_second_scene bar = status(&kNight, 24, 3, 2);
+    const jw_second_scene *const scenes[] = { &rated, &plain, &bar };
+    uint32_t *fresh[3];
+    for (int i = 0; i < 3; i++) {
+        jw_second_screen_render_shutdown();
+        fresh[i] = draw("kept-fresh", scenes[i], 0, w, h);
+    }
+    for (int i = 0; i < 6; i++) {
+        uint32_t *again = draw("kept-again", scenes[i % 3], 0, w, h);
+        assert(same_picture(again, fresh[i % 3], w, h));
+        free(again);
+    }
+    for (int i = 0; i < 3; i++) free(fresh[i]);
+}
+
 int main(void) {
     const char *fonts = getenv("CAT_FONTS_DIR");
     assert(fonts && fonts[0]);
@@ -1302,6 +1444,8 @@ int main(void) {
     check_scroll(960, 720, false);
     check_scripts(fonts_dir, 1024, 768);
     check_async(1024, 768);
+    check_expected();
+    check_kept(1024, 768);
 
     /* A larger font setting still fits. */
     setenv("CAT_FONT_BUMP", "5", 1);
