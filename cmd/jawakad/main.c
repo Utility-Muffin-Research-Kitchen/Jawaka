@@ -653,6 +653,8 @@ typedef struct {
     char perf_last_error[JW_PLATFORM_MAX_MESSAGE];
     jw_perf_for perf_for;         /* what the clocks were last set up for */
     jw_perf_boost perf_boost;     /* the launcher's input boost */
+    atomic_bool perf_two_screens; /* the boost raises the GPU's floor as well */
+    bool perf_gpu_raised;         /* and has; the boost's writes only */
     jw_update_status update_status;
     jw_update_download_job update_download_job;
     jw_update_check_job update_check_job;
@@ -2547,7 +2549,21 @@ static bool jw__perf_boost_write(void *userdata, bool raised) {
     jw_platform_set_cpu_floor(&state->platform,
                               raised ? JW_PLATFORM_PERF_INPUT_BOOST_CPU_KHZ : 0,
                               &result);
-    return result.code == JW_PLATFORM_RESULT_OK;
+    bool ok = result.code == JW_PLATFORM_RESULT_OK;
+
+    /* With one screen the GPU's floor is left alone altogether. */
+    bool gpu = raised && atomic_load(&state->perf_two_screens);
+    if (gpu || state->perf_gpu_raised) {
+        jw_platform_set_gpu_floor(&state->platform,
+                                  gpu ? JW_PLATFORM_PERF_INPUT_BOOST_GPU_KHZ : 0,
+                                  &result);
+        if (result.code == JW_PLATFORM_RESULT_OK) {
+            state->perf_gpu_raised = gpu;
+        } else {
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 /* On the input proxy's forwarding thread. */
@@ -14974,6 +14990,7 @@ static void jw__second_screen_look(jw_daemon_state *state) {
     }
     jw_log_info("second screen: the display runs on %s", two ? "both screens" : "one screen");
     second->two = two;
+    atomic_store(&state->perf_two_screens, two);
     if (two) {
         /* The display lit the panel as it started: decide again. */
         second->lit = -1;
@@ -15276,6 +15293,9 @@ static void jw__second_screen_touches(jw_daemon_state *state, long long now) {
     }
     if (touched && !standby) {
         jw_input_proxy_mark_activity(&state->input_proxy);
+        /* A swipe scrolls the launcher as the D-pad does, and isn't the
+           input proxy's to report. */
+        jw_perf_boost_note_input(&state->perf_boost, state->touch_watch.touching);
     }
 }
 
@@ -19011,6 +19031,9 @@ int main(int argc, char *argv[]) {
             .release_ms = JW_PLATFORM_PERF_INPUT_BOOST_MS,
             .held_max_ms = JW_PLATFORM_PERF_INPUT_BOOST_HELD_MAX_MS,
         };
+        /* The boost starts by putting the floors back; the GPU's only on a
+           board whose boost may have raised it. */
+        state.perf_gpu_raised = state.platform.capabilities.two_screens;
         (void)jw_perf_boost_start(&state.perf_boost, times,
                                   jw__perf_boost_write, &state);
     }

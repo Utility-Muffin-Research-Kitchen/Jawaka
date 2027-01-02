@@ -27,7 +27,7 @@ static struct {
     bool            have_offer;
     unsigned        offer_seq;   /* moves with every new scene */
     unsigned        sent_seq;    /* the scene jawakad has */
-    struct timespec settled_at;  /* when the newest one may go */
+    struct timespec not_before;  /* when the newest one may go (again) */
     bool            stop;
 } s_pub = {
     .mu = PTHREAD_MUTEX_INITIALIZER,
@@ -91,8 +91,8 @@ static void *jw__pub_thread(void *arg) {
             pthread_cond_wait(&s_pub.cond, &s_pub.mu);
             continue;
         }
-        if (!jw__pub_reached(&s_pub.settled_at)) {
-            struct timespec until = s_pub.settled_at;
+        if (!jw__pub_reached(&s_pub.not_before)) {
+            struct timespec until = s_pub.not_before;
             (void)pthread_cond_timedwait(&s_pub.cond, &s_pub.mu, &until);
             continue;
         }
@@ -104,9 +104,8 @@ static void *jw__pub_thread(void *arg) {
         if (ok) {
             s_pub.sent_seq = seq;
         } else if (seq == s_pub.offer_seq) {
-            /* Still the newest: again in a while. A newer one has its own
-               moment already. */
-            s_pub.settled_at = jw__pub_after_ms(JW_SECOND_PUBLISHER_RETRY_MS);
+            /* Still the newest: again in a while. A newer one goes at once. */
+            s_pub.not_before = jw__pub_after_ms(JW_SECOND_PUBLISHER_RETRY_MS);
         }
     }
     pthread_mutex_unlock(&s_pub.mu);
@@ -120,7 +119,7 @@ void jw_second_publisher_start(const char *socket_path) {
         return;
     }
     snprintf(s_pub.socket_path, sizeof(s_pub.socket_path), "%s", socket_path);
-    /* The waits are on the monotonic clock: setting the time must not hold a
+    /* The wait is on the monotonic clock: setting the time must not hold a
        scene back or send it early. */
     pthread_condattr_t attr;
     if (pthread_condattr_init(&attr) != 0) {
@@ -149,24 +148,20 @@ bool jw_second_publisher_active(void) {
     return s_pub.started;
 }
 
-void jw_second_publisher_offer_after(const jw_second_scene *scene, int stood_ms) {
+void jw_second_publisher_offer(const jw_second_scene *scene) {
     if (!s_pub.started || !scene) {
         return;
     }
-    int wait_ms = JW_SECOND_PUBLISHER_SETTLE_MS - (stood_ms > 0 ? stood_ms : 0);
     pthread_mutex_lock(&s_pub.mu);
-    if (!s_pub.have_offer || !jw_second_scene_equal(scene, &s_pub.offered)) {
+    if (!s_pub.have_offer || !jw_second_scene_equal(scene, &s_pub.offered) ||
+        !jw_second_scene_next_equal(scene, &s_pub.offered)) {
         s_pub.offered = *scene;
         s_pub.have_offer = true;
         s_pub.offer_seq++;
-        s_pub.settled_at = jw__pub_after_ms(wait_ms > 0 ? wait_ms : 0);
+        s_pub.not_before = jw__pub_after_ms(0);
         pthread_cond_signal(&s_pub.cond);
     }
     pthread_mutex_unlock(&s_pub.mu);
-}
-
-void jw_second_publisher_offer(const jw_second_scene *scene) {
-    jw_second_publisher_offer_after(scene, 0);
 }
 
 void jw_second_publisher_stop(void) {

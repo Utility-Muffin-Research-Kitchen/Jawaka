@@ -240,9 +240,11 @@ int main(int argc, char *argv[]) {
     CHECK(app_id >= 0 && commit >= 0 && app_id < commit);
     CHECK(log_at("set_title(\"Jawaka Second Screen\")") >= 0);
     CHECK(log_at(".set_fullscreen(") >= 0 && log_at(".set_input_region(") >= 0);
-    char buffer[64];
+    /* Shared memory, or a dma-buf where this machine has them to give. */
+    char buffer[64], dma_buffer[64];
     snprintf(buffer, sizeof(buffer), ", %d, %d, %d, ", OUTPUT_W, OUTPUT_H, OUTPUT_W * 4);
-    CHECK(log_at(buffer) >= 0);
+    snprintf(dma_buffer, sizeof(dma_buffer), ".create(%d, %d, ", OUTPUT_W, OUTPUT_H);
+    CHECK(log_at(buffer) >= 0 || log_at(dma_buffer) >= 0);
 
     /* A scene from a client that waits for its answer. */
     jw_second_scene scene;
@@ -301,6 +303,42 @@ int main(int argc, char *argv[]) {
     t_nap(400);
     CHECK(log_count(".attach(") == commits);
     CHECK(alive(program));
+
+    /* A list that scrolls as it does for a held direction, a row every 83 ms:
+       each game is there at once, one frame each and not a fade of them, and
+       the last is no exception. A fade would have the time. */
+    t_nap(300);
+    long frames_before = state_number("frames="), pictures_before = state_number("pictures=");
+    long long scroll_began = t_ms();
+    for (int i = 0; i < 8; i++) {
+        char title[64];
+        snprintf(title, sizeof(title), "Row %d", i);
+        scene = game_scene(title, NULL);
+        json = show_request(&scene);
+        CHECK(strcmp(ask(json), "ok") == 0);   /* taken, so none is skipped */
+        cJSON_free(json);
+        t_nap(83);
+    }
+    bool kept_up = t_ms() - scroll_began < 8 * 83 + 90;
+    WAIT_FOR(t_has("state", "title=Row 7\n"));
+    t_nap(300);
+    /* The first came after a rest and began to fade; the next cut it off. On
+       a machine too busy for the scrolling there is nothing to say. */
+    CHECK(!kept_up || state_number("pictures=") - pictures_before >= 7);
+    CHECK(!kept_up || state_number("frames=") - frames_before <= 8 + 8);
+
+    /* The game doesn't wait for its art: here a pipe, which can't even be
+       opened before this test writes to it, and then is no picture. */
+    CHECK(mkfifo(t_path("later.png"), 0600) == 0);
+    scene = game_scene("Art later", t_path("later.png"));
+    json = show_request(&scene);
+    send_and_leave(json);
+    cJSON_free(json);
+    WAIT_FOR(t_has("state", "art_pending=1 title=Art later\n"));
+    int pipe_end = open(t_path("later.png"), O_WRONLY);
+    CHECK(pipe_end >= 0);
+    close(pipe_end);
+    WAIT_FOR(t_has("state", "art_pending=0 title=Art later\n"));
 
     /* Art is decoded apart from the loop: the scene shows at once, and again
        with its art. */

@@ -164,6 +164,8 @@ WIFI_SRC += internal/platform/wifi_xylem.c internal/platform/xylem_radio.c
 XYLEM_DAEMON_SRC := internal/platform/xylem_touch_watch.c internal/platform/xylem_lid_watch.c internal/second_screen/scene.c
 XYLEM_UI_SRC := internal/second_screen/scene.c internal/second_screen/publisher.c
 XYLEM_LAUNCHER_SRC := internal/platform/xylem_touch_watch.c $(XYLEM_BOARD_SRC)
+# And its thread that reads ahead what the library knows for those scenes.
+XYLEM_LAUNCHER_SRC += internal/second_screen/detail.c
 OSD_BACKEND_SRC := cmd/jawaka-osd/osd_wayland.c $(BUILD)/generated/xdg-shell-protocol.c
 # `jawaka-osd --screen NAME`: the session's full screens (osd_screen.h).
 OSD_BACKEND_SRC += cmd/jawaka-osd/osd_screen.c cmd/jawaka-osd/osd_screen_render.c \
@@ -387,6 +389,7 @@ SECOND_SCREEN_SRCS := \
 	cmd/jawaka-second-screen/fade.c \
 	cmd/jawaka-second-screen/window_wayland.c \
 	$(BUILD)/generated/xdg-shell-protocol.c \
+	$(BUILD)/generated/linux-dmabuf-protocol.c \
 	internal/ipc/ipc.c \
 	$(SECOND_SCREEN_VIEW_SRCS)
 # Asked of pkg-config only when one of its rules runs.
@@ -1129,6 +1132,17 @@ second-screen-scene-test: | $(BUILD)/bin
 		third_party/cjson/cJSON.c
 	$(BUILD)/bin/second-screen-scene-test
 
+# What the launcher reads ahead for the second screen, a game's facts and a
+# system's, on its own thread.
+second-screen-tests: second-screen-detail-test
+.PHONY: second-screen-detail-test
+second-screen-detail-test: | $(BUILD)/bin
+	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-detail-test \
+		internal/second_screen/detail_test.c internal/second_screen/detail.c \
+		internal/db/db.c internal/db/relocation.c internal/storage/sources.c \
+		internal/core/log.c $(LDLIBS_COMMON) -lpthread
+	$(BUILD)/bin/second-screen-detail-test
+
 .PHONY: second-screen-fade-test
 second-screen-fade-test: | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) -o $(BUILD)/bin/second-screen-fade-test \
@@ -1142,7 +1156,7 @@ second-screen-render-test: | $(BUILD)/bin
 		$(sort $(SECOND_SCREEN_VIEW_SRCS)) $(SECOND_SCREEN_VIEW_LDLIBS)
 	CAT_FONTS_DIR="$(CATASTROPHE_DIR)/res" $(BUILD)/bin/second-screen-render-test
 
-second-screen-program-test: $(BUILD)/generated/xdg-shell-protocol.c | $(BUILD)/bin
+second-screen-program-test: $(BUILD)/generated/xdg-shell-protocol.c $(BUILD)/generated/linux-dmabuf-protocol.c | $(BUILD)/bin
 	$(CC) $(CFLAGS_COMMON) $(SECOND_SCREEN_CFLAGS) \
 		-o $(BUILD)/bin/jawaka-second-screen-host \
 		$(sort $(SECOND_SCREEN_SRCS)) $(SECOND_SCREEN_LDLIBS)
@@ -2007,6 +2021,14 @@ $(BUILD)/generated/xdg-shell-client-protocol.h: | $(BUILD)/generated
 $(BUILD)/generated/xdg-shell-protocol.c: $(BUILD)/generated/xdg-shell-client-protocol.h
 	@test -n "$(WAYLAND_PROTOCOLS_DIR)" || { echo "wayland-protocols pkg-config data dir missing" >&2; exit 1; }
 	$(WAYLAND_SCANNER) private-code "$(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml" $@
+
+$(BUILD)/generated/linux-dmabuf-client-protocol.h: | $(BUILD)/generated
+	@test -n "$(WAYLAND_PROTOCOLS_DIR)" || { echo "wayland-protocols pkg-config data dir missing" >&2; exit 1; }
+	$(WAYLAND_SCANNER) client-header "$(WAYLAND_PROTOCOLS_DIR)/stable/linux-dmabuf/linux-dmabuf-v1.xml" $@
+
+$(BUILD)/generated/linux-dmabuf-protocol.c: $(BUILD)/generated/linux-dmabuf-client-protocol.h
+	@test -n "$(WAYLAND_PROTOCOLS_DIR)" || { echo "wayland-protocols pkg-config data dir missing" >&2; exit 1; }
+	$(WAYLAND_SCANNER) private-code "$(WAYLAND_PROTOCOLS_DIR)/stable/linux-dmabuf/linux-dmabuf-v1.xml" $@
 
 $(BUILD)/bin/jawaka-osd: $(sort $(OSD_SRCS)) $(OSD_DEPS) $(CATASTROPHE_HEADER) | $(BUILD)/bin
 	$(CC) $(OSD_CFLAGS) -o $@ $(sort $(OSD_SRCS)) $(OSD_LDLIBS)

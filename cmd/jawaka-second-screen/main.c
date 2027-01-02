@@ -10,11 +10,20 @@
  * picture is drawn, only the newest scene is drawn, and the art is decoded on
  * a thread of its own (art.h) while the loop goes on answering.
  *
- * A picture never cuts to the next: the loop fades between them (fade.h), a
- * frame each time the compositor has shown the last one, and is back to
- * waiting when the fade is over. A scene whose art isn't decoded yet waits
- * a moment for it, so that the game's name, its art and its backdrop come
- * in together. A game's synopsis that is too long for its place scrolls
+ * The launcher is on the other screen, and the two should change together:
+ * a scene is drawn and shown as soon as it is taken, and nothing in it waits
+ * for its art. Art that isn't decoded yet fades in when it is; the launcher
+ * names what the highlight may come to next (scene.h, "next_art"), and that
+ * is decoded ahead, so it mostly is.
+ *
+ * A picture fades into the next (fade.h), a frame each time the compositor
+ * has shown the last one, and the loop is back to waiting when the fade is
+ * over. The fade starts one frame in: the first one it draws already shows
+ * the new picture. Only when a list scrolls is there no fade: something else
+ * that comes before the last had its fade's time is shown at once, or the
+ * screen would be a mix of names nobody can read.
+ *
+ * A game's synopsis that is too long for its place scrolls
  * there once its picture has come to rest: the views say where it is at a
  * given moment (render.h), and the loop shows that part of the picture, a
  * frame at a time while it moves and nothing while it rests.
@@ -62,10 +71,15 @@
 /* With a clock on screen: look at the time at least this often, so a clock
    that was set (the network's time arriving) shows soon. */
 #define JW_SECOND_CLOCK_CHECK_MS 10000
-/* How long a scene waits for its art before it is shown without it. A
-   cover takes a tenth of a second or so to decode on the RG DS Plus; a list
-   that scrolls shows the names it passes at least this often. */
-#define JW_SECOND_ART_WAIT_MS 300
+/* A fade's first frame is as far along as if it had begun this long ago:
+   one frame of the display. A frame that still is the old picture to the bit
+   would be one more for nothing. */
+#define JW_SECOND_FADE_LEAD_MS 16
+/* A list that scrolls: something the highlight left sooner than this was
+   passed by, and what comes after it is shown without a fade. Longer than a
+   held direction stays on a row (83 ms), shorter than between two quick
+   presses. */
+#define JW_SECOND_PASSED_MS 180
 /* A fade's frames are no closer together than the display's own, whatever
    the compositor says. One that takes longer than JW_SECOND_FRAME_SLOW_MS to
    blend leaves too little of that time for everything else: the next one
@@ -143,6 +157,7 @@ static void jw__reply(jw_ipc_client *client, bool ok, const char *detail) {
 typedef struct {
     jw_second_scene scene;   /* the newest one asked for */
     bool changed;            /* since the last picture */
+    bool next_changed;       /* other art is expected next (scene.h, "next_art") */
     unsigned long shows;     /* show requests taken */
     bool lit;                /* the panel's backlight is on, as far as anyone said */
     bool lit_changed;        /* and that is news to the loop */
@@ -162,10 +177,9 @@ static void jw__handle_message(jw_ipc_client *client, const char *body,
         jw_second_scene scene;
         if (jw_second_scene_from_json(cJSON_GetObjectItemCaseSensitive(root, "scene"), &scene)) {
             /* Taken, not yet drawn: the answer never waits for a picture. */
-            if (!jw_second_scene_equal(&scene, &wanted->scene)) {
-                wanted->scene = scene;
-                wanted->changed = true;
-            }
+            if (!jw_second_scene_equal(&scene, &wanted->scene)) wanted->changed = true;
+            if (!jw_second_scene_next_equal(&scene, &wanted->scene)) wanted->next_changed = true;
+            wanted->scene = scene;
             /* The clock in the zone the launcher's is in: Settings can change
                it while both run, and this program read TZ once, at its start. */
             if (scene.view == JW_SECOND_VIEW_STATUS && scene.timezone[0]) {
@@ -309,6 +323,7 @@ int main(void) {
     jw_second_wanted wanted;
     jw_second_scene_init(&wanted.scene);
     wanted.changed = true;   /* the first picture: dark */
+    wanted.next_changed = false;
     wanted.shows = 0;
     wanted.lit = true;       /* until jawakad says otherwise */
     wanted.lit_changed = false;
@@ -317,12 +332,10 @@ int main(void) {
     bool shown_art_pending = false;
     jw_second_fade fade = { 0 };
     bool art_awaited = false;      /* the last picture drawn left its art out */
-    bool held = false;             /* and wasn't shown: it waits for the art */
-    uint64_t held_until_ms = 0;
+    uint64_t subject_since_ms = 0; /* when what it is about last changed */
     uint64_t frame_not_before_ms = 0;
     /* The synopsis's clock: it runs while the picture is at rest on screen,
        from 0 for each new game. */
-    bool views_show_screen = false;   /* the views' last picture is the screen's */
     uint64_t rest_since_ms = 0;       /* 0: no picture at rest */
     uint64_t scroll_before_ms = 0;    /* run before that */
     unsigned long resting = 0;        /* names the picture at rest, for the window */
@@ -346,8 +359,7 @@ int main(void) {
         if (g_stop) break;
 
         /* What makes the picture on screen out of date: another scene, another
-           size, art that has arrived or was waited for long enough, another
-           minute under a clock. */
+           size, art that has arrived, another minute under a clock. */
         uint64_t now_ms = jw__now_ms();
         if (wanted.lit_changed) {
             wanted.lit_changed = false;
@@ -375,7 +387,6 @@ int main(void) {
                 redraw = redraw || art_awaited;
             }
         }
-        if (held && now_ms >= held_until_ms) redraw = true;
         time_t now = time(NULL);
         bool clock_on = wanted.scene.view == JW_SECOND_VIEW_STATUS && wanted.scene.clock != 0;
         if (clock_on && wanted.lit && now / 60 != shown_minute) redraw = true;
@@ -404,59 +415,56 @@ int main(void) {
                             jw_second_view_name(wanted.scene.view));
             }
             art_awaited = jw_second_screen_render_art_pending();
-            bool wait_for_art = false;
-            if (art_awaited && !resized && wanted.lit) {
-                /* The art is on its way: what the screen shows stays until it
-                   is here, or for as long as that may take at most. */
-                if (!held) {
-                    held = true;
-                    held_until_ms = now_ms + JW_SECOND_ART_WAIT_MS;
-                }
-                wait_for_art = now_ms < held_until_ms;
+            bool passed = false;
+            if (!jw_second_scene_same_subject(&shown, &wanted.scene)) {
+                passed = subject_since_ms && now_ms - subject_since_ms < JW_SECOND_PASSED_MS;
+                subject_since_ms = now_ms;
             }
-            /* Whatever comes of it, the views no longer hold the picture
-               that is on screen: its synopsis stands still meanwhile. */
-            views_show_screen = false;
             scroll_before_ms = scroll_ms;
             rest_since_ms = 0;
-            if (!wait_for_art) {
-                held = false;
-                shown = wanted.scene;
-                shown_art_pending = art_awaited;
-                shown_minute = now / 60;
-                views_show_screen = true;
-                if (resized) {
-                    /* Nothing of this size to fade from. */
-                    jw_second_fade_cut(&fade);
-                    if (jw_second_window_show(fade.to, w, h) == 0) frames++;
-                    pictures++;
-                    rest_since_ms = wanted.lit ? now_ms : 0;
-                    resting++;
-                    jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
-                                   shown_art_pending);
-                } else if (!jw_second_fade_begin(&fade, now_ms) && !fade.active) {
-                    /* The same picture as before: said, not drawn. */
-                    rest_since_ms = wanted.lit ? now_ms : 0;
-                    jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
-                                   shown_art_pending);
-                } else if (!wanted.lit) {
-                    /* In the dark there is nobody to fade for. */
-                    jw__fade_finish(&fade, &frames);
-                    pictures++;
-                    resting++;
-                    jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
-                                   shown_art_pending);
-                }
-                if (!announced) {
-                    announced = true;
-                    jw__announce_ready();
-                    jw_log_info("second screen: listening on %s, window %dx%d, ready_ms=%llu",
-                                socket_path, w, h,
-                                (unsigned long long)(jw__now_ms() - started_ms));
-                }
-                /* Requests came in while this drew: take them before sleeping. */
-                continue;
+            shown = wanted.scene;
+            shown_art_pending = art_awaited;
+            shown_minute = now / 60;
+            if (resized) {
+                /* Nothing of this size to fade from. */
+                jw_second_fade_cut(&fade);
+                if (jw_second_window_show(fade.to, w, h) == 0) frames++;
+                pictures++;
+                rest_since_ms = wanted.lit ? now_ms : 0;
+                resting++;
+                jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
+                               shown_art_pending);
+            } else if (!jw_second_fade_begin(&fade, jw__now_ms() - JW_SECOND_FADE_LEAD_MS) &&
+                       !fade.active) {
+                /* The same picture as before: said, not drawn. */
+                rest_since_ms = wanted.lit ? now_ms : 0;
+                jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
+                               shown_art_pending);
+            } else if (!wanted.lit || passed) {
+                /* Nobody to fade for in the dark, and no time for it here. */
+                jw__fade_finish(&fade, &frames);
+                pictures++;
+                resting++;
+                if (wanted.lit) rest_since_ms = now_ms;
+                jw__test_state(&shown, w, h, pictures, frames, wanted.shows,
+                               shown_art_pending);
             }
+            if (!announced) {
+                announced = true;
+                jw__announce_ready();
+                jw_log_info("second screen: listening on %s, window %dx%d, ready_ms=%llu",
+                            socket_path, w, h,
+                            (unsigned long long)(jw__now_ms() - started_ms));
+            }
+            /* Requests came in while this drew: take them before sleeping. */
+            continue;
+        }
+
+        /* The picture is on its way: now the art that may be asked for next. */
+        if (wanted.next_changed) {
+            wanted.next_changed = false;
+            jw_second_art_expect((const char (*)[JW_SECOND_SCENE_PATH_MAX])wanted.scene.next_art,
+                                 wanted.scene.next_art_count);
         }
 
         /* A fade's next frame: when the compositor has shown the last one,
@@ -481,7 +489,7 @@ int main(void) {
                 if (!fade.active) {
                     pictures++;
                     resting++;
-                    if (views_show_screen) rest_since_ms = jw__now_ms();
+                    rest_since_ms = jw__now_ms();
                     jw__test_state(&shown, fade.w, fade.h, pictures, frames, wanted.shows,
                                    shown_art_pending);
                 }
@@ -493,7 +501,7 @@ int main(void) {
            moves on by a frame when the compositor has shown the last one.
            Only that part of the picture is drawn and sent. */
         int scroll_wait = -1;
-        if (!fade.active && rest_since_ms && views_show_screen && wanted.lit) {
+        if (!fade.active && rest_since_ms && wanted.lit) {
             uint64_t scroll_ms = scroll_before_ms + (now_ms - rest_since_ms);
             scroll_wait = jw_second_screen_scroll_wait(scroll_ms);
             if (scroll_wait == 0 && jw_second_window_frame_ready() &&
@@ -528,8 +536,7 @@ int main(void) {
         }
         /* In a fade: until its end, or until a frame held back may go. The
            compositor's word that the last frame was shown arrives on the
-           window's descriptor. And until a scene has waited long enough for
-           its art. */
+           window's descriptor. */
         bool wakes = false;
         uint64_t wake_ms = 0;
         if (fade.active) {
@@ -538,10 +545,6 @@ int main(void) {
             if (jw_second_window_frame_ready() && frame_not_before_ms < wake_ms) {
                 wake_ms = frame_not_before_ms;
             }
-        }
-        if (held && (!wakes || held_until_ms < wake_ms)) {
-            wakes = true;
-            wake_ms = held_until_ms;
         }
         /* A synopsis at rest moves again when its pause is over; one that
            moves, when the next frame may go (the compositor's word that the

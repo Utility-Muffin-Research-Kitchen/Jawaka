@@ -312,6 +312,10 @@ void jw_platform_apply_performance(jw_platform_context *ctx,
    call it. */
 void jw_platform_set_cpu_floor(jw_platform_context *ctx, int khz,
                                jw_platform_result *out);
+/* The same for the GPU, for the boost with a second screen in use; 0 puts it
+   back at the lowest available frequency. */
+void jw_platform_set_gpu_floor(jw_platform_context *ctx, int khz,
+                               jw_platform_result *out);
 bool jw_platform_storage_tick(jw_platform_context *ctx);
 void jw_platform_get_storage_status(jw_platform_context *ctx, const char *source_id,
                                     jw_platform_storage_status *out);

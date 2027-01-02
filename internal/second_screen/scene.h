@@ -38,7 +38,12 @@
  *    "title":"Mario Kart DS",
  *    "lines":["Nintendo DS, 2005","Last played yesterday","Played 4 h 12 min"],
  *    "rating":9,"synopsis":"Race as Mario and his friends ...",
- *    "action":"Tap to play"}
+ *    "action":"Tap to play",
+ *    "next_art":["/mnt/sdcard/Images/NDS/Metroid Prime Hunters.png"]}
+ *
+ * "next_art" is no part of the picture: it names the art of what the
+ * highlight may come to next, the likeliest first, so that it is decoded by
+ * the time it is asked for.
  *
  *   {"view":"status","colors":{...},"clock":24,"timezone":"Europe/Brussels",
  *    "clock_suffix":true,
@@ -69,6 +74,7 @@
 #define JW_SECOND_SCENE_ITEMS      8
 #define JW_SECOND_SCENE_HINTS      8
 #define JW_SECOND_SCENE_FACTS      6
+#define JW_SECOND_SCENE_NEXT       4
 
 typedef enum {
     JW_SECOND_VIEW_DARK = 0,
@@ -126,6 +132,8 @@ typedef struct {
                                                  drawn under it; "" when a tap does nothing */
     jw_second_fact facts[JW_SECOND_SCENE_FACTS];
     int  fact_count;
+    char next_art[JW_SECOND_SCENE_NEXT][JW_SECOND_SCENE_PATH_MAX];   /* not drawn: see above */
+    int  next_art_count;
 
     /* status */
     int  clock;                               /* 12 or 24 hours; 0 for no clock */
@@ -150,8 +158,15 @@ cJSON *jw_second_scene_to_json(const jw_second_scene *scene);
    its default, and lists longer than there is room for are cut. */
 bool jw_second_scene_from_json(const cJSON *json, jw_second_scene *out);
 
-/* Same picture: the two would draw alike. */
+/* Same picture: the two would draw alike. "next_art" makes no difference. */
 bool jw_second_scene_equal(const jw_second_scene *a, const jw_second_scene *b);
+
+/* The two expect the same art next. */
+bool jw_second_scene_next_equal(const jw_second_scene *a, const jw_second_scene *b);
+
+/* The two are about the same thing, though one may say more of it: the same
+   view, name and art. */
+bool jw_second_scene_same_subject(const jw_second_scene *a, const jw_second_scene *b);
 
 const char *jw_second_view_name(jw_second_view view);
 const char *jw_second_icon_name(jw_second_icon icon);

@@ -7,7 +7,8 @@
  * saw must not pin the floor, so while something is held the floor comes down
  * JW_PLATFORM_PERF_INPUT_BOOST_HELD_MAX_MS after the latest input anyway.
  *
- * The forwarding thread reports input (jw_perf_boost_note_input) and goes on:
+ * The forwarding thread reports input (jw_perf_boost_note_input) and goes on,
+ * as does the daemon's loop for a touch on a second screen:
  * that call takes no lock, and writes to a pipe only when the held state
  * changes or the floor is down. A thread of the boost's own does the sysfs
  * writes. A late restore costs a little power; a late raise would cost the
