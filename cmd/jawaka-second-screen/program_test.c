@@ -304,8 +304,9 @@ int main(int argc, char *argv[]) {
     CHECK(log_count(".attach(") == commits);
     CHECK(alive(program));
 
-    /* A list that scrolls faster than a fade: each game is there at once,
-       one frame each and not a fade of them, and the last is no exception. */
+    /* A list that scrolls as it does for a held direction, a row every 83 ms:
+       each game is there at once, one frame each and not a fade of them, and
+       the last is no exception. A fade would have the time. */
     t_nap(300);
     long frames_before = state_number("frames="), pictures_before = state_number("pictures=");
     long long scroll_began = t_ms();
@@ -316,9 +317,9 @@ int main(int argc, char *argv[]) {
         json = show_request(&scene);
         CHECK(strcmp(ask(json), "ok") == 0);   /* taken, so none is skipped */
         cJSON_free(json);
-        t_nap(60);
+        t_nap(83);
     }
-    bool kept_up = t_ms() - scroll_began < 8 * 60 + 100;
+    bool kept_up = t_ms() - scroll_began < 8 * 83 + 90;
     WAIT_FOR(t_has("state", "title=Row 7\n"));
     t_nap(300);
     /* The first came after a rest and began to fade; the next cut it off. On

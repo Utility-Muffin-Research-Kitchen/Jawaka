@@ -18,7 +18,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define JW_SECOND_FADE_MS 180
+/* As long as the launcher's list takes to move to the next row
+   (CAT__LIST_PANE_ANIM_MS), so that both screens come to rest together. */
+#define JW_SECOND_FADE_MS 80
 
 typedef struct {
     uint32_t *from;      /* what the screen showed when the fade began */

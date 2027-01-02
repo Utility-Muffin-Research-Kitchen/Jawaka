@@ -75,6 +75,11 @@
    one frame of the display. A frame that still is the old picture to the bit
    would be one more for nothing. */
 #define JW_SECOND_FADE_LEAD_MS 16
+/* A list that scrolls: something the highlight left sooner than this was
+   passed by, and what comes after it is shown without a fade. Longer than a
+   held direction stays on a row (83 ms), shorter than between two quick
+   presses. */
+#define JW_SECOND_PASSED_MS 180
 /* A fade's frames are no closer together than the display's own, whatever
    the compositor says. One that takes longer than JW_SECOND_FRAME_SLOW_MS to
    blend leaves too little of that time for everything else: the next one
@@ -410,11 +415,9 @@ int main(void) {
                             jw_second_view_name(wanted.scene.view));
             }
             art_awaited = jw_second_screen_render_art_pending();
-            /* A list that scrolls: the highlight left the last thing sooner
-               than a fade to it takes. */
             bool passed = false;
             if (!jw_second_scene_same_subject(&shown, &wanted.scene)) {
-                passed = subject_since_ms && now_ms - subject_since_ms < JW_SECOND_FADE_MS;
+                passed = subject_since_ms && now_ms - subject_since_ms < JW_SECOND_PASSED_MS;
                 subject_since_ms = now_ms;
             }
             scroll_before_ms = scroll_ms;
