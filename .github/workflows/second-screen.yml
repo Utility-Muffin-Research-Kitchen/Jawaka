@@ -39,7 +39,8 @@ jobs:
       - name: Install the library's, the renderer's and the window's dependencies
         uses: ./Jawaka/.github/actions/apt-packages
         with:
-          packages: libsdl2-dev libsdl2-ttf-dev libsqlite3-dev libwayland-dev wayland-protocols weston
+          packages: libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev libcurl4-openssl-dev libwayland-dev wayland-protocols weston
       - run: make -C Jawaka second-screen-detail-test
+      - run: make -C Jawaka second-screen-ui-test
       - run: make -C Jawaka second-screen-render-test
       - run: make -C Jawaka second-screen-program-test

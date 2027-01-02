@@ -4864,6 +4864,10 @@ msgstr ""
 msgid "Tap to play"
 msgstr ""
 
+#: cmd/jawaka-launcher/main.c
+msgid "Tap to select"
+msgstr ""
+
 #: internal/settings/settings.c
 msgid "Test Sound"
 msgstr ""
